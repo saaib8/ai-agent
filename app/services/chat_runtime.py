@@ -20,6 +20,7 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app.agents.context import ToolContext
@@ -62,11 +63,12 @@ from app.schemas.visualization import (
 )
 from app.services.agent_state import apply_update, keep_screen, record_room_form
 from app.services.card_labels import card_labels
+from app.services.chat_signals import counted
 from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
 from app.services.room_form import read_room_form
-from app.services.session_turns import LoadedSession, load_for_turn
+from app.services.session_turns import LoadedSession, load_for_turn, remember_turn
 
 if TYPE_CHECKING:
     from app.services.chat_photo import ChatPhotoService
@@ -437,8 +439,11 @@ class ChatRuntime:
 
     async def persist(self, request: ChatRequest, loaded: LoadedSession, turn: AgentTurn) -> int:
         """Commit the turn, or refuse because another request already did."""
+        state = counted(
+            loaded.before_the_turn, turn.state, self._settings.signals, datetime.now(UTC)
+        )
         envelope = loaded.envelope.advanced(
-            state=turn.state,
+            state=state,
             conversation=self.next_conversation(loaded, request, turn),
         )
         committed = await self._sessions.save_if_revision(
@@ -451,6 +456,14 @@ class ChatRuntime:
             raise SessionConflictError(
                 expected_revision=loaded.loaded_revision, store_id=request.store_id
             )
+        await remember_turn(
+            self._sessions,
+            store_id=request.store_id,
+            session_id=request.session_id,
+            before=loaded.before_the_turn,
+            after=state,
+            events_kept=self._settings.signals.events_kept,
+        )
         return envelope.session_revision
 
     def next_conversation(

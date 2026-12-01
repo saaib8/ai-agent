@@ -22,6 +22,7 @@ from app.agents.services import AgentServices
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_brief import (
+    AboutThemBrief,
     BriefProduct,
     Budget,
     DesignerPlanBrief,
@@ -29,12 +30,16 @@ from app.schemas.agent_brief import (
     FloorPlanBrief,
     GoalBrief,
     GoalMember,
+    KnownFromBefore,
+    NoteBrief,
     OverBudgetOffer,
     PendingBrief,
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
     PlanRoomBrief,
+    RememberedBudget,
+    RememberedRoomBrief,
     RoomBrief,
     RoomInDoubt,
     RoomsInDoubt,
@@ -45,6 +50,8 @@ from app.schemas.agent_brief import (
     SeatingOption,
     SeatingPiece,
     SessionBrief,
+    SignalBrief,
+    SignalsBrief,
     SizeBrief,
     SizePair,
     TasteBrief,
@@ -54,6 +61,7 @@ from app.schemas.agent_state import (
     SEEN_NAMED,
     AgentStateV1,
     OfferedCombination,
+    RememberedRoom,
     RenderRecord,
     SeatingOfferState,
 )
@@ -107,6 +115,7 @@ async def session_brief(
                 *_seating_products(seating),
                 *(pid for goal in state.goals for pid in goal.members),
                 *((held.chosen_product_id,) if held is not None else ()),
+                *(s.product_id for s in state.signals if s.product_id is not None),
                 *(
                     piece.product_id
                     for piece in (state.last_render.pieces if state.last_render else ())
@@ -171,6 +180,9 @@ async def session_brief(
         photo_on_record=_photo(state, context.photo_sent_now),
         floor_plan=_floor_plan(state, services, context.floor_plan_sent_now),
         taste=_taste(state),
+        signals=_signals(state, by_id, arabic=arabic),
+        about_them=_about_them(state),
+        known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
         pending=_pending(state, by_id, room_plan),
@@ -573,11 +585,111 @@ def _taste(state: AgentStateV1) -> TasteBrief | None:
     taste = TasteBrief(
         colours=_preferred(said.semantic_preferences, AttributeFamily.COLOR) or None,
         styles=_preferred(said.semantic_preferences, AttributeFamily.STYLE) or None,
+        materials=_preferred(said.semantic_preferences, AttributeFamily.MATERIAL) or None,
         avoid_colours=said.avoid_colours or None,
         avoid_styles=said.avoid_styles or None,
+        avoid_materials=said.avoid_materials or None,
         shopping_for_room=said.room,
     )
     return taste if taste.model_dump(exclude_none=True) else None
+
+
+def _signals(
+    state: AgentStateV1, by_id: Mapping[int, ProductCandidate], *, arabic: bool = False
+) -> SignalsBrief | None:
+    """What they said about how they feel. Going in circles is counted for
+    phase 2 only: no agent is told."""
+    said = [s for s in state.signals if s.source == "said"]
+    if not said:
+        return None
+    return SignalsBrief(
+        noted=tuple(
+            SignalBrief(
+                kind=s.kind,
+                about=s.about,
+                what=s.what,
+                product=(
+                    _named(by_id[s.product_id], arabic=arabic)
+                    if s.product_id is not None and s.product_id in by_id
+                    else None
+                ),
+            )
+            for s in said
+        )
+    )
+
+
+def _named(product: ProductCandidate, *, arabic: bool) -> str:
+    """A product by the name on the customer's card: in Arabic, the store's
+    Arabic name where it gives one (CLAUDE.md 25)."""
+    return (product.name_arabic if arabic and product.name_arabic else None) or (
+        product.name_english
+    )
+
+
+def _about_them(state: AgentStateV1) -> AboutThemBrief | None:
+    said = state.customer_preferences
+    if not (said.notes or said.first_name):
+        return None
+    return AboutThemBrief(
+        first_name=said.first_name,
+        notes=tuple(NoteBrief(topic=n.topic, said=n.words) for n in said.notes) or None,
+    )
+
+
+def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
+    """That they chatted here before, and the rooms they told us of. Their
+    taste, sizes and notes from before are this chat's own now - in taste,
+    saved_sizes and about_them, as they stand after anything since forgotten."""
+    record = state.from_before
+    if record is None or record.remembers_nothing:
+        return None
+    picks = state.product_interaction.selected_product_ids
+    return KnownFromBefore(
+        rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
+    )
+
+
+def _remembered_room(room: RememberedRoom, picks: tuple[int, ...]) -> RememberedRoomBrief:
+    measurements = room.geometry.measurements if room.geometry is not None else ()
+    budget = room.budget
+    return RememberedRoomBrief(
+        room=room.room,
+        kind=room.room_kind,
+        size=tuple(
+            RoomSizeBrief(measures=m.role, cm=plain(m.centimetres), label=m.label)
+            for m in measurements
+        )
+        or None,
+        size_declined=room.size_declined or None,
+        walls=tuple(
+            WallBrief(
+                wall=w.wall,
+                cm=plain(w.length_cm) if w.length_cm is not None else None,
+                has=tuple(str(f) for f in w.features) or None,
+                note=w.note,
+            )
+            for w in room.layout
+        )
+        or None,
+        budget=(
+            RememberedBudget(
+                currency=budget.currency,
+                at_least=_money(budget.min_amount),
+                at_most=_money(budget.max_amount),
+            )
+            if budget is not None
+            else None
+        ),
+        head_count=room.head_count,
+        purpose=room.purpose,
+        already_own=tuple(customer_words(k) for k in room.already_own) or None,
+        palette=(*room.palette, *room.palette_styles) or None,
+        designed_pieces=len(room.design) or None,
+        cart_picks=tuple(n for n, pid in enumerate(picks, start=1) if pid in room.design) or None,
+        in_cart=room.in_cart or None,
+        finished=room.finished or None,
+    )
 
 
 def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:

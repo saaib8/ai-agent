@@ -188,9 +188,79 @@ class TasteBrief(_Brief):
 
     colours: tuple[str, ...] | None = None
     styles: tuple[str, ...] | None = None
+    materials: tuple[str, ...] | None = None
     avoid_colours: tuple[str, ...] | None = None
     avoid_styles: tuple[str, ...] | None = None
+    avoid_materials: tuple[str, ...] | None = None
     shopping_for_room: str | None = None
+
+
+class RememberedBudget(_Brief):
+    currency: str
+    at_least: str | None = None
+    at_most: str | None = None
+
+
+class RememberedRoomBrief(_Brief):
+    """A room they told us about, or had designed, in an earlier chat here."""
+
+    room: str
+    kind: str | None = None
+    size: tuple[RoomSizeBrief, ...] | None = None
+    size_declined: bool | None = None
+    walls: tuple[WallBrief, ...] | None = None
+    budget: RememberedBudget | None = None
+    """What they set for it then - confirmed before it is used again."""
+    head_count: int | None = None
+    purpose: str | None = None
+    already_own: tuple[str, ...] | None = None
+    palette: tuple[str, ...] | None = None
+    """The colours and styles Nora designed it in - the room's, not their taste."""
+    designed_pieces: int | None = None
+    """How many products its last design had."""
+    cart_picks: tuple[int, ...] | None = None
+    """Cart places of its designed products still in the cart."""
+    in_cart: bool | None = None
+    finished: bool | None = None
+
+
+class NoteBrief(_Brief):
+    topic: str
+    said: str
+    """In their words - quoted or followed, never a source of figures."""
+
+
+class AboutThemBrief(_Brief):
+    """What they told us about their home and life, and their first name -
+    from this chat and earlier ones. It guides, never filters."""
+
+    first_name: str | None = None
+    notes: tuple[NoteBrief, ...] | None = None
+    """Numbered by place (1 = the first) - what note_about_them forget names."""
+
+
+class SignalBrief(_Brief):
+    kind: str
+    what: str | None = None
+    about: str | None = None
+    product: str | None = None
+    """The product it is about, by name."""
+
+
+class SignalsBrief(_Brief):
+    """How they said they feel in this chat - react to it; none of it is from
+    earlier chats."""
+
+    noted: tuple[SignalBrief, ...] = ()
+
+
+class KnownFromBefore(_Brief):
+    """They chatted with us before in this store. Their rooms from then are
+    here; their taste, sizes and notes from then are already in taste,
+    saved_sizes and about_them."""
+
+    returning: Literal[True] = True
+    rooms: tuple[RememberedRoomBrief, ...] | None = None
 
 
 class SavedSizes(_Brief):
@@ -411,6 +481,10 @@ class SessionBrief(_Brief):
     floor_plan: FloorPlanBrief | None = None
     """The floor plan they sent in this chat, when there is one - Nora's."""
     taste: TasteBrief | None = None
+    signals: SignalsBrief | None = None
+    about_them: AboutThemBrief | None = None
+    known_from_before: KnownFromBefore | None = None
+    """What they told us in earlier chats in this store."""
     designer_plan: DesignerPlanBrief | None = None
     """Nora's plan beside their newest pick, while it is their newest: a
     planned kind is searched in its look without asking about the look."""

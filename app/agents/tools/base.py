@@ -72,6 +72,10 @@ class ZoryTool[ToolArgsT: BaseModel]:
     """Only keeps a record (a goal, their taste) whose result the reply does not
     wait on, so it may be sent in the same step as the reply - run first - and
     costs no model call of its own."""
+    said_first: bool = False
+    """Records what the customer said this message (their taste, a note about
+    their home) and depends on nothing else the step does, so it runs before
+    the step's other calls: a search sent beside it then knows what they said."""
 
     def __post_init__(self) -> None:
         if (self.handler is None) != (self.kind is not ToolKind.ACTION):

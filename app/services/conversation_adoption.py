@@ -1,4 +1,5 @@
-"""A guest who signs in keeps their chat, its photos and their cart.
+"""A guest who signs in keeps their chat, its photos, their cart and what they
+told us.
 
 The platform decides who may: it checks the guest's own sign-in before it asks,
 so this service never judges ownership. It holds the two names to the one rule
@@ -18,15 +19,24 @@ from app.schemas.agent_state import MAX_LIKED, MAX_SEEN, MAX_TURNED_DOWN, CartQu
 from app.schemas.retailer import RetailerContext
 from app.schemas.session import ShopperCart
 from app.schemas.session_adoption import ConversationAdoption, ConversationAdoptionRequest
+from app.services.shopper_record import merged_memory
 
 logger = get_logger(__name__)
 
 
 class ConversationAdoptionService:
-    def __init__(self, sessions: SessionStore, moves: ConversationMoves, *, max_likes: int) -> None:
+    def __init__(
+        self,
+        sessions: SessionStore,
+        moves: ConversationMoves,
+        *,
+        max_likes: int,
+        events_kept: int = 50,
+    ) -> None:
         self._sessions = sessions
         self._moves = moves
         self._max_likes = max_likes
+        self._events_kept = events_kept
 
     async def adopt(
         self, context: RetailerContext, request: ConversationAdoptionRequest
@@ -35,6 +45,7 @@ class ConversationAdoptionService:
         _check_hand_over(guest, account)
         outcome = await self._moves.move(context.store_id, guest, account)
         added = await self._merge_carts(context.store_id, guest, account)
+        await self._merge_memory(context.store_id, guest, account)
         logger.info(
             "conversation_adopted",
             store_id=context.store_id,
@@ -59,6 +70,21 @@ class ConversationAdoptionService:
         if merged != account_cart:
             await self._moves.keep_cart(store_id, account, merged)
         return added
+
+    async def _merge_memory(self, store_id: int, guest: str, account: str) -> None:
+        """Join what the guest told us to what the account's record holds:
+        the account's own values win, the guest's fill its gaps
+        (docs/same-store-memory-plan.md). Never fails the hand-over."""
+        told = await self._sessions.shopper_memory(store_id, guest)
+        # Their signals are theirs too: a guest who only said "too pricey"
+        # brings it.
+        if told is None or (told.remembers_nothing and not told.events):
+            return
+        await self._sessions.change_shopper_memory(
+            store_id,
+            account,
+            lambda record: merged_memory(record, told, events_kept=self._events_kept),
+        )
 
 
 def merged_cart(

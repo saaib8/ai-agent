@@ -22,9 +22,11 @@ from collections.abc import Sequence
 
 from app.core.exceptions import InvalidRequestError
 from app.schemas.agent_state import (
+    MAX_CHAT_SIGNALS,
     MAX_EARLIER_LISTS,
     MAX_GOAL_MEMBERS,
     MAX_GOALS,
+    MAX_NOTES,
     MAX_SEEN,
     MAX_TURNED_DOWN,
     ActiveSearchState,
@@ -32,6 +34,7 @@ from app.schemas.agent_state import (
     BundleItemState,
     BundleItemStatus,
     CartQuantity,
+    ChatSignal,
     CrossSellPlan,
     CustomerPreferenceState,
     GoalKind,
@@ -45,6 +48,8 @@ from app.schemas.agent_state import (
     RoomDesignNeedState,
     RoomProjectState,
     SavedMeasurements,
+    ShopperNote,
+    Streaks,
 )
 from app.schemas.agent_updates import (
     ActiveSearchUpdate,
@@ -104,6 +109,13 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -189,6 +201,13 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -238,13 +257,7 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
             ),
         )
     return AgentStateV1(
-        customer_preferences=CustomerPreferenceState(
-            semantic_preferences=preferences.semantic_preferences,
-            measurements_by_type=others,
-            room=preferences.room,
-            avoid_colours=preferences.avoid_colours,
-            avoid_styles=preferences.avoid_styles,
-        ),
+        customer_preferences=_preferences(preferences, measurements_by_type=others),
         active_search=state.active_search,
         product_interaction=state.product_interaction,
         room_project=state.room_project,
@@ -260,6 +273,13 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -268,25 +288,38 @@ def remember_taste(
     *,
     colours: Sequence[str] = (),
     styles: Sequence[str] = (),
+    materials: Sequence[str] = (),
     avoid_colours: Sequence[str] = (),
     avoid_styles: Sequence[str] = (),
+    avoid_materials: Sequence[str] = (),
     forget: Sequence[str] = (),
     room: str | None = None,
 ) -> AgentStateV1:
     """Record the taste a customer said, in approved values.
 
-    What they like and what they would rather avoid exclude each other: a
-    colour liked now leaves the avoid list, and one avoided now leaves what
-    they like. `forget` takes a value off both. All of it orders results and
-    none of it filters (CLAUDE.md 12.4).
+    What they like and what they would rather avoid exclude each other within
+    one family: a colour liked now leaves the colours avoided, and one avoided
+    now leaves the colours they like - Gold the colour never touches Gold the
+    material. `forget` takes a value off every list. All of it orders results
+    and none of it filters (CLAUDE.md 12.4); a material is the product's one
+    main material (CLAUDE.md 5).
     """
     current = state.customer_preferences
-    liked = {AttributeFamily.COLOR: tuple(colours), AttributeFamily.STYLE: tuple(styles)}
-    dropped = set(forget) | set(avoid_colours) | set(avoid_styles)
+    liked = {
+        AttributeFamily.COLOR: tuple(colours),
+        AttributeFamily.STYLE: tuple(styles),
+        AttributeFamily.MATERIAL: tuple(materials),
+    }
+    avoiding = {
+        AttributeFamily.COLOR: set(avoid_colours),
+        AttributeFamily.STYLE: set(avoid_styles),
+        AttributeFamily.MATERIAL: set(avoid_materials),
+    }
+    dropped = {family: set(forget) | values for family, values in avoiding.items()}
     kept = tuple(
         p
         for p in current.semantic_preferences
-        if (p.canonical_value or p.raw_value) not in dropped | set(liked[p.family])
+        if (p.canonical_value or p.raw_value) not in dropped[p.family] | set(liked[p.family])
     )
     added = tuple(
         SemanticPreference(
@@ -298,9 +331,11 @@ def remember_taste(
         for family, values in liked.items()
         for value in dict.fromkeys(values)
     )
-    unliked = set(forget) | set(colours) | set(styles)
 
-    def avoided(before: tuple[str, ...], now: Sequence[str]) -> tuple[str, ...]:
+    def avoided(
+        family: AttributeFamily, before: tuple[str, ...], now: Sequence[str]
+    ) -> tuple[str, ...]:
+        unliked = set(forget) | set(liked[family])
         return tuple(dict.fromkeys(v for v in (*before, *now) if v not in unliked))
 
     search = state.active_search
@@ -311,22 +346,99 @@ def remember_taste(
                 "semantic_preferences": tuple(
                     p
                     for p in search.semantic_preferences
-                    if (p.canonical_value or p.raw_value) not in dropped
+                    if (p.canonical_value or p.raw_value) not in dropped[p.family]
                 )
             }
         )
     return state.model_copy(
         update={
             "active_search": search,
-            "customer_preferences": CustomerPreferenceState(
+            "customer_preferences": _preferences(
+                current,
                 semantic_preferences=kept + added,
-                measurements_by_type=current.measurements_by_type,
                 room=room or current.room,
-                avoid_colours=avoided(current.avoid_colours, avoid_colours),
-                avoid_styles=avoided(current.avoid_styles, avoid_styles),
+                avoid_colours=avoided(AttributeFamily.COLOR, current.avoid_colours, avoid_colours),
+                avoid_styles=avoided(AttributeFamily.STYLE, current.avoid_styles, avoid_styles),
+                avoid_materials=avoided(
+                    AttributeFamily.MATERIAL, current.avoid_materials, avoid_materials
+                ),
             ),
         }
     )
+
+
+def remember_about_them(
+    state: AgentStateV1,
+    *,
+    add: Sequence[ShopperNote] = (),
+    forget: Sequence[int] = (),
+    first_name: str | None = None,
+    forget_first_name: bool = False,
+) -> AgentStateV1:
+    """Keep what they told us about their home and life. `forget` names notes
+    by their place (1 = the oldest); a note said again is not doubled; the
+    newest `MAX_NOTES` are kept. Their first name is kept as they gave it."""
+    current = state.customer_preferences
+    gone = {current.notes[n - 1].key() for n in forget if 1 <= n <= len(current.notes)}
+    new = {note.key() for note in add}
+    kept = [n for n in current.notes if n.key() not in gone and n.key() not in new]
+    notes = tuple([*kept, *{n.key(): n for n in add}.values()][-MAX_NOTES:])
+    name = None if forget_first_name else (first_name or current.first_name)
+    return state.model_copy(
+        update={"customer_preferences": _preferences(current, notes=notes, first_name=name)}
+    )
+
+
+def forget_shopper(state: AgentStateV1) -> AgentStateV1:
+    """Forget what we know of them, at their word ("forget everything about
+    me"): their taste and sizes, notes and name, the record of earlier chats,
+    and what they passed on or were shown. Their cart and liked list are theirs
+    to clear, and the room this chat is working on stays until they change it.
+    The saved record starts over when the turn is saved (`memory_forgotten`),
+    and every other chat of theirs forgets its own copy as it next loads
+    (`forgets_seen`)."""
+    wiped = _wiped(state)
+    return wiped.model_copy(
+        update={
+            "memory_forgotten": state.memory_forgotten + 1,
+            "forgets_seen": state.forgets_seen + 1,
+        }
+    )
+
+
+def forgotten_elsewhere(state: AgentStateV1, forgets: int) -> AgentStateV1:
+    """This chat's own copy of what they told us, forgotten because they asked
+    another chat to forget everything. Not a new ask: the saved record is
+    left as that chat left it."""
+    return _wiped(state).model_copy(update={"forgets_seen": forgets})
+
+
+def _wiped(state: AgentStateV1) -> AgentStateV1:
+    return state.model_copy(
+        update={
+            "customer_preferences": CustomerPreferenceState(),
+            "product_interaction": state.product_interaction.model_copy(
+                update={"turned_down_product_ids": (), "seen_product_ids": ()}
+            ),
+            "from_before": None,
+            "signals": (),
+            "streaks": Streaks(),
+            "going_in_circles": (),
+        }
+    )
+
+
+def note_signal(state: AgentStateV1, signal: ChatSignal) -> AgentStateV1:
+    """How they feel, noted in this chat - the newest kept. The same kind about
+    the same product said again this chat is noted once."""
+    if any(
+        (s.kind, s.product_id, s.what, s.about)
+        == (signal.kind, signal.product_id, signal.what, signal.about)
+        for s in state.signals
+    ):
+        return state
+    signals = (*state.signals, signal)[-MAX_CHAT_SIGNALS:]
+    return state.model_copy(update={"signals": signals})
 
 
 def set_goal(
@@ -408,13 +520,18 @@ def _customer(
 ) -> CustomerPreferenceState:
     if update is None:
         return current
-    return CustomerPreferenceState(
+    return _preferences(
+        current,
         semantic_preferences=apply_items(current.semantic_preferences, update.semantic_preferences),
-        measurements_by_type=current.measurements_by_type,
         room=update.room or current.room,
-        avoid_colours=current.avoid_colours,
-        avoid_styles=current.avoid_styles,
     )
+
+
+def _preferences(current: CustomerPreferenceState, **changed: object) -> CustomerPreferenceState:
+    """`current` with `changed`, built through the constructor so every
+    invariant is checked again - and every field not named is carried, so a
+    field added later is never dropped by a reducer that does not know it."""
+    return CustomerPreferenceState.model_validate({**dict(current), **changed})
 
 
 def _search(
