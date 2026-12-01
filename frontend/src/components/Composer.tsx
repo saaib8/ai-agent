@@ -89,8 +89,8 @@ export function Composer({
           <button
             onClick={() => fileRef.current?.click()}
             disabled={disabled}
-            aria-label="Add a photo"
-            title="Add a photo"
+            aria-label="Add a photo or floor plan"
+            title="Add a photo or floor plan"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-card transition hover:border-clay/40 hover:text-clay focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImageIcon size={19} />
@@ -156,7 +156,7 @@ export function Composer({
         <p className="mt-2 text-center text-[11px] leading-snug text-muted">
           ZORY recommends real products from the retailer&apos;s catalog. Verify details on the
           merchant&apos;s site. Press Enter to send · Shift+Enter for a new line · Add a photo to
-          find furniture like it or see your cart in your room.
+          find furniture like it or see your cart in your room, or a floor plan to plan a room.
         </p>
       </div>
     </div>

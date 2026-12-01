@@ -45,6 +45,9 @@ class ToolContext:
     photo_sent_now: bool = False
     """A photo came with this message (`AgentStateV1.chat_photo` is its
     record) - the photo the customer means by "this"."""
+    floor_plan_sent_now: bool = False
+    """The picture that came with this message is a floor plan
+    (`AgentStateV1.floor_plan`), not a photo: `photo_sent_now` is then False."""
     shopper: ShopperCredentials | None = None
     """The shopper's widget session the gateway forwarded - what the finder
     runs as on the platform; never shown to a model."""

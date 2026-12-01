@@ -26,6 +26,7 @@ from app.schemas.agent_brief import (
     Budget,
     DesignerPlanBrief,
     FinishedRoomBrief,
+    FloorPlanBrief,
     GoalBrief,
     GoalMember,
     OverBudgetOffer,
@@ -33,6 +34,7 @@ from app.schemas.agent_brief import (
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
+    PlanRoomBrief,
     RoomBrief,
     RoomInDoubt,
     RoomsInDoubt,
@@ -68,6 +70,7 @@ from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
 from app.services.cross_sell import live_plan
 from app.services.fit import knows_room_size
+from app.services.floor_plan import area_m2
 from app.services.goal_progress import goal_progress
 from app.services.room_cart import picks_for_design, room_names, room_words
 from app.taxonomy.attributes import AttributeFamily
@@ -166,6 +169,7 @@ async def session_brief(
         seen_before=numbered(interaction.seen_product_ids[-SEEN_NAMED:]) or None,
         picture_on_screen=_picture(state.last_render, numbered),
         photo_on_record=_photo(state, context.photo_sent_now),
+        floor_plan=_floor_plan(state, services, context.floor_plan_sent_now),
         taste=_taste(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
@@ -216,6 +220,37 @@ def _photo(state: AgentStateV1, sent_now: bool) -> PhotoBrief | None:
         pieces_found=(
             tuple(f"{n}: {piece}" for n, piece in enumerate(photo.pieces, start=1)) or None
         ),
+    )
+
+
+def _floor_plan(
+    state: AgentStateV1, services: AgentServices, sent_now: bool
+) -> FloorPlanBrief | None:
+    """The chat's floor plan as the agents know it: its rooms, never the picture."""
+    plan = state.floor_plan
+    if plan is None:
+        return None
+    areas = [area_m2(room) for room in plan.rooms]
+    measured = [area for area in areas if area is not None]
+    unmeasured = len(areas) - len(measured)
+    return FloorPlanBrief(
+        sent_now=sent_now,
+        rooms=tuple(
+            PlanRoomBrief(
+                number=room.number,
+                label=room.name,
+                length_cm=_money(room.length_cm),
+                width_cm=_money(room.width_cm),
+                area_m2=_money(area),
+                doors_on=tuple(side.value for side in room.doors) or None,
+                windows_on=tuple(side.value for side in room.windows) or None,
+                in_use=True if room.number == plan.room_in_use else None,
+            )
+            for room, area in zip(plan.rooms, areas, strict=True)
+        ),
+        rooms_area_m2=_money(sum(measured, Decimal(0))) if measured else None,
+        rooms_without_size=unmeasured or None,
+        can_look=getattr(services, "floor_plans", None) is not None,
     )
 
 

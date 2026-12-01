@@ -34,6 +34,7 @@ from app.repositories.chat_photos import ChatPhotoStore
 from app.repositories.conversation_moves import ConversationMoves
 from app.repositories.cross_sell_plans import CrossSellPlanCache
 from app.repositories.finder_photos import FinderPhotoStore
+from app.repositories.floor_plans import FloorPlanStore
 from app.repositories.products import ProductRepository
 from app.repositories.room_photos import RoomPhotoStore
 from app.repositories.sessions import SessionStore
@@ -65,6 +66,7 @@ from app.services.dimension_policy import (
     V1_DIMENSION_RELAXATION_POLICY,
 )
 from app.services.discovery import ProductDiscoveryService
+from app.services.floor_plan import FloorPlanService
 from app.services.furniture_finder import FinderTurnRuntime, FurnitureFinderService
 from app.services.health import HealthService
 from app.services.hydration import ProductHydrationService
@@ -548,6 +550,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
             else None
         ),
         chat_photos=_chat_photo_service(app_resources),
+        floor_plans=_optional_floor_plan_service(app_resources),
         finder=_optional_finder(session, app_resources),
         room_photo_service=_optional_room_photo_service(app_resources),
         best_sellers=BestSellerService(repository, settings.products),
@@ -815,6 +818,16 @@ def _optional_room_photo_service(app_resources: AppResources) -> RoomPhotoServic
     if settings is None or checker is None or emptier is None:
         return None
     return RoomPhotoService(checker, emptier, _room_photo_store(app_resources), settings)
+
+
+def _optional_floor_plan_service(app_resources: AppResources) -> FloorPlanService | None:
+    """Reading a floor plan sent in the chat; None when it is not configured."""
+    reader = app_resources.floor_plan_reader
+    if reader is None:
+        return None
+    return FloorPlanService(
+        reader, FloorPlanStore(app_resources.redis.client, app_resources.settings.session)
+    )
 
 
 def _chat_photo_service(app_resources: AppResources) -> ChatPhotoService:
