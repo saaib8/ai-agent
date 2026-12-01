@@ -42,6 +42,7 @@ from app.taxonomy.seating import SeatingSemantics
 if TYPE_CHECKING:
     from app.repositories.room_photos import RoomPhotoStore
     from app.services.chat_photo import ChatPhotoService
+    from app.services.floor_plan import FloorPlanService
     from app.services.furniture_finder import FurnitureFinderService
     from app.services.room_photo import RoomPhotoService
     from app.services.room_visualization import RoomVisualizer
@@ -78,6 +79,9 @@ class AgentServices:
     chat_photos: ChatPhotoService | None = None
     """The photo sent with a chat message: received before the turn, read by
     the finder and drawn into (docs/photos-and-cart-pictures-plan.md D2)."""
+    floor_plans: FloorPlanService | None = None
+    """Reads a floor plan sent in the chat and answers Nora's questions about
+    it; None where floor plans are not configured."""
     finder: FurnitureFinderService | None = None
     """Finds furniture like a piece in the chat's photo (find_in_photo); None
     where the finder is not configured."""

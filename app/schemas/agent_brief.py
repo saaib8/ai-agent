@@ -407,6 +407,42 @@ class PhotoBrief(_Brief):
     names them ("2: carpet"), once it looked - in the detector's words."""
 
 
+class PlanRoomBrief(_Brief):
+    """One room of their floor plan, as read from it (app/schemas/floor_plan.py)."""
+
+    number: int
+    """What `use_plan_room` names it by."""
+    label: str
+    """Its name on the plan."""
+    length_cm: str | None = None
+    width_cm: str | None = None
+    """The sizes written on the plan, the longer first - absent when the plan
+    writes none, never measured off the drawing."""
+    area_m2: str | None = None
+    """Length times width in square metres, worked out in code - absent when a
+    size is."""
+    doors_on: tuple[str, ...] | None = None
+    windows_on: tuple[str, ...] | None = None
+    """The sides with a door or window, as the plan is drawn."""
+    in_use: bool | None = None
+    """This is the room on record - the one being designed and fitted."""
+
+
+class FloorPlanBrief(_Brief):
+    """The floor plan they sent in this chat - its rooms, never the picture."""
+
+    sent_now: bool
+    """It came with this message - "this" in their words is the plan."""
+    rooms: tuple[PlanRoomBrief, ...] = ()
+    rooms_area_m2: str | None = None
+    """The rooms' areas added up, in square metres - only the rooms with both
+    sizes written; walls and unlabelled space are not in it."""
+    rooms_without_size: int | None = None
+    """How many rooms have no size written, so are not in rooms_area_m2."""
+    can_look: bool
+    """look_at_floor_plan can answer more about it (the picture is kept)."""
+
+
 class SessionBrief(_Brief):
     language: str
     store_currency: str | None = None
@@ -442,6 +478,8 @@ class SessionBrief(_Brief):
     """The newest room picture they were shown, however it was asked for."""
     photo_on_record: PhotoBrief | None = None
     """The photo they sent in this chat, when there is one."""
+    floor_plan: FloorPlanBrief | None = None
+    """The floor plan they sent in this chat, when there is one - Nora's."""
     taste: TasteBrief | None = None
     signals: SignalsBrief | None = None
     about_them: AboutThemBrief | None = None

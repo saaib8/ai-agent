@@ -519,6 +519,21 @@ class SpeechToTextSettings(BaseModel):
     agent reads as a number."""
 
 
+class FloorPlanSettings(BaseModel):
+    """Reading a floor plan sent in the chat. Absent when not configured: a
+    plan is then kept as an ordinary photo that is not a room.
+
+    A vision model on the language-model provider's key (`llm.api_key`), asked
+    only about a photo the room check said is not a room."""
+
+    model: str = Field(min_length=1)
+    """Reads small written sizes, so a capable vision model, not the room check's."""
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    """Set for a reasoning model, unset for one that rejects it."""
+    timeout_s: float = Field(default=60.0, gt=0)
+    """One reading. The customer is waiting on the message they sent it with."""
+
+
 class VisualizationSettings(BaseModel):
     """Rendering a room package as an image. Absent when not configured.
 
@@ -1107,6 +1122,8 @@ class Settings(BaseSettings):
     visualization: VisualizationSettings | None = None
     # And again: without it the microphone route refuses and nothing else changes.
     speech_to_text: SpeechToTextSettings | None = None
+    # And again: without it a floor plan is kept as an ordinary photo.
+    floor_plan: FloorPlanSettings | None = None
     catalog: CatalogSettings = CatalogSettings()
     room_form: RoomFormSettings = RoomFormSettings()
     vocabulary: VocabularySettings = VocabularySettings()

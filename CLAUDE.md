@@ -1915,7 +1915,7 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
 | Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
-| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
+| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_plan_room`, `look_at_floor_plan` (the floor plan, hers alone), `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them`, `note_signal` |
 
@@ -2475,7 +2475,25 @@ forwards their session on every chat turn), its matches the cards on screen;
 photo on its own: Sara asks find or see-my-cart only when it is a room and
 there is something to draw, else finds at once; with words, the words decide.
 Whether the finder may run is the gateway's `ChatRequest.furniture_finder`, the
-same five values as `visualization`. Who may draw is the backend gateway's answer on each request
+same five values as `visualization`.
+
+**A floor plan comes the same way** (`app/schemas/floor_plan.py`): a photo the
+room check calls not a room is read once more by a vision model
+(`floor_plan.model`; unset, a plan stays an ordinary photo) - is it a floor
+plan, and its rooms: each room's name on the plan, the two sizes written on it
+(only sizes written, never measured off the drawing; converted through the
+catalog's unit table, a misread size dropped) and the sides its doors and
+windows are on as drawn. A room photo is never read, so it costs nothing more.
+The rooms are kept on the session (`AgentStateV1.floor_plan`, in every brief as
+`floor_plan`) and the picture beside it (`...:floor_plan`, moved with the
+chat); a plan never replaces the chat's photo, and a photo sent after it is
+what "this" means (`sent_last`). The plan is Nora's: `use_plan_room` takes one
+of its rooms as the room on record exactly as `note_room` would - its name,
+size and the walls with a door or window - so the room form, the design, fit
+and pictures use its real size; she says the size she read once, so a misread
+is theirs to correct. `look_at_floor_plan` asks the plan what the brief does
+not hold (where a window is, a wall's written length), its sizes coming back as
+figures. A plan is never searched in or drawn into. Who may draw is the backend gateway's answer on each request
 (`ChatRequest.visualization`: `allowed`, `sign_up_required`, `limit_reached`,
 `not_included` or `store_unavailable` - its own codes mapped onto these, and an
 unknown value read as no picture, never a refused message); every picture
