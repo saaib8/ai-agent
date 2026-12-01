@@ -213,9 +213,11 @@ class AgentLoop:
             # back, so the agent sees why rather than replying as if it had.
             beside_failed = False
             done_this_step: list[JsonValue] = []
-            # A record kept beside the reply runs before it, whatever order
-            # the model wrote them in.
-            for call in sorted(reply.tool_calls, key=self._ends_the_hop):
+            # A record of what they said runs before everything else in the
+            # step, and the reply or hand-back last, whatever order the model
+            # wrote them in: a note or taste said this message reaches the
+            # search sent beside it.
+            for call in sorted(reply.tool_calls, key=self._step_order):
                 call_id = _call_id(call.get("id"))
                 name = call["name"]
                 if ended is not None:
@@ -350,6 +352,15 @@ class AgentLoop:
     def _ends_the_hop(self, call: Mapping[str, Any]) -> bool:
         tool = self._registry.get(call["name"])
         return tool is not None and tool.kind in (ToolKind.RESPOND, ToolKind.HAND_BACK)
+
+    def _step_order(self, call: Mapping[str, Any]) -> int:
+        """0 for a record of what they said (`said_first`), 2 for what ends
+        the hop, 1 for the rest - a stable sort keeps the model's order within
+        each, so a room tag still follows the add it tags."""
+        if self._ends_the_hop(call):
+            return 2
+        tool = self._registry.get(call["name"])
+        return 0 if tool is not None and tool.said_first else 1
 
     async def execute(
         self,

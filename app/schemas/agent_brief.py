@@ -224,6 +224,21 @@ class RememberedRoomBrief(_Brief):
     finished: bool | None = None
 
 
+class NoteBrief(_Brief):
+    topic: str
+    said: str
+    """In their words - quoted or followed, never a source of figures."""
+
+
+class AboutThemBrief(_Brief):
+    """What they told us about their home and life, and their first name -
+    from this chat and earlier ones. It guides, never filters."""
+
+    first_name: str | None = None
+    notes: tuple[NoteBrief, ...] | None = None
+    """Numbered by place (1 = the first) - what note_about_them forget names."""
+
+
 class KnownFromBefore(_Brief):
     """What they told us in earlier chats in this store, as it stood when this
     chat began. Their taste and sizes already lean this chat's searches."""
@@ -414,6 +429,7 @@ class SessionBrief(_Brief):
     photo_on_record: PhotoBrief | None = None
     """The photo they sent in this chat, when there is one."""
     taste: TasteBrief | None = None
+    about_them: AboutThemBrief | None = None
     known_from_before: KnownFromBefore | None = None
     """What they told us in earlier chats in this store."""
     designer_plan: DesignerPlanBrief | None = None

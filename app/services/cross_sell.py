@@ -179,6 +179,7 @@ def plain_shopper(state: AgentStateV1) -> bool:
         and not taste.avoid_colours
         and not taste.avoid_styles
         and not taste.avoid_materials
+        and not taste.notes
         and not state.product_interaction.liked_product_ids
         and state.room_project is None
         and (remembered is None or not remembered.rooms)

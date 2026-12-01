@@ -20,7 +20,12 @@ from app.schemas.conversation import ConversationMessage, ConversationRole
 from app.schemas.session import SessionEnvelope, new_session
 from app.services.history_summary import next_history
 from app.services.shopper_cart import with_shopper_cart
-from app.services.shopper_record import applied, starting_chat, turn_changes
+from app.services.shopper_record import (
+    applied,
+    starting_chat,
+    turn_changes,
+    with_forgets_applied,
+)
 
 logger = get_logger(__name__)
 
@@ -65,14 +70,22 @@ async def with_what_they_told_us(
     sessions: SessionStore, store_id: int, session_id: str, envelope: SessionEnvelope
 ) -> SessionEnvelope:
     """A new chat holding what its shopper told us before in this store: their
-    taste and sizes in its state, the whole record as `from_before`
-    (docs/same-store-memory-plan.md). Unchanged when nothing is remembered."""
+    taste, sizes, notes and name in its state, the whole record as
+    `from_before` (docs/same-store-memory-plan.md). A chat that is not new
+    keeps its own - unless they asked another chat to forget everything since,
+    when it forgets its own copy too. Unchanged when there is nothing to do."""
     record = await sessions.shopper_memory(store_id, session_id)
-    state = starting_chat(envelope.state, record)
+    if envelope.session_revision == 0:
+        state = starting_chat(envelope.state, record)
+    else:
+        state = with_forgets_applied(envelope.state, record)
     if state is envelope.state:
         return envelope
-    rooms = len(record.rooms) if record is not None else 0
-    logger.info("shopper_memory_applied", store_id=store_id, rooms=rooms)
+    if envelope.session_revision == 0:
+        rooms = len(record.rooms) if record is not None else 0
+        logger.info("shopper_memory_applied", store_id=store_id, rooms=rooms)
+    else:
+        logger.info("shopper_forget_applied", store_id=store_id)
     return envelope.model_copy(update={"state": state})
 
 
@@ -118,8 +131,7 @@ async def load_for_turn(
     envelope = await with_the_shoppers_cart(
         sessions, store_id, session_id, stored if stored is not None else new_session()
     )
-    if envelope.session_revision == 0:
-        envelope = await with_what_they_told_us(sessions, store_id, session_id, envelope)
+    envelope = await with_what_they_told_us(sessions, store_id, session_id, envelope)
 
     if expected_revision is not None and expected_revision != envelope.session_revision:
         logger.info(

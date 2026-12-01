@@ -6,6 +6,7 @@ from app.agents.tools.calculate import calculate_tool
 from app.agents.tools.common import HAND_BACK, RESPOND
 from app.agents.tools.design import design_tools
 from app.agents.tools.goals import update_goal_tool
+from app.agents.tools.notes import note_about_them_tool
 from app.agents.tools.pick_rooms import pick_room_tool
 from app.agents.tools.registry import ToolRegistry
 from app.agents.tools.room_form import ask_room_form_tool
@@ -28,6 +29,7 @@ def build_registry(schemas: ToolSchemas) -> ToolRegistry:
             shelf_tool(schemas),
             remember_taste_tool(schemas),
             forget_me_tool(),
+            note_about_them_tool(),
             update_goal_tool(schemas),
             note_room_tool(schemas),
             use_room_from_before_tool(),

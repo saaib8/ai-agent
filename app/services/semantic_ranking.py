@@ -102,7 +102,11 @@ def _preference_match(resolved: ResolvedSearch, size: SizeSettings) -> _MatchRan
     learned_style = _matches(lean.learned_styles if lean else (), colour=False)
     direction_colour = _matches(lean.colours if lean else (), colour=True)
     direction_style = _matches(lean.styles if lean else (), colour=False)
-    avoided = _avoided(lean.avoid_colours if lean else (), lean.avoid_styles if lean else ())
+    avoided = _avoided(
+        lean.avoid_colours if lean else (),
+        lean.avoid_styles if lean else (),
+        lean.avoid_materials if lean else (),
+    )
     fits = _fits(lean)
     sized = _size_band(lean, size)
     in_the_pick = _fits_the_pick(lean, size)

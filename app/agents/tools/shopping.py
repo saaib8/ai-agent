@@ -37,6 +37,7 @@ from app.agents.payloads import (
 )
 from app.agents.services import AgentServices
 from app.agents.tools.base import ToolArgs, ToolOutcome, ZoryTool
+from app.agents.tools.notes import ABOUT_THEIR_HOME
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shelf import kind_on_shelf
 from app.agents.work import ToolStatus, TurnWork
@@ -344,6 +345,11 @@ def search_args(
     interpretation: type[CommerceInterpretation], attributes: CatalogAttributes
 ) -> type[ToolArgs]:
     """The search tool's arguments: the agent's search, in approved values only."""
+    materials: Any = (
+        list[Literal[tuple(sorted(attributes.materials))]]  # type: ignore[misc]
+        if attributes.materials
+        else list[str]
+    )
     return cast(
         type[ToolArgs],
         create_model(
@@ -435,6 +441,29 @@ def search_args(
                     description=(
                         "Also show the types usually bought instead (sofa sets and "
                         "sectionals beside sofas). False when they asked for the type alone."
+                    ),
+                ),
+            ),
+            materials_to_avoid=(
+                materials,
+                Field(
+                    default_factory=list,
+                    max_length=4 if attributes.materials else 0,
+                    description=(
+                        "Main materials to put last in this search and its pages, for a need "
+                        "they told us of (cats or dogs: delicate fabrics; small children: "
+                        "glass) - as the store lists them. Nothing is hidden."
+                    ),
+                ),
+            ),
+            rank_by_their_words=(
+                bool,
+                Field(
+                    default=True,
+                    description=(
+                        "False when their message tells us about their home or household "
+                        "('I have two cats, show me table lamps') rather than describing the "
+                        "product: their words would rank lamps by cats."
                     ),
                 ),
             ),
@@ -873,10 +902,19 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         extra = {**extra, **_seat_facts(services, resolved.request)}
         if args.head_count is not None:
             resolved = resolved.model_copy(update={"seat_preference": args.head_count})
-        # Their own words rank too, whatever the agent kept of them.
-        resolved = resolved.model_copy(
-            update={"customer_words": ranking_words(context.customer_said)}
+        # Their own words rank too, whatever the agent kept of them - unless
+        # their message was about their home, not the product: a note made of it
+        # this turn, or the agent's word, keeps "two cats" from ranking lamps.
+        noted = any(
+            r.tool == "note_about_them"
+            and r.status is ToolStatus.OK
+            and ABOUT_THEIR_HOME & set(cast(list[str], r.facts.get("added") or []))
+            for r in work.records
         )
+        if args.rank_by_their_words and not noted:
+            resolved = resolved.model_copy(
+                update={"customer_words": ranking_words(context.customer_said)}
+            )
         lean, matched, chosen, sizes = await _design_direction(
             services, args, work, context, resolved
         )
@@ -922,6 +960,17 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
                 # a matched one follows the designer's direction instead.
                 lean, leaned = await _leaning_to_liked(services, state, context, resolved, lean)
                 matched = {**matched, **leaned}
+        if args.materials_to_avoid and resolved.request.sort is ProductSort.DEFAULT:
+            # Pushed down for this search and its pages, at the agent's
+            # judgement of what they told us - never hidden, and never over an
+            # order they asked for ("the cheapest" stays the cheapest). Sorted,
+            # so the same materials in another order are the same search.
+            lean = (lean or RankingLean()).model_copy(
+                update={"avoid_materials": tuple(sorted(set(args.materials_to_avoid)))}
+            )
+            matched = {**matched, "put_last_materials": list(lean.avoid_materials)}
+        elif args.materials_to_avoid:
+            matched = {**matched, "materials_not_put_last": "the order they asked for leads"}
         if lean is not None:
             resolved = resolved.model_copy(update={"lean": lean})
         extra = {**extra, **matched}

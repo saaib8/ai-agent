@@ -1,6 +1,6 @@
 # Same-store memory and in-chat signals (phase 1)
 
-Status: **step 1 built and QA-reviewed** (branch `feat/same-store-memory`, uncommitted); steps 2-4 to come.
+Status: **step 1 committed** (`feat/same-store-memory`); **step 2 built** (`feat/shopper-notes`, uncommitted); steps 3-4 to come.
 
 Phase 1 of the shopper-profile work (checklist sections 9 and 10). A shopper who
 comes back to the same store in a new chat is remembered, and within a chat the
@@ -128,9 +128,13 @@ take the rest, in short sentences, under fixed topics:
 | likes | "loves natural light", "no busy patterns" |
 | delivery | "Riyadh" |
 
-- **Tool:** `note_about_them` (Sara, Nora, Salman), beside the reply like
-  `remember_taste` - no extra model call. Arguments: topic, words (120
-  characters), `forget`.
+- **Tool:** `note_about_them` (every agent, Faysal too - the delivery city is
+  his), beside the reply like `remember_taste` - no extra model call.
+  Arguments: up to three notes (topic, words of 120 characters, no figures -
+  "third floor", not "3rd"), `forget` by place, `first_name`,
+  `forget_first_name`. Notes are the shopper's (`CustomerPreferenceState`),
+  carried into a new chat like their taste, written back as changes, merged on
+  sign-in (the account's name wins), and wiped by `forget_me`.
 - **Only from their own words**, about their home and shopping. Never health
   details beyond what furniture needs, religion, money troubles, or anything
   about other people beyond "elderly mother" / "small kids".
@@ -150,9 +154,10 @@ take the rest, in short sentences, under fixed topics:
 
 Today the shopper's whole message ranks the search (`customer_words`, 16.1), so
 "I have two cats. Show me table lamps" ranked cat-shaped lamps first in 5 of 5
-runs. Fix: a turn that noted something about their home ranks by the agent's
-reading of the request only, not their raw message. Searches that note nothing
-are unchanged ("beige king beds" still ranks by their words).
+runs. Fix: their message is left out of the ranking when the agent says it was
+about their home (`search_products` `rank_by_their_words` false), or when a note
+was made of it earlier in the turn. Every other search is unchanged ("beige
+king beds" still ranks by their words).
 
 ## Part C: signals within a chat
 

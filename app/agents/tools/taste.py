@@ -100,6 +100,7 @@ def remember_taste_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             "styles to design_room yourself."
         ),
         beside_reply=True,
+        said_first=True,
         args=taste_args(schemas),
         owners=TASTE_KEEPERS,
         handler=remember,
@@ -125,6 +126,7 @@ def forget_me_tool() -> ZoryTool[Any]:
             facts={
                 "forgotten": [
                     "the colours, styles and materials they like or avoid",
+                    "what they told us about their home and their name",
                     "the sizes they gave",
                     "everything kept from earlier chats in this store",
                     "the products they passed on or were shown",
@@ -138,7 +140,8 @@ def forget_me_tool() -> ZoryTool[Any]:
         name="forget_me",
         description=(
             "Forget what we know of them, when they ask ('forget everything about me', "
-            "'delete what you know'): their taste, sizes, what was kept from earlier chats "
+            "'delete what you know'): their taste, notes about their home, their name, "
+            "sizes, what was kept from earlier chats "
             "in this store, and what they passed on or were shown. Takes effect at once, "
             "here and in every later chat. Their cart and liked items stay - theirs to "
             "clear. Say plainly what was forgotten and what stays."

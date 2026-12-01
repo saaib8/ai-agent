@@ -144,6 +144,30 @@ class SavedMeasurements(BaseModel):
         return self
 
 
+NoteTopic = Literal["household", "home", "practical", "likes", "delivery"]
+"""What a note about them is about: who lives there (kids, pets, an elderly
+parent), the home itself (rented, no drilling, a small lift), practical needs
+(no assembly, higher seats), likes beyond colour and style, and the city they
+want delivery to."""
+
+MAX_NOTES = 10
+MAX_NOTE_CHARS = 120
+MAX_FIRST_NAME_CHARS = 40
+
+
+class ShopperNote(BaseModel):
+    """One thing they told us about their home or life, in a few of their own
+    words - it guides what the agents choose and say, and filters nothing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    topic: NoteTopic
+    words: str = Field(min_length=1, max_length=MAX_NOTE_CHARS)
+
+    def key(self) -> tuple[str, str]:
+        return (self.topic, " ".join(self.words.casefold().split()))
+
+
 class CustomerPreferenceState(BaseModel):
     """What the customer actually said they like, reusable across tasks.
 
@@ -179,6 +203,16 @@ class CustomerPreferenceState(BaseModel):
     """What they said they would rather avoid, in answer to a taste question:
     pushed down in every later search, never hidden. Written only by the
     application from a tapped or typed answer."""
+
+    notes: tuple[ShopperNote, ...] = Field(
+        default=(), max_length=MAX_NOTES, exclude_if=lambda v: not v
+    )
+    """What they told us about their home and life (`note_about_them`),
+    oldest first. Guides, never filters."""
+    first_name: str | None = Field(
+        default=None, min_length=1, max_length=MAX_FIRST_NAME_CHARS, exclude_if=lambda v: v is None
+    )
+    """Their first name, as they gave it - to greet them, nothing else."""
 
     @field_validator("measurements_by_type")
     @classmethod
@@ -1266,10 +1300,27 @@ class ShopperMemory(BaseModel):
     sizes: tuple[SavedMeasurements, ...] = Field(default=(), max_length=MAX_REMEMBERED_SIZES)
     rooms: tuple[RememberedRoom, ...] = Field(default=(), max_length=MAX_REMEMBERED_ROOMS)
     """Oldest first; a room said again moves to the end."""
+    notes: tuple[ShopperNote, ...] = Field(
+        default=(), max_length=MAX_NOTES, exclude_if=lambda v: not v
+    )
+    """What they told us about their home and life, oldest first."""
+    first_name: str | None = Field(
+        default=None, max_length=MAX_FIRST_NAME_CHARS, exclude_if=lambda v: v is None
+    )
+    forgets: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """How many times they asked us to forget everything. Kept when all else is
+    gone, so a chat opened before the last ask - holding its own copy - knows
+    to forget it too (`AgentStateV1.forgets_seen`)."""
 
     @property
     def empty(self) -> bool:
+        """Nothing at all, not even a forget to pass on: no record to keep."""
         return self == ShopperMemory()
+
+    @property
+    def remembers_nothing(self) -> bool:
+        """Nothing they told us, though it may still carry a forget."""
+        return self.model_copy(update={"forgets": 0}) == ShopperMemory()
 
 
 class AgentStateV1(BaseModel):
@@ -1340,6 +1391,11 @@ class AgentStateV1(BaseModel):
     Defaulted, so every saved session still reads; and left out of the saved
     session while unset, so a session that never settled a language is exactly
     what code without this field writes and reads."""
+
+    forgets_seen: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """The shopper's `ShopperMemory.forgets` as this chat last saw it: when
+    their record shows more, they asked another chat to forget everything, and
+    this chat forgets its own copy as it loads."""
 
     memory_forgotten: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
     """How many times they asked, in this chat, that we forget what we know

@@ -9,9 +9,10 @@ Three pure steps, deterministic and never fatal:
   shopper has since changed in another.
 - `applied`: a record with those changes written in, newest winning field by
   field.
-- `starting_chat`: a new chat holding the record - their taste and sizes in
-  its own state, so searches lean on them from the first message, and the
-  whole record as `from_before` for every agent to read.
+- `starting_chat`: a new chat holding the record - their taste, sizes, notes
+  about their home and first name in its own state, so searches lean on them
+  from the first message, and the whole record as `from_before` for every
+  agent to read.
 
 `merged_memory` joins a guest's record to their account's when they sign in.
 Only what they said or did is ever kept: a room's palette is Nora's design for
@@ -26,6 +27,7 @@ from typing import Any
 
 from app.schemas.acquisition import BundleAcquisition
 from app.schemas.agent_state import (
+    MAX_NOTES,
     MAX_REMEMBERED_DESIGN,
     MAX_REMEMBERED_ROOMS,
     MAX_REMEMBERED_SIZES,
@@ -36,9 +38,10 @@ from app.schemas.agent_state import (
     RoomProjectState,
     SavedMeasurements,
     ShopperMemory,
+    ShopperNote,
 )
 from app.schemas.query import ConstraintStrength, SemanticPreference
-from app.services.agent_state import room_key
+from app.services.agent_state import forgotten_elsewhere, room_key
 from app.services.room_cart import room_words
 from app.taxonomy.attributes import AttributeFamily
 
@@ -83,30 +86,53 @@ class MemoryChanges:
     sizes_given: tuple[SavedMeasurements, ...] = ()
     sizes_dropped: tuple[str, ...] = ()
     rooms: tuple[RoomChange, ...] = ()
+    notes_added: tuple[ShopperNote, ...] = ()
+    notes_gone: frozenset[tuple[str, str]] = frozenset()
+    first_name: tuple[str | None] | None = None
+    """Set when their first name changed this turn: the new one, or None when
+    they asked us to forget it."""
 
     @property
     def empty(self) -> bool:
         return not (
-            self.forget_all or self.taste or self.sizes_given or self.sizes_dropped or self.rooms
+            self.forget_all
+            or self.taste
+            or self.sizes_given
+            or self.sizes_dropped
+            or self.rooms
+            or self.notes_added
+            or self.notes_gone
+            or self.first_name is not None
         )
 
 
 def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
     """What this turn changed of what a shopper's record keeps."""
     sizes_given, sizes_dropped = _size_changes(before, after)
+    was, now = before.customer_preferences, after.customer_preferences
+    had = {n.key() for n in was.notes}
+    has = {n.key() for n in now.notes}
     return MemoryChanges(
         forget_all=after.memory_forgotten > before.memory_forgotten,
-        taste=_taste_changes(before.customer_preferences, after.customer_preferences),
+        taste=_taste_changes(was, now),
         sizes_given=sizes_given,
         sizes_dropped=sizes_dropped,
         rooms=_room_changes(before, after),
+        notes_added=tuple(n for n in now.notes if n.key() not in had),
+        notes_gone=frozenset(had - has),
+        first_name=(now.first_name,) if now.first_name != was.first_name else None,
     )
 
 
 def applied(record: ShopperMemory | None, changes: MemoryChanges) -> ShopperMemory:
     """`record` with `changes` written in: newest wins, each list capped to
     its newest values so the record never grows with use."""
-    base = ShopperMemory() if record is None or changes.forget_all else record
+    if changes.forget_all:
+        # Everything goes but the count of forgets, which tells their other
+        # chats to forget their own copies too.
+        base = ShopperMemory(forgets=(record.forgets if record else 0) + 1)
+    else:
+        base = record or ShopperMemory()
     fields: dict[str, Any] = {}
     for taste in changes.taste:
         drop = taste.gone | set(taste.newly_liked) | set(taste.newly_avoided)
@@ -129,6 +155,12 @@ def applied(record: ShopperMemory | None, changes: MemoryChanges) -> ShopperMemo
             kept_fields = earlier.model_dump() if earlier is not None else {}
             rooms.append(RememberedRoom(**{**kept_fields, **change.fields, "room": change.room}))
         fields["rooms"] = tuple(rooms[-MAX_REMEMBERED_ROOMS:])
+    if changes.notes_added or changes.notes_gone:
+        added = {n.key() for n in changes.notes_added}
+        notes = [n for n in base.notes if n.key() not in changes.notes_gone | added]
+        fields["notes"] = tuple([*notes, *changes.notes_added][-MAX_NOTES:])
+    if changes.first_name is not None:
+        fields["first_name"] = changes.first_name[0]
     return base.model_copy(update=fields) if fields else base
 
 
@@ -136,8 +168,14 @@ def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentSta
     """A new chat holding what its shopper told us before: their taste and
     sizes in its own state, the whole record as `from_before`. Unchanged when
     there is nothing remembered."""
-    if record is None or record.empty:
+    if record is None:
         return state
+    if record.remembers_nothing:
+        # Only a count of forgets: nothing to start with, but the count is
+        # this chat's, so an older forget is never applied to it later.
+        return (
+            state.model_copy(update={"forgets_seen": record.forgets}) if record.forgets else state
+        )
     own = state.customer_preferences
     present = {(p.family, p.canonical_value or p.raw_value) for p in own.semantic_preferences}
     likes = tuple(
@@ -165,20 +203,42 @@ def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentSta
         }
         return tuple(v for v in dict.fromkeys((*own_values, *remembered)) if v not in liked)
 
-    preferences = CustomerPreferenceState(
-        semantic_preferences=(*own.semantic_preferences, *likes),
-        measurements_by_type=(
-            *own.measurements_by_type,
-            *(s for s in record.sizes if s.commerce_subcategory not in kinds),
-        ),
-        room=own.room,
-        avoid_colours=avoided(AttributeFamily.COLOR, own.avoid_colours, record.avoid_colours),
-        avoid_styles=avoided(AttributeFamily.STYLE, own.avoid_styles, record.avoid_styles),
-        avoid_materials=avoided(
-            AttributeFamily.MATERIAL, own.avoid_materials, record.avoid_materials
-        ),
+    noted = {n.key() for n in own.notes}
+    preferences = CustomerPreferenceState.model_validate(
+        {
+            **dict(own),
+            "semantic_preferences": (*own.semantic_preferences, *likes),
+            "measurements_by_type": (
+                *own.measurements_by_type,
+                *(s for s in record.sizes if s.commerce_subcategory not in kinds),
+            ),
+            "avoid_colours": avoided(
+                AttributeFamily.COLOR, own.avoid_colours, record.avoid_colours
+            ),
+            "avoid_styles": avoided(AttributeFamily.STYLE, own.avoid_styles, record.avoid_styles),
+            "avoid_materials": avoided(
+                AttributeFamily.MATERIAL, own.avoid_materials, record.avoid_materials
+            ),
+            "notes": (*(n for n in record.notes if n.key() not in noted), *own.notes)[-MAX_NOTES:],
+            "first_name": own.first_name or record.first_name,
+        }
     )
-    return state.model_copy(update={"customer_preferences": preferences, "from_before": record})
+    return state.model_copy(
+        update={
+            "customer_preferences": preferences,
+            "from_before": record,
+            "forgets_seen": record.forgets,
+        }
+    )
+
+
+def with_forgets_applied(state: AgentStateV1, record: ShopperMemory | None) -> AgentStateV1:
+    """A chat that is not new, having forgotten its own copy of what they told
+    us when they asked another chat to forget everything since it last saw
+    their record. Unchanged otherwise."""
+    if record is None or record.forgets <= state.forgets_seen:
+        return state
+    return forgotten_elsewhere(state, record.forgets)
 
 
 def merged_memory(account: ShopperMemory | None, guest: ShopperMemory) -> ShopperMemory:
@@ -200,6 +260,9 @@ def merged_memory(account: ShopperMemory | None, guest: ShopperMemory) -> Shoppe
     fields["rooms"] = (*(r for r in guest.rooms if room_key(r.room) not in rooms), *base.rooms)[
         -MAX_REMEMBERED_ROOMS:
     ]
+    noted = {n.key() for n in base.notes}
+    fields["notes"] = (*(n for n in guest.notes if n.key() not in noted), *base.notes)[-MAX_NOTES:]
+    fields["first_name"] = base.first_name or guest.first_name
     return base.model_copy(update=fields)
 
 

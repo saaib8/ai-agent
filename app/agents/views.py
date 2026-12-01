@@ -22,6 +22,7 @@ from app.agents.services import AgentServices
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_brief import (
+    AboutThemBrief,
     BriefProduct,
     Budget,
     DesignerPlanBrief,
@@ -29,6 +30,7 @@ from app.schemas.agent_brief import (
     GoalBrief,
     GoalMember,
     KnownFromBefore,
+    NoteBrief,
     OverBudgetOffer,
     PendingBrief,
     PhotoBrief,
@@ -171,6 +173,7 @@ async def session_brief(
         picture_on_screen=_picture(state.last_render, numbered),
         photo_on_record=_photo(state, context.photo_sent_now),
         taste=_taste(state),
+        about_them=_about_them(state),
         known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
@@ -552,9 +555,19 @@ def _taste(state: AgentStateV1) -> TasteBrief | None:
     return taste if taste.model_dump(exclude_none=True) else None
 
 
+def _about_them(state: AgentStateV1) -> AboutThemBrief | None:
+    said = state.customer_preferences
+    if not (said.notes or said.first_name):
+        return None
+    return AboutThemBrief(
+        first_name=said.first_name,
+        notes=tuple(NoteBrief(topic=n.topic, said=n.words) for n in said.notes) or None,
+    )
+
+
 def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
     record = state.from_before
-    if record is None or record.empty:
+    if record is None or record.remembers_nothing:
         return None
     picks = state.product_interaction.selected_product_ids
     taste = TasteBrief(

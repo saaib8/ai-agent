@@ -1885,7 +1885,9 @@ the agent's search left them out: "beige king beds" ranks the beige king beds
 first though the agent searched only "beds". It is kept with the search, so
 its pages rank the same way, and replaced by the next search. Searches that
 are ours - what goes with a pick, more like this, the room engine - never take
-it. It orders and never filters: eligibility, an explicit sort, relaxation
+it, and neither does a message about their home rather than the product ("I have
+two cats - show me table lamps"): the agent's `rank_by_their_words` false, or a
+note made of it that turn, leaves it out. It orders and never filters: eligibility, an explicit sort, relaxation
 depth and stated preferences all stand exactly as above.
 
 **Every failure degrades to deterministic order.** No index, no embedding, no
@@ -1912,10 +1914,10 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Agent | Owns | Tools (`app/agents/tools/`) |
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
-| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
-| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me` |
-| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me` |
-| Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me` |
+| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
+| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them` |
+| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them` |
+| Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them` |
 
 **One owner per job.** Only the owner has a job's tools, so no agent can
 answer another's question from its own judgement: a design or matching
@@ -2076,7 +2078,14 @@ same one (`use_room_from_before`), and its budget only once they confirm it. A
 guest who signs in brings theirs, the account's own values winning. "Forget
 everything about me" is `forget_me` (every agent): the record is deleted when
 the turn is saved, and this chat's taste, sizes, record and what they passed on
-or were shown go with it - their cart and liked items stay. "For this one,
+or were shown go with it - their cart and liked items stay. What they tell us
+about their home and life - who lives there, the home, practical needs, other
+likes, the delivery city - is kept as short notes in their own words
+(`note_about_them`, every agent; no figures), with their first name: shown to
+every agent as `about_them`, carried like their taste, guiding and never
+filtering. A need it implies is the agent's to act on: `search_products`
+`materials_to_avoid` puts delicate fabrics last for a cat, glass for small
+children. "For this one,
 ignore my usual taste" forgets nothing: `search_products` `without_their_taste`
 sets their taste aside for that search and its pages. Durable storage is
 phase 2.

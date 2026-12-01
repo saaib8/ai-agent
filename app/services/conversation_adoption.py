@@ -68,7 +68,7 @@ class ConversationAdoptionService:
         the account's own values win, the guest's fill its gaps
         (docs/same-store-memory-plan.md). Never fails the hand-over."""
         told = await self._sessions.shopper_memory(store_id, guest)
-        if told is None or told.empty:
+        if told is None or told.remembers_nothing:
             return
         await self._sessions.change_shopper_memory(
             store_id, account, lambda record: merged_memory(record, told)

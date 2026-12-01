@@ -381,7 +381,7 @@ async def test_an_unreadable_record_is_read_as_none_and_never_overwritten() -> N
     redis = MemoryRedis()
     store = SessionStore(cast(Redis, redis), SessionSettings())
     key = SHOPPER_MEMORY_KEY_TEMPLATE.format(store_id=STORE, shopper=SHOPPER)
-    newer = '{"colours": ["Beige"], "notes": [{"topic": "household", "words": "two cats"}]}'
+    newer = '{"colours": ["Beige"], "signals": [{"kind": "price_too_high"}]}'
     redis.values[key] = newer
 
     assert await store.shopper_memory(STORE, NEW_CHAT) is None
@@ -724,11 +724,11 @@ async def test_forgetting_deletes_the_record_and_keeps_only_what_came_after() ->
         _typed(sessions), store_id=STORE, session_id=NEW_CHAT, loaded=loaded, state=then_white
     )
 
-    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(colours=("White",))
+    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(colours=("White",), forgets=1)
     nothing = await load_for_turn(
         _typed(sessions), store_id=STORE, session_id=f"{SHOPPER}.web-next", expected_revision=None
     )
-    assert nothing.envelope.state.from_before == ShopperMemory(colours=("White",))
+    assert nothing.envelope.state.from_before == ShopperMemory(colours=("White",), forgets=1)
 
 
 def test_a_second_forget_in_the_same_chat_counts_too() -> None:
@@ -737,7 +737,7 @@ def test_a_second_forget_in_the_same_chat_counts_too() -> None:
     twice = liked.model_copy(update={"memory_forgotten": 2})
 
     assert applied(ShopperMemory(colours=("Beige",)), turn_changes(liked, twice)) == (
-        ShopperMemory()
+        ShopperMemory(forgets=1)
     )
 
 
