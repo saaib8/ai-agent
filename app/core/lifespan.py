@@ -108,6 +108,9 @@ class AppResources:
     outside_health: OutsideHealthCache = field(default_factory=OutsideHealthCache)
     # None when voice input is not configured: the microphone route refuses.
     speech_to_text: ElevenLabsTranscriber | None = None
+    # Reads a floor plan sent in the chat. None when floor plans are not
+    # configured: a plan is then kept as an ordinary photo.
+    floor_plan_reader: OpenAIStructuredClient | None = None
 
 
 def get_resources(app: FastAPI) -> AppResources:
@@ -259,6 +262,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             max_bytes=visualization.reference_max_bytes,
         )
         closables.extend([*generators.values(), render_photos])
+    floor_plan_reader: OpenAIStructuredClient | None = None
+    if settings.floor_plan is not None:
+        # Same provider and key as every other model client; its own model,
+        # effort and timeout.
+        floor_plan_reader = OpenAIStructuredClient(
+            settings.llm.model_copy(
+                update={
+                    "model": settings.floor_plan.model,
+                    "reasoning_effort": settings.floor_plan.reasoning_effort,
+                    "temperature": None,
+                    "timeout_s": settings.floor_plan.timeout_s,
+                }
+            )
+        )
     logger.info("chat_graph_compiled", nodes=len(NODE_ORDER), agents=words.agent_team is not None)
     logger.info(
         "semantic_ranking_configured",
@@ -303,6 +320,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         empty_room_generator=empty_room_generator,
         history_summarizer=history_summarizer,
         speech_to_text=speech_to_text,
+        floor_plan_reader=floor_plan_reader,
     )
 
     await _check_catalog_schema(database, support=settings.customer_agent.support_agent)
@@ -326,6 +344,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await speech_to_text.close()
         if room_checker is not None:
             await room_checker.close()
+        if floor_plan_reader is not None:
+            await floor_plan_reader.close()
         if summary_client is not None:
             await summary_client.close()
         for closable in closables:

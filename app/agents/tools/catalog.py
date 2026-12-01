@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.agents.tools.calculate import calculate_tool
 from app.agents.tools.common import HAND_BACK, RESPOND
 from app.agents.tools.design import design_tools
+from app.agents.tools.floor_plan import floor_plan_tools
 from app.agents.tools.goals import update_goal_tool
 from app.agents.tools.pick_rooms import pick_room_tool
 from app.agents.tools.registry import ToolRegistry
@@ -23,6 +24,7 @@ def build_registry(schemas: ToolSchemas) -> ToolRegistry:
         [
             *shopping_tools(schemas),
             *design_tools(schemas),
+            *floor_plan_tools(schemas),
             *sales_tools(schemas),
             *support_tools(schemas),
             shelf_tool(schemas),

@@ -20,6 +20,7 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from app.agents.context import ToolContext
 from app.agents.deadline import within
@@ -46,7 +47,9 @@ from app.schemas.agent_turn import CustomerResponse
 from app.schemas.agent_updates import AgentStateUpdate, RoomProjectUpdate
 from app.schemas.cart import CartView
 from app.schemas.chat import ChatPresentation, ChatRequest, ChatResponse, WorkflowView
+from app.schemas.chat_photo import ChatPhotoState
 from app.schemas.conversation import ConversationContext, ConversationMessage, ConversationRole
+from app.schemas.floor_plan import FloorPlanState
 from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.picks import LikedView, PickView
@@ -64,6 +67,9 @@ from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
 from app.services.room_form import read_room_form
 from app.services.session_turns import LoadedSession, load_for_turn
+
+if TYPE_CHECKING:
+    from app.services.chat_photo import ChatPhotoService
 
 logger = get_logger(__name__)
 
@@ -149,8 +155,36 @@ class ChatRuntime:
         record = await service.receive(
             request.photo, session_id=request.session_id, context=context
         )
-        state = loaded.envelope.state.model_copy(update={"chat_photo": record})
+        before = loaded.envelope.state
+        plan = await self._floor_plan_in(record, request.session_id, context, service)
+        if plan is not None:
+            # A floor plan is not a photo to find furniture in or draw into:
+            # it is kept apart, and the photo sent before it stays theirs.
+            update: dict[str, object] = {"floor_plan": plan}
+        else:
+            update = {"chat_photo": record}
+            if before.floor_plan is not None and before.floor_plan.sent_last:
+                update["floor_plan"] = before.floor_plan.model_copy(update={"sent_last": False})
+        state = before.model_copy(update=update)
         return replace(loaded, envelope=loaded.envelope.model_copy(update={"state": state}))
+
+    async def _floor_plan_in(
+        self,
+        record: ChatPhotoState,
+        session_id: str,
+        context: RetailerContext,
+        photos: ChatPhotoService,
+    ) -> FloorPlanState | None:
+        """The floor plan this photo is, read - or None. Only a photo the room
+        check said is not a room is read, so a room photo costs nothing more
+        (app/services/floor_plan.py)."""
+        reader = self._services.floor_plans
+        if reader is None or record.is_room is not False:
+            return None
+        photo = await photos.load(record, session_id=session_id, context=context)
+        if photo is None:
+            return None
+        return await reader.read(photo, session_id=session_id, context=context)
 
     async def _with_store_cart(
         self, request: ChatRequest, context: RetailerContext | None, loaded: LoadedSession
@@ -208,6 +242,11 @@ class ChatRuntime:
         pre_turn = loaded.envelope.state
         language = self._language(request, pre_turn)
         tap = tap_of(request)
+        plan_now = bool(
+            request.photo is not None
+            and pre_turn.floor_plan is not None
+            and pre_turn.floor_plan.sent_last
+        )
         turn = TeamTurn(
             message=request.message,
             conversation=loaded.envelope.conversation,
@@ -219,7 +258,8 @@ class ChatRuntime:
                 tap_cards=tap.cards if tap is not None else (),
                 tapped=tap.event.button if tap is not None else None,
                 with_their_photo=bool(tap is not None and tap.event.in_their_photo),
-                photo_sent_now=request.photo is not None,
+                photo_sent_now=request.photo is not None and not plan_now,
+                floor_plan_sent_now=plan_now,
                 shopper=self._shopper,
                 finder_access=self.finder_access(request),
                 customer_said=request.message if tap is None else None,

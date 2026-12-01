@@ -101,6 +101,7 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
     )
@@ -185,6 +186,7 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
     )
@@ -255,6 +257,7 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
         reply_language=state.reply_language,
     )

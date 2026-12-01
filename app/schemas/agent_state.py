@@ -53,6 +53,7 @@ from app.schemas.discovery import (
     ProductSearchRequest,
     SeatingCapacityConstraint,
 )
+from app.schemas.floor_plan import FloorPlanState
 from app.schemas.geometry import MAX_WALL_NOTES, RoomGeometry, WallNote
 from app.schemas.language import ReplyLanguage
 from app.schemas.query import (
@@ -1259,6 +1260,12 @@ class AgentStateV1(BaseModel):
     """The photo sent in this chat - what it is, never the picture
     (docs/photos-and-cart-pictures-plan.md D2). Left out while unset, so every
     saved session still reads."""
+
+    floor_plan: FloorPlanState | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The floor plan sent in this chat - its rooms as read, never the picture
+    (app/schemas/floor_plan.py). Apart from `chat_photo`: a plan is not a photo
+    to find furniture in or draw into, and the room photo they sent before it
+    stays theirs. Left out while unset, so every saved session still reads."""
 
     room_form: RoomFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
     """The room form last shown, so the chips tapped on it are read back
