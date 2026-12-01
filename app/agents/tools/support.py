@@ -77,7 +77,11 @@ def contact_tool(schemas: ToolSchemas) -> ZoryTool[ContactArgs]:
         facts = {
             "email": contacts.email is not None,
             "whatsapp": contacts.whatsapp is not None,
-            "hand_over_possible": support.handover,
+            # This call sends nothing. Named "hand_over_possible", the offer
+            # was read as done and the shopper told their request had been
+            # passed on: it reaches the store only when they tap a button.
+            "request_sent": False,
+            "sent_when_they_tap_a_button": support.handover,
         }
         code = None if contacts.email or contacts.whatsapp else "no_contacts"
         return ToolOutcome(code=code, facts=facts, payload=SupportShown(support=support))
@@ -86,7 +90,8 @@ def contact_tool(schemas: ToolSchemas) -> ZoryTool[ContactArgs]:
         name="contact_store",
         description=(
             "Show the store's own support channels, and offer to pass their request to a "
-            "person there. The buttons are drawn for them; say which channels exist."
+            "person there. It sends nothing itself: the buttons are drawn for them; say "
+            "which channels exist."
         ),
         args=ContactArgs,
         owners=FAYSAL,
