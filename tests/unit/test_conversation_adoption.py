@@ -57,6 +57,12 @@ class MemoryRedis:
         self.values[key] = value
         self.ttls_ms[key] = px if px is not None else (ex or 0) * 1000
 
+    async def expire(self, key: str, seconds: int) -> int:
+        if key not in self.values:
+            return 0
+        self.ttls_ms[key] = seconds * 1000
+        return 1
+
     async def scan_iter(self, match: str) -> AsyncIterator[str]:
         for key in list(self.values):
             if fnmatchcase(key, match):
@@ -95,8 +101,8 @@ class MemoryPipeline:
     def multi(self) -> None:
         self._queued.clear()
 
-    async def set(self, key: str, value: str, px: int) -> None:
-        self._queued.append(("set", (key, value, px)))
+    async def set(self, key: str, value: str, px: int | None = None, ex: int | None = None) -> None:
+        self._queued.append(("set", (key, value, px if px is not None else (ex or 0) * 1000)))
 
     async def delete(self, *keys: str) -> None:
         self._queued.append(("delete", keys))

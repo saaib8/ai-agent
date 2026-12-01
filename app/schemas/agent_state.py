@@ -151,9 +151,9 @@ class CustomerPreferenceState(BaseModel):
     state would be indistinguishable from something they told us.
 
     No global budget: a budget belongs to the task that has one, so there is
-    exactly one per scope rather than three that can disagree. No material
-    preference in V1 either - nothing can filter on it, so representing it
-    would promise something the catalog cannot keep.
+    exactly one per scope rather than three that can disagree. A material they
+    like is a preference like a colour (family `material`), and one they would
+    rather avoid is pushed down - neither filters (CLAUDE.md 5).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -175,6 +175,7 @@ class CustomerPreferenceState(BaseModel):
 
     avoid_colours: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     avoid_styles: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    avoid_materials: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     """What they said they would rather avoid, in answer to a taste question:
     pushed down in every later search, never hidden. Written only by the
     application from a tapped or typed answer."""
@@ -257,6 +258,11 @@ class ActiveSearchState(BaseModel):
     lean: RankingLean | None = Field(default=None, exclude_if=lambda v: v is None)
     """A designer's direction for a suggested piece - see `RankingLean`. Kept
     through paging and refinements, so "show me more" leans the same way."""
+
+    without_taste: bool = Field(default=False, exclude_if=lambda v: not v)
+    """They asked to set their usual taste aside for this search ("for this
+    one, ignore my taste"): neither what they said they like or avoid nor the
+    look of what they liked orders it or its pages. Their taste stays saved."""
 
     revision: int = Field(ge=0)
     """Identifier of the most recently committed search result set.
@@ -1204,6 +1210,68 @@ class RenderRecord(BaseModel):
     width_m: float | None = Field(default=None, gt=0)
 
 
+MAX_REMEMBERED_ROOMS = 6
+MAX_REMEMBERED_TASTE = 12
+"""Values kept per taste list - the newest. A shopper's record never grows
+with use (docs/same-store-memory-plan.md)."""
+MAX_REMEMBERED_SIZES = 12
+MAX_REMEMBERED_DESIGN = 30
+
+
+class RememberedRoom(BaseModel):
+    """A room they told us about, or had designed, in a chat in this store.
+
+    Only what they said and what was designed for them: its size and walls as
+    they gave them, the budget they set for it, how many use it and what for,
+    what they already own, the palette Nora designed it in, and the products
+    of its design. Never their taste - a room's palette is the room's."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    room: str = Field(min_length=1, max_length=60)
+    """The room in customer words ("living room") - its identity in the record."""
+    room_kind: str | None = Field(default=None, max_length=40)
+    geometry: RoomGeometry | None = None
+    layout: tuple[WallNote, ...] = Field(default=(), max_length=MAX_WALL_NOTES)
+    size_declined: bool = False
+    budget: PriceConstraint | None = None
+    head_count: int | None = Field(default=None, ge=1, le=MAX_REGULAR_SEATING_COUNT)
+    purpose: str | None = Field(default=None, max_length=MAX_ROOM_NOTE_CHARS)
+    already_own: tuple[str, ...] = Field(default=(), max_length=12)
+    palette: tuple[str, ...] = Field(default=(), max_length=5)
+    palette_styles: tuple[str, ...] = Field(default=(), max_length=2)
+    design: tuple[int, ...] = Field(default=(), max_length=MAX_REMEMBERED_DESIGN)
+    """The products of its newest design, as they were to be bought."""
+    in_cart: bool = False
+    finished: bool = False
+
+
+class ShopperMemory(BaseModel):
+    """What a shopper told us in this store, kept beside their cart so a new
+    chat starts knowing it (docs/same-store-memory-plan.md).
+
+    Only what they said or did, in approved values: the taste they said, the
+    sizes they gave per kind, and their rooms. Each turn writes only what it
+    changed, so an old chat reopened cannot put back what they have since
+    changed. A trial of phase 1: kept as long as the cart."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    colours: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    styles: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    materials: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_colours: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_styles: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_materials: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    sizes: tuple[SavedMeasurements, ...] = Field(default=(), max_length=MAX_REMEMBERED_SIZES)
+    rooms: tuple[RememberedRoom, ...] = Field(default=(), max_length=MAX_REMEMBERED_ROOMS)
+    """Oldest first; a room said again moves to the end."""
+
+    @property
+    def empty(self) -> bool:
+        return self == ShopperMemory()
+
+
 class AgentStateV1(BaseModel):
     """Structured working memory. Five domains, and nothing else."""
 
@@ -1272,6 +1340,17 @@ class AgentStateV1(BaseModel):
     Defaulted, so every saved session still reads; and left out of the saved
     session while unset, so a session that never settled a language is exactly
     what code without this field writes and reads."""
+
+    memory_forgotten: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """How many times they asked, in this chat, that we forget what we know
+    of them (`forget_me`): each ask deletes their record in this store when
+    the turn is saved. A count, so a second ask is seen as one."""
+
+    from_before: ShopperMemory | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What this shopper had told us in earlier chats in this store, as it
+    stood when this chat began - shown to every agent as known from before.
+    Their taste and sizes were also put into this chat's own state then; a
+    room becomes this chat's only when they say it is the same room."""
 
     @model_validator(mode="after")
     def _presented_matches_the_executed_search(self) -> Self:

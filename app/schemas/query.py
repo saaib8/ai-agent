@@ -622,6 +622,7 @@ class RankingLean(BaseModel):
     style from any."""
     said_avoid_colours: tuple[str, ...] = ()
     said_avoid_styles: tuple[str, ...] = ()
+    said_avoid_materials: tuple[str, ...] = ()
     """What they said they would rather avoid: pushed down right after what
     they said they like, ahead of anything learned or suggested - never
     hidden."""

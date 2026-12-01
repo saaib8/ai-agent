@@ -438,6 +438,18 @@ def search_args(
                     ),
                 ),
             ),
+            without_their_taste=(
+                bool,
+                Field(
+                    default=False,
+                    description=(
+                        "True when they ask to set their usual taste aside for this search "
+                        "('for this one, ignore my taste'): what they like or avoid and the "
+                        "look of what they liked do not order it or its pages. Their taste "
+                        "stays saved - never remember_taste forget for this."
+                    ),
+                ),
+            ),
         ),
     )
 
@@ -905,10 +917,11 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
                 # their own colours, styles and sizes still first.
                 lean, planned = await _leaning_to_the_plan(services, state, context, resolved)
                 matched = {**matched, **planned}
-            # A search they asked for leans to the look of what they liked;
-            # a matched one follows the designer's direction instead.
-            lean, leaned = await _leaning_to_liked(services, state, context, resolved, lean)
-            matched = {**matched, **leaned}
+            if not args.without_their_taste:
+                # A search they asked for leans to the look of what they liked;
+                # a matched one follows the designer's direction instead.
+                lean, leaned = await _leaning_to_liked(services, state, context, resolved, lean)
+                matched = {**matched, **leaned}
         if lean is not None:
             resolved = resolved.model_copy(update={"lean": lean})
         extra = {**extra, **matched}
@@ -918,7 +931,10 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             context.retailer,
             alongside=args.with_related_types,
             earlier_sizes=args.earlier_sizes,
+            with_taste=not args.without_their_taste,
         )
+        if args.without_their_taste:
+            extra = {**extra, "their_taste_set_aside": "for this search only; still saved"}
         if run.state is not None:
             extra = {"searched_for": searched_for(run.state.active_search), **extra}
         if run.continued:

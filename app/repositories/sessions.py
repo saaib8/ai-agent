@@ -24,7 +24,9 @@ reinterpret "the second one" against an empty session.
 from __future__ import annotations
 
 import asyncio
+import random
 import re
+from collections.abc import Callable
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -37,7 +39,7 @@ from app.core.exceptions import (
     SessionStoreUnavailableError,
 )
 from app.core.logging import get_logger
-from app.schemas.agent_state import AgentStateV1
+from app.schemas.agent_state import AgentStateV1, ShopperMemory
 from app.schemas.session import SessionEnvelope, ShopperCart
 
 logger = get_logger(__name__)
@@ -57,6 +59,16 @@ them has to be missed.
 
 
 SHOPPER_CART_KEY_TEMPLATE = "zory:store:{store_id}:shopper:{shopper}:cart"
+
+SHOPPER_MEMORY_KEY_TEMPLATE = "zory:store:{store_id}:shopper:{shopper}:memory"
+"""What the shopper told us in this store (`ShopperMemory`), beside their
+cart and kept exactly as long (docs/same-store-memory-plan.md)."""
+
+MEMORY_WRITE_ATTEMPTS = 12
+"""Tries at writing a shopper's record when another chat of theirs wrote it
+at the same moment - each try reads the record again, after a short random
+pause so writers racing each other spread out. All within the operation
+timeout."""
 
 CROSS_SELL_PLAN_KEY_TEMPLATE = "zory:store:{store_id}:cross_sell_plan:{plan_version}:{product_id}"
 """Nora's plan for what goes with one product (`repositories/cross_sell_plans.py`):
@@ -236,13 +248,100 @@ class SessionStore:
             seen_product_ids=interaction.seen_product_ids,
         )
         key = SHOPPER_CART_KEY_TEMPLATE.format(store_id=store_id, shopper=shopper)
+        memory = SHOPPER_MEMORY_KEY_TEMPLATE.format(store_id=store_id, shopper=shopper)
         try:
             async with asyncio.timeout(self._settings.operation_timeout_s):
                 await self._client.set(key, cart.model_dump_json(), ex=ttl)
+                # What they told us lives as long as their cart: every turn
+                # renews both.
+                await self._client.expire(memory, ttl)
         except (TimeoutError, RedisError) as exc:
             logger.warning(
                 "shopper_cart_not_saved", store_id=store_id, error_type=type(exc).__name__
             )
+
+    # ── what the shopper told us, beside their cart ─────────────────────────
+
+    async def shopper_memory(self, store_id: int, session_id: str) -> ShopperMemory | None:
+        """What this conversation's shopper told us before in this store, or
+        None - also when the id names no shopper, the cart's lifetime is 0, or
+        the record cannot be read: a convenience never fails a turn."""
+        key = self._memory_key(store_id, session_id)
+        if key is None:
+            return None
+        try:
+            raw = await self._read(key)
+        except SessionStoreUnavailableError:
+            logger.warning("shopper_memory_unavailable", store_id=store_id)
+            return None
+        return self._memory(raw, store_id)
+
+    async def change_shopper_memory(
+        self,
+        store_id: int,
+        session_id: str,
+        change: Callable[[ShopperMemory | None], ShopperMemory],
+    ) -> None:
+        """Write `change(record)` as the shopper's record, read and written
+        in one transaction so two of their chats saving at once lose nothing.
+
+        After the turn's own write and never able to undo it: a failure is
+        logged and the chat goes on as it is today."""
+        key = self._memory_key(store_id, session_id)
+        if key is None:
+            return
+        ttl = self._settings.shopper_cart_ttl_s
+        try:
+            async with asyncio.timeout(self._settings.operation_timeout_s):
+                for attempt in range(MEMORY_WRITE_ATTEMPTS):
+                    if attempt:
+                        # Jitter only, not security: spreads racing writers apart.
+                        await asyncio.sleep(random.uniform(0, 0.01 * attempt))  # noqa: S311
+                    try:
+                        async with self._client.pipeline() as pipe:
+                            await pipe.watch(key)
+                            raw = await pipe.get(key)
+                            text = raw if raw is None or isinstance(raw, str) else raw.decode()
+                            current = self._memory(text, store_id)
+                            if text is not None and current is None:
+                                # Written by a newer version, or damaged: left as
+                                # it is rather than replaced by this turn's change.
+                                await pipe.reset()  # type: ignore[no-untyped-call]
+                                return
+                            record = change(current)
+                            pipe.multi()  # type: ignore[no-untyped-call]
+                            if record.empty:
+                                await pipe.delete(key)
+                            else:
+                                await pipe.set(key, record.model_dump_json(), ex=ttl)
+                            await pipe.execute()
+                            return
+                    except WatchError:
+                        continue
+        except (TimeoutError, RedisError, ValidationError) as exc:
+            # A record the change cannot be written into is left as it was.
+            logger.warning(
+                "shopper_memory_not_saved", store_id=store_id, error_type=type(exc).__name__
+            )
+            return
+        logger.warning("shopper_memory_not_saved", store_id=store_id, error_type="raced")
+
+    def _memory_key(self, store_id: int, session_id: str) -> str | None:
+        shopper = shopper_of(session_id)
+        if shopper is None or self._settings.shopper_cart_ttl_s == 0:
+            return None
+        return SHOPPER_MEMORY_KEY_TEMPLATE.format(store_id=store_id, shopper=shopper)
+
+    @staticmethod
+    def _memory(raw: str | None, store_id: int) -> ShopperMemory | None:
+        if raw is None:
+            return None
+        try:
+            return ShopperMemory.model_validate_json(raw)
+        except ValidationError:
+            # Read as no record: the next change starts it again.
+            logger.warning("shopper_memory_unreadable", store_id=store_id)
+            return None
 
     # ── the parts that touch Redis or JSON ──────────────────────────────────
 

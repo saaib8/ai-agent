@@ -74,6 +74,7 @@ class SearchRunner:
         alongside: bool,
         earlier_sizes: bool = True,
         asked: bool = True,
+        with_taste: bool = True,
     ) -> SearchRun:
         """A search the agent stated whole, seeded with the taste on record.
 
@@ -98,10 +99,14 @@ class SearchRunner:
         composed = self._composer.seed_new_task(
             resolved,
             room_preferences=room.design_preferences if room else (),
-            customer_defaults=state.customer_preferences.semantic_preferences,
+            customer_defaults=state.customer_preferences.semantic_preferences if with_taste else (),
             saved_measurements=saved if earlier_sizes and asked else None,
             revision=state.active_search.revision if state.active_search else NO_RESULTS_REVISION,
         )
+        if not with_taste:
+            composed = composed.model_copy(
+                update={"candidate": composed.candidate.model_copy(update={"without_taste": True})}
+            )
         if alongside:
             composed = self._with_family(composed)
         if resolved.customer_words:
@@ -253,6 +258,7 @@ def _same_search(candidate: ActiveSearchState, active: ActiveSearchState) -> boo
         and candidate.semantic_intent == active.semantic_intent
         and candidate.lean == active.lean
         and candidate.seat_preference == active.seat_preference
+        and candidate.without_taste == active.without_taste
     )
 
 
@@ -260,16 +266,19 @@ def _with_avoids(composed: ComposedSearch, state: AgentStateV1) -> ComposedSearc
     """The search leaning away from what they said they would rather avoid -
     pushed down, never hidden (CLAUDE.md 12.4) - as it stands now, so an avoid
     said since the search began reaches its next page too."""
+    if composed.candidate.without_taste:
+        # Set aside for this search and its pages, at their word.
+        return composed
     said = state.customer_preferences
     lean = composed.resolved.lean or RankingLean()
-    if (lean.said_avoid_colours, lean.said_avoid_styles) == (
-        said.avoid_colours,
-        said.avoid_styles,
-    ):
+    avoids = {
+        "said_avoid_colours": said.avoid_colours,
+        "said_avoid_styles": said.avoid_styles,
+        "said_avoid_materials": said.avoid_materials,
+    }
+    if all(getattr(lean, name) == value for name, value in avoids.items()):
         return composed
-    leaning = lean.model_copy(
-        update={"said_avoid_colours": said.avoid_colours, "said_avoid_styles": said.avoid_styles}
-    )
+    leaning = lean.model_copy(update=avoids)
     return composed.model_copy(
         update={
             "resolved": composed.resolved.model_copy(update={"lean": leaning}),
@@ -293,6 +302,7 @@ def _with_orderings(state: AgentStateV1, executed: ActiveSearchState) -> AgentSt
                     "seat_preference": executed.seat_preference,
                     "lean": executed.lean,
                     "customer_words": executed.customer_words,
+                    "without_taste": executed.without_taste,
                 }
             )
         }

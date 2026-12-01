@@ -20,6 +20,7 @@ from app.schemas.conversation import ConversationMessage, ConversationRole
 from app.schemas.session import SessionEnvelope, new_session
 from app.services.history_summary import next_history
 from app.services.shopper_cart import with_shopper_cart
+from app.services.shopper_record import applied, starting_chat, turn_changes
 
 logger = get_logger(__name__)
 
@@ -36,6 +37,16 @@ class LoadedSession:
     envelope: SessionEnvelope
     loaded_revision: int
     existed: bool
+    stored_state: AgentStateV1 | None = None
+    """The state as it came from the store - with the shopper's cart and what
+    they told us before - before anything this request carried (the room
+    form's answers, the store's cart, a photo) was applied. What the shopper's
+    record compares a turn against, so a budget tapped on the form counts as
+    said this turn. None reads as `envelope.state`."""
+
+    @property
+    def before_the_turn(self) -> AgentStateV1:
+        return self.stored_state if self.stored_state is not None else self.envelope.state
 
 
 async def with_the_shoppers_cart(
@@ -48,6 +59,40 @@ async def with_the_shoppers_cart(
     cart = await sessions.shopper_cart(store_id, session_id)
     state = with_shopper_cart(envelope.state, cart, new_conversation=envelope.session_revision == 0)
     return envelope if state is envelope.state else envelope.model_copy(update={"state": state})
+
+
+async def with_what_they_told_us(
+    sessions: SessionStore, store_id: int, session_id: str, envelope: SessionEnvelope
+) -> SessionEnvelope:
+    """A new chat holding what its shopper told us before in this store: their
+    taste and sizes in its state, the whole record as `from_before`
+    (docs/same-store-memory-plan.md). Unchanged when nothing is remembered."""
+    record = await sessions.shopper_memory(store_id, session_id)
+    state = starting_chat(envelope.state, record)
+    if state is envelope.state:
+        return envelope
+    rooms = len(record.rooms) if record is not None else 0
+    logger.info("shopper_memory_applied", store_id=store_id, rooms=rooms)
+    return envelope.model_copy(update={"state": state})
+
+
+async def remember_turn(
+    sessions: SessionStore,
+    *,
+    store_id: int,
+    session_id: str,
+    before: AgentStateV1,
+    after: AgentStateV1,
+) -> None:
+    """Write what a committed turn changed into the shopper's record, for
+    their next chat in this store. Nothing is read or written when the turn
+    changed nothing remembered; a failure never reaches the customer."""
+    changes = turn_changes(before, after)
+    if changes.empty:
+        return
+    await sessions.change_shopper_memory(
+        store_id, session_id, lambda record: applied(record, changes)
+    )
 
 
 async def load_for_turn(
@@ -73,6 +118,8 @@ async def load_for_turn(
     envelope = await with_the_shoppers_cart(
         sessions, store_id, session_id, stored if stored is not None else new_session()
     )
+    if envelope.session_revision == 0:
+        envelope = await with_what_they_told_us(sessions, store_id, session_id, envelope)
 
     if expected_revision is not None and expected_revision != envelope.session_revision:
         logger.info(
@@ -91,6 +138,7 @@ async def load_for_turn(
         envelope=envelope,
         loaded_revision=envelope.session_revision,
         existed=stored is not None,
+        stored_state=envelope.state,
     )
 
 
@@ -115,6 +163,13 @@ async def commit_state(
     )
     if not committed:
         raise SessionConflictError(expected_revision=loaded.loaded_revision, store_id=store_id)
+    await remember_turn(
+        sessions,
+        store_id=store_id,
+        session_id=session_id,
+        before=loaded.before_the_turn,
+        after=state,
+    )
     return envelope.session_revision
 
 
@@ -162,4 +217,11 @@ async def commit_exchange(
     )
     if not committed:
         raise SessionConflictError(expected_revision=loaded.loaded_revision, store_id=store_id)
+    await remember_turn(
+        sessions,
+        store_id=store_id,
+        session_id=session_id,
+        before=loaded.before_the_turn,
+        after=state,
+    )
     return envelope.session_revision

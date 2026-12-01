@@ -2578,3 +2578,22 @@ one chat in four. Fully consistent would need code to tell Sara which questions
 are still open, rather than wording.
 
 **Reported:** by the user (2026-11-15).
+
+## 42. "Forget what you know" is offered as a one-tap choice
+
+**Seen:** in the console (store 21, 2026-12-01, branch `feat/same-store-memory`).
+After "what do you know about me?", Sara offered **"Forget what you know"**
+beside "View my cart" and "Keep shopping" - in a chat where nothing was
+remembered any more (an earlier chat had already forgotten it all). Tapping it
+runs `forget_me`, which deletes the shopper's whole memory in this store with
+no confirmation.
+
+**Cause:** no instruction - "what do you know about me?" invites a "forget"
+option, and nothing tells the agents that forgetting is never offered.
+
+**Fix, if wanted:** one rule in the agents' instructions: forgetting is never
+offered as a choice; it happens only when the shopper asks in their own words.
+
+**Status:** Open - logged, not fixed (the user is happy with step 1 as built).
+
+**Reported:** by the user (2026-12-01).

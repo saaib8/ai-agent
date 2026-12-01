@@ -16,7 +16,7 @@ own compare-and-set is proved against a real server in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
@@ -41,7 +41,7 @@ from app.core.exceptions import (
 from app.orchestration.graph import ChatGraphRunner
 from app.repositories.sessions import shopper_of
 from app.schemas.agent_persona import AgentPersona
-from app.schemas.agent_state import AgentStateV1
+from app.schemas.agent_state import AgentStateV1, ShopperMemory
 from app.schemas.product_reference import PresentedOrdinal
 from app.schemas.resolution import (
     ReferenceFailureReason,
@@ -86,6 +86,7 @@ class FakeSessionStore:
     def __init__(self, error: Exception | None = None) -> None:
         self.saved: dict[tuple[int, str], SessionEnvelope] = {}
         self.carts: dict[tuple[int, str], ShopperCart] = {}
+        self.memories: dict[tuple[int, str], ShopperMemory] = {}
         self.error = error
         self.loads = 0
         self.saves = 0
@@ -123,6 +124,20 @@ class FakeSessionStore:
     async def shopper_cart(self, store_id: int, session_id: str) -> ShopperCart | None:
         shopper = shopper_of(session_id)
         return self.carts.get((store_id, shopper)) if shopper is not None else None
+
+    async def shopper_memory(self, store_id: int, session_id: str) -> ShopperMemory | None:
+        shopper = shopper_of(session_id)
+        return self.memories.get((store_id, shopper)) if shopper is not None else None
+
+    async def change_shopper_memory(
+        self,
+        store_id: int,
+        session_id: str,
+        change: Callable[[ShopperMemory | None], ShopperMemory],
+    ) -> None:
+        shopper = shopper_of(session_id)
+        if shopper is not None:
+            self.memories[(store_id, shopper)] = change(self.memories.get((store_id, shopper)))
 
 
 class FakeRetailers:

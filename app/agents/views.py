@@ -28,11 +28,14 @@ from app.schemas.agent_brief import (
     FinishedRoomBrief,
     GoalBrief,
     GoalMember,
+    KnownFromBefore,
     OverBudgetOffer,
     PendingBrief,
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
+    RememberedBudget,
+    RememberedRoomBrief,
     RoomBrief,
     RoomInDoubt,
     RoomsInDoubt,
@@ -52,6 +55,7 @@ from app.schemas.agent_state import (
     SEEN_NAMED,
     AgentStateV1,
     OfferedCombination,
+    RememberedRoom,
     RenderRecord,
     SeatingOfferState,
 )
@@ -167,6 +171,7 @@ async def session_brief(
         picture_on_screen=_picture(state.last_render, numbered),
         photo_on_record=_photo(state, context.photo_sent_now),
         taste=_taste(state),
+        known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
         pending=_pending(state, by_id, room_plan),
@@ -538,11 +543,76 @@ def _taste(state: AgentStateV1) -> TasteBrief | None:
     taste = TasteBrief(
         colours=_preferred(said.semantic_preferences, AttributeFamily.COLOR) or None,
         styles=_preferred(said.semantic_preferences, AttributeFamily.STYLE) or None,
+        materials=_preferred(said.semantic_preferences, AttributeFamily.MATERIAL) or None,
         avoid_colours=said.avoid_colours or None,
         avoid_styles=said.avoid_styles or None,
+        avoid_materials=said.avoid_materials or None,
         shopping_for_room=said.room,
     )
     return taste if taste.model_dump(exclude_none=True) else None
+
+
+def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
+    record = state.from_before
+    if record is None or record.empty:
+        return None
+    picks = state.product_interaction.selected_product_ids
+    taste = TasteBrief(
+        colours=record.colours or None,
+        styles=record.styles or None,
+        materials=record.materials or None,
+        avoid_colours=record.avoid_colours or None,
+        avoid_styles=record.avoid_styles or None,
+        avoid_materials=record.avoid_materials or None,
+    )
+    known = KnownFromBefore(
+        taste=taste if taste.model_dump(exclude_none=True) else None,
+        sizes_for=tuple(customer_words(s.commerce_subcategory) for s in record.sizes) or None,
+        rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
+    )
+    return known if known.model_dump(exclude_none=True) else None
+
+
+def _remembered_room(room: RememberedRoom, picks: tuple[int, ...]) -> RememberedRoomBrief:
+    measurements = room.geometry.measurements if room.geometry is not None else ()
+    budget = room.budget
+    return RememberedRoomBrief(
+        room=room.room,
+        kind=room.room_kind,
+        size=tuple(
+            RoomSizeBrief(measures=m.role, cm=plain(m.centimetres), label=m.label)
+            for m in measurements
+        )
+        or None,
+        size_declined=room.size_declined or None,
+        walls=tuple(
+            WallBrief(
+                wall=w.wall,
+                cm=plain(w.length_cm) if w.length_cm is not None else None,
+                has=tuple(str(f) for f in w.features) or None,
+                note=w.note,
+            )
+            for w in room.layout
+        )
+        or None,
+        budget=(
+            RememberedBudget(
+                currency=budget.currency,
+                at_least=_money(budget.min_amount),
+                at_most=_money(budget.max_amount),
+            )
+            if budget is not None
+            else None
+        ),
+        head_count=room.head_count,
+        purpose=room.purpose,
+        already_own=tuple(customer_words(k) for k in room.already_own) or None,
+        palette=(*room.palette, *room.palette_styles) or None,
+        designed_pieces=len(room.design) or None,
+        cart_picks=tuple(n for n, pid in enumerate(picks, start=1) if pid in room.design) or None,
+        in_cart=room.in_cart or None,
+        finished=room.finished or None,
+    )
 
 
 def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:

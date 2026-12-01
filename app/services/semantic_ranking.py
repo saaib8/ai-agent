@@ -94,7 +94,9 @@ def _preference_match(resolved: ResolvedSearch, size: SizeSettings) -> _MatchRan
     colour_or_style = _colour_or_style_match(resolved)
     lean = resolved.lean
     said_avoided = _avoided(
-        lean.said_avoid_colours if lean else (), lean.said_avoid_styles if lean else ()
+        lean.said_avoid_colours if lean else (),
+        lean.said_avoid_styles if lean else (),
+        lean.said_avoid_materials if lean else (),
     )
     learned_colour = _matches(lean.learned_colours if lean else (), colour=True)
     learned_style = _matches(lean.learned_styles if lean else (), colour=False)
@@ -143,15 +145,17 @@ def _matches(values: tuple[str, ...], *, colour: bool) -> Callable[[RelaxedCandi
 
 
 def _avoided(
-    colours: tuple[str, ...], styles: tuple[str, ...]
+    colours: tuple[str, ...], styles: tuple[str, ...], materials: tuple[str, ...] = ()
 ) -> Callable[[RelaxedCandidate], int]:
-    """1 for a product in a colour or style to avoid - after the rest, never
-    out."""
-    if not (colours or styles):
+    """1 for a product in a colour, style or main material to avoid - after
+    the rest, never out."""
+    if not (colours or styles or materials):
         return lambda _: 0
-    avoid_colours, avoid_styles = set(colours), set(styles)
+    avoid_colours, avoid_styles, avoid_materials = set(colours), set(styles), set(materials)
     return lambda c: int(
-        c.product.main_color in avoid_colours or any(s in avoid_styles for s in c.product.styles)
+        c.product.main_color in avoid_colours
+        or any(s in avoid_styles for s in c.product.styles)
+        or (c.product.material is not None and c.product.material in avoid_materials)
     )
 
 

@@ -103,6 +103,8 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -187,6 +189,8 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -242,6 +246,7 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
             room=preferences.room,
             avoid_colours=preferences.avoid_colours,
             avoid_styles=preferences.avoid_styles,
+            avoid_materials=preferences.avoid_materials,
         ),
         active_search=state.active_search,
         product_interaction=state.product_interaction,
@@ -257,6 +262,8 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
     )
 
 
@@ -265,25 +272,38 @@ def remember_taste(
     *,
     colours: Sequence[str] = (),
     styles: Sequence[str] = (),
+    materials: Sequence[str] = (),
     avoid_colours: Sequence[str] = (),
     avoid_styles: Sequence[str] = (),
+    avoid_materials: Sequence[str] = (),
     forget: Sequence[str] = (),
     room: str | None = None,
 ) -> AgentStateV1:
     """Record the taste a customer said, in approved values.
 
-    What they like and what they would rather avoid exclude each other: a
-    colour liked now leaves the avoid list, and one avoided now leaves what
-    they like. `forget` takes a value off both. All of it orders results and
-    none of it filters (CLAUDE.md 12.4).
+    What they like and what they would rather avoid exclude each other within
+    one family: a colour liked now leaves the colours avoided, and one avoided
+    now leaves the colours they like - Gold the colour never touches Gold the
+    material. `forget` takes a value off every list. All of it orders results
+    and none of it filters (CLAUDE.md 12.4); a material is the product's one
+    main material (CLAUDE.md 5).
     """
     current = state.customer_preferences
-    liked = {AttributeFamily.COLOR: tuple(colours), AttributeFamily.STYLE: tuple(styles)}
-    dropped = set(forget) | set(avoid_colours) | set(avoid_styles)
+    liked = {
+        AttributeFamily.COLOR: tuple(colours),
+        AttributeFamily.STYLE: tuple(styles),
+        AttributeFamily.MATERIAL: tuple(materials),
+    }
+    avoiding = {
+        AttributeFamily.COLOR: set(avoid_colours),
+        AttributeFamily.STYLE: set(avoid_styles),
+        AttributeFamily.MATERIAL: set(avoid_materials),
+    }
+    dropped = {family: set(forget) | values for family, values in avoiding.items()}
     kept = tuple(
         p
         for p in current.semantic_preferences
-        if (p.canonical_value or p.raw_value) not in dropped | set(liked[p.family])
+        if (p.canonical_value or p.raw_value) not in dropped[p.family] | set(liked[p.family])
     )
     added = tuple(
         SemanticPreference(
@@ -295,9 +315,11 @@ def remember_taste(
         for family, values in liked.items()
         for value in dict.fromkeys(values)
     )
-    unliked = set(forget) | set(colours) | set(styles)
 
-    def avoided(before: tuple[str, ...], now: Sequence[str]) -> tuple[str, ...]:
+    def avoided(
+        family: AttributeFamily, before: tuple[str, ...], now: Sequence[str]
+    ) -> tuple[str, ...]:
+        unliked = set(forget) | set(liked[family])
         return tuple(dict.fromkeys(v for v in (*before, *now) if v not in unliked))
 
     search = state.active_search
@@ -308,7 +330,7 @@ def remember_taste(
                 "semantic_preferences": tuple(
                     p
                     for p in search.semantic_preferences
-                    if (p.canonical_value or p.raw_value) not in dropped
+                    if (p.canonical_value or p.raw_value) not in dropped[p.family]
                 )
             }
         )
@@ -319,9 +341,30 @@ def remember_taste(
                 semantic_preferences=kept + added,
                 measurements_by_type=current.measurements_by_type,
                 room=room or current.room,
-                avoid_colours=avoided(current.avoid_colours, avoid_colours),
-                avoid_styles=avoided(current.avoid_styles, avoid_styles),
+                avoid_colours=avoided(AttributeFamily.COLOR, current.avoid_colours, avoid_colours),
+                avoid_styles=avoided(AttributeFamily.STYLE, current.avoid_styles, avoid_styles),
+                avoid_materials=avoided(
+                    AttributeFamily.MATERIAL, current.avoid_materials, avoid_materials
+                ),
             ),
+        }
+    )
+
+
+def forget_shopper(state: AgentStateV1) -> AgentStateV1:
+    """Forget what we know of them, at their word ("forget everything about
+    me"): their taste and sizes, the record of earlier chats, and what they
+    passed on or were shown. Their cart and liked list are theirs to clear, and
+    the room this chat is working on stays until they change it. The saved
+    record is deleted when the turn is saved (`memory_forgotten`)."""
+    return state.model_copy(
+        update={
+            "customer_preferences": CustomerPreferenceState(),
+            "product_interaction": state.product_interaction.model_copy(
+                update={"turned_down_product_ids": (), "seen_product_ids": ()}
+            ),
+            "from_before": None,
+            "memory_forgotten": state.memory_forgotten + 1,
         }
     )
 
@@ -411,6 +454,7 @@ def _customer(
         room=update.room or current.room,
         avoid_colours=current.avoid_colours,
         avoid_styles=current.avoid_styles,
+        avoid_materials=current.avoid_materials,
     )
 
 

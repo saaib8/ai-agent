@@ -188,9 +188,50 @@ class TasteBrief(_Brief):
 
     colours: tuple[str, ...] | None = None
     styles: tuple[str, ...] | None = None
+    materials: tuple[str, ...] | None = None
     avoid_colours: tuple[str, ...] | None = None
     avoid_styles: tuple[str, ...] | None = None
+    avoid_materials: tuple[str, ...] | None = None
     shopping_for_room: str | None = None
+
+
+class RememberedBudget(_Brief):
+    currency: str
+    at_least: str | None = None
+    at_most: str | None = None
+
+
+class RememberedRoomBrief(_Brief):
+    """A room they told us about, or had designed, in an earlier chat here."""
+
+    room: str
+    kind: str | None = None
+    size: tuple[RoomSizeBrief, ...] | None = None
+    size_declined: bool | None = None
+    walls: tuple[WallBrief, ...] | None = None
+    budget: RememberedBudget | None = None
+    """What they set for it then - confirmed before it is used again."""
+    head_count: int | None = None
+    purpose: str | None = None
+    already_own: tuple[str, ...] | None = None
+    palette: tuple[str, ...] | None = None
+    """The colours and styles Nora designed it in - the room's, not their taste."""
+    designed_pieces: int | None = None
+    """How many products its last design had."""
+    cart_picks: tuple[int, ...] | None = None
+    """Cart places of its designed products still in the cart."""
+    in_cart: bool | None = None
+    finished: bool | None = None
+
+
+class KnownFromBefore(_Brief):
+    """What they told us in earlier chats in this store, as it stood when this
+    chat began. Their taste and sizes already lean this chat's searches."""
+
+    taste: TasteBrief | None = None
+    sizes_for: tuple[str, ...] | None = None
+    """Kinds they gave sizes for - in `saved_sizes`."""
+    rooms: tuple[RememberedRoomBrief, ...] | None = None
 
 
 class SavedSizes(_Brief):
@@ -373,6 +414,8 @@ class SessionBrief(_Brief):
     photo_on_record: PhotoBrief | None = None
     """The photo they sent in this chat, when there is one."""
     taste: TasteBrief | None = None
+    known_from_before: KnownFromBefore | None = None
+    """What they told us in earlier chats in this store."""
     designer_plan: DesignerPlanBrief | None = None
     """Nora's plan beside their newest pick, while it is their newest: a
     planned kind is searched in its look without asking about the look."""

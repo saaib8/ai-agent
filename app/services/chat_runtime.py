@@ -63,7 +63,7 @@ from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
 from app.services.room_form import read_room_form
-from app.services.session_turns import LoadedSession, load_for_turn
+from app.services.session_turns import LoadedSession, load_for_turn, remember_turn
 
 logger = get_logger(__name__)
 
@@ -411,6 +411,13 @@ class ChatRuntime:
             raise SessionConflictError(
                 expected_revision=loaded.loaded_revision, store_id=request.store_id
             )
+        await remember_turn(
+            self._sessions,
+            store_id=request.store_id,
+            session_id=request.session_id,
+            before=loaded.before_the_turn,
+            after=turn.state,
+        )
         return envelope.session_revision
 
     def next_conversation(
