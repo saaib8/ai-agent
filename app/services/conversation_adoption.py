@@ -25,10 +25,18 @@ logger = get_logger(__name__)
 
 
 class ConversationAdoptionService:
-    def __init__(self, sessions: SessionStore, moves: ConversationMoves, *, max_likes: int) -> None:
+    def __init__(
+        self,
+        sessions: SessionStore,
+        moves: ConversationMoves,
+        *,
+        max_likes: int,
+        events_kept: int = 50,
+    ) -> None:
         self._sessions = sessions
         self._moves = moves
         self._max_likes = max_likes
+        self._events_kept = events_kept
 
     async def adopt(
         self, context: RetailerContext, request: ConversationAdoptionRequest
@@ -68,10 +76,14 @@ class ConversationAdoptionService:
         the account's own values win, the guest's fill its gaps
         (docs/same-store-memory-plan.md). Never fails the hand-over."""
         told = await self._sessions.shopper_memory(store_id, guest)
-        if told is None or told.remembers_nothing:
+        # Their signals are theirs too: a guest who only said "too pricey"
+        # brings it.
+        if told is None or (told.remembers_nothing and not told.events):
             return
         await self._sessions.change_shopper_memory(
-            store_id, account, lambda record: merged_memory(record, told)
+            store_id,
+            account,
+            lambda record: merged_memory(record, told, events_kept=self._events_kept),
         )
 
 

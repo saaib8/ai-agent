@@ -48,6 +48,8 @@ from app.schemas.agent_brief import (
     SeatingOption,
     SeatingPiece,
     SessionBrief,
+    SignalBrief,
+    SignalsBrief,
     SizeBrief,
     SizePair,
     TasteBrief,
@@ -110,6 +112,7 @@ async def session_brief(
                 *_seating_products(seating),
                 *(pid for goal in state.goals for pid in goal.members),
                 *((held.chosen_product_id,) if held is not None else ()),
+                *(s.product_id for s in state.signals if s.product_id is not None),
                 *(
                     piece.product_id
                     for piece in (state.last_render.pieces if state.last_render else ())
@@ -173,6 +176,7 @@ async def session_brief(
         picture_on_screen=_picture(state.last_render, numbered),
         photo_on_record=_photo(state, context.photo_sent_now),
         taste=_taste(state),
+        signals=_signals(state, by_id, arabic=arabic),
         about_them=_about_them(state),
         known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
@@ -555,6 +559,39 @@ def _taste(state: AgentStateV1) -> TasteBrief | None:
     return taste if taste.model_dump(exclude_none=True) else None
 
 
+def _signals(
+    state: AgentStateV1, by_id: Mapping[int, ProductCandidate], *, arabic: bool = False
+) -> SignalsBrief | None:
+    """What they said about how they feel. Going in circles is counted for
+    phase 2 only: no agent is told."""
+    said = [s for s in state.signals if s.source == "said"]
+    if not said:
+        return None
+    return SignalsBrief(
+        noted=tuple(
+            SignalBrief(
+                kind=s.kind,
+                about=s.about,
+                what=s.what,
+                product=(
+                    _named(by_id[s.product_id], arabic=arabic)
+                    if s.product_id is not None and s.product_id in by_id
+                    else None
+                ),
+            )
+            for s in said
+        )
+    )
+
+
+def _named(product: ProductCandidate, *, arabic: bool) -> str:
+    """A product by the name on the customer's card: in Arabic, the store's
+    Arabic name where it gives one (CLAUDE.md 25)."""
+    return (product.name_arabic if arabic and product.name_arabic else None) or (
+        product.name_english
+    )
+
+
 def _about_them(state: AgentStateV1) -> AboutThemBrief | None:
     said = state.customer_preferences
     if not (said.notes or said.first_name):
@@ -566,24 +603,16 @@ def _about_them(state: AgentStateV1) -> AboutThemBrief | None:
 
 
 def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
+    """That they chatted here before, and the rooms they told us of. Their
+    taste, sizes and notes from before are this chat's own now - in taste,
+    saved_sizes and about_them, as they stand after anything since forgotten."""
     record = state.from_before
     if record is None or record.remembers_nothing:
         return None
     picks = state.product_interaction.selected_product_ids
-    taste = TasteBrief(
-        colours=record.colours or None,
-        styles=record.styles or None,
-        materials=record.materials or None,
-        avoid_colours=record.avoid_colours or None,
-        avoid_styles=record.avoid_styles or None,
-        avoid_materials=record.avoid_materials or None,
-    )
-    known = KnownFromBefore(
-        taste=taste if taste.model_dump(exclude_none=True) else None,
-        sizes_for=tuple(customer_words(s.commerce_subcategory) for s in record.sizes) or None,
+    return KnownFromBefore(
         rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
     )
-    return known if known.model_dump(exclude_none=True) else None
 
 
 def _remembered_room(room: RememberedRoom, picks: tuple[int, ...]) -> RememberedRoomBrief:

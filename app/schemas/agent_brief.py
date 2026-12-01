@@ -239,13 +239,27 @@ class AboutThemBrief(_Brief):
     """Numbered by place (1 = the first) - what note_about_them forget names."""
 
 
-class KnownFromBefore(_Brief):
-    """What they told us in earlier chats in this store, as it stood when this
-    chat began. Their taste and sizes already lean this chat's searches."""
+class SignalBrief(_Brief):
+    kind: str
+    what: str | None = None
+    about: str | None = None
+    product: str | None = None
+    """The product it is about, by name."""
 
-    taste: TasteBrief | None = None
-    sizes_for: tuple[str, ...] | None = None
-    """Kinds they gave sizes for - in `saved_sizes`."""
+
+class SignalsBrief(_Brief):
+    """How they said they feel in this chat - react to it; none of it is from
+    earlier chats."""
+
+    noted: tuple[SignalBrief, ...] = ()
+
+
+class KnownFromBefore(_Brief):
+    """They chatted with us before in this store. Their rooms from then are
+    here; their taste, sizes and notes from then are already in taste,
+    saved_sizes and about_them."""
+
+    returning: Literal[True] = True
     rooms: tuple[RememberedRoomBrief, ...] | None = None
 
 
@@ -429,6 +443,7 @@ class SessionBrief(_Brief):
     photo_on_record: PhotoBrief | None = None
     """The photo they sent in this chat, when there is one."""
     taste: TasteBrief | None = None
+    signals: SignalsBrief | None = None
     about_them: AboutThemBrief | None = None
     known_from_before: KnownFromBefore | None = None
     """What they told us in earlier chats in this store."""

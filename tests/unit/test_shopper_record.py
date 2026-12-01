@@ -36,7 +36,7 @@ from app.schemas.query import RankingLean, ResolvedSearch
 from app.schemas.relaxation import RelaxedCandidate
 from app.schemas.retailer import RetailerContext
 from app.schemas.session_adoption import ConversationAdoptionRequest
-from app.services.agent_state import remember_taste
+from app.services.agent_state import forget_shopper, remember_taste
 from app.services.cross_sell import plain_shopper
 from app.services.session_turns import commit_state, load_for_turn
 from app.services.shopper_record import (
@@ -44,6 +44,7 @@ from app.services.shopper_record import (
     merged_memory,
     starting_chat,
     turn_changes,
+    with_forgets_applied,
 )
 from app.taxonomy.attributes import AttributeFamily
 from redis.asyncio import Redis
@@ -439,7 +440,9 @@ async def test_every_agent_sees_what_they_told_us_before() -> None:
     brief = (await session_brief(services, state, tool_context(services))).context()
 
     known = brief["known_from_before"]
-    assert known["taste"] == {"colours": ["Beige"]}
+    assert known["returning"] is True
+    # Their taste from before is this chat's own now, as it stands.
+    assert brief["taste"]["colours"] == ["Beige"]
     (room,) = known["rooms"]
     assert room["room"] == "living room"
     assert room["head_count"] == 5
@@ -799,3 +802,74 @@ async def test_many_chats_writing_at_once_keep_every_change() -> None:
     await store.change_shopper_memory(STORE, NEW_CHAT, lambda r: ShopperMemory(colours=("Beige",)))
 
     assert await store.shopper_memory(STORE, NEW_CHAT) == ShopperMemory(colours=("Beige",))
+
+
+# ── what the phase 1 review found ───────────────────────────────────────────
+
+
+async def test_a_forget_whose_write_failed_is_finished_on_the_next_save() -> None:
+    sessions = FakeSessionStore()
+    sessions.memories[(STORE, SHOPPER)] = ShopperMemory(colours=("Beige",), first_name="Huda")
+    loaded = await load_for_turn(
+        _typed(sessions), store_id=STORE, session_id=NEW_CHAT, expected_revision=None
+    )
+    # The chat forgot, but the memory write was lost.
+    forgot = forget_shopper(loaded.envelope.state)
+    sessions.saved[(STORE, NEW_CHAT)] = loaded.envelope.advanced(
+        state=forgot, conversation=loaded.envelope.conversation
+    )
+
+    nxt = await load_for_turn(
+        _typed(sessions), store_id=STORE, session_id=NEW_CHAT, expected_revision=1
+    )
+    await commit_state(
+        _typed(sessions), store_id=STORE, session_id=NEW_CHAT, loaded=nxt, state=nxt.envelope.state
+    )
+
+    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(forgets=1)
+
+
+def test_two_forgets_in_one_turn_are_counted_alike_in_chat_and_record() -> None:
+    twice = forget_shopper(forget_shopper(AgentStateV1()))
+
+    record = applied(ShopperMemory(colours=("Beige",)), turn_changes(AgentStateV1(), twice))
+
+    assert (twice.forgets_seen, record.forgets) == (2, 2)
+
+
+def test_a_chat_brought_in_at_sign_in_is_never_wiped_for_an_earlier_forget() -> None:
+    guest_chat = starting_chat(AgentStateV1(), ShopperMemory(colours=("Beige",))).model_copy(
+        update={"forgets_seen_by": "guest"}
+    )
+
+    moved = with_forgets_applied(guest_chat, ShopperMemory(forgets=1), "account")
+
+    assert [p.canonical_value for p in moved.customer_preferences.semantic_preferences] == ["Beige"]
+    assert (moved.forgets_seen, moved.forgets_seen_by) == (1, "account")
+    # The account's next forget reaches it.
+    later = with_forgets_applied(moved, ShopperMemory(forgets=2), "account")
+    assert later.customer_preferences.semantic_preferences == ()
+
+
+def test_a_chat_that_forgot_as_a_guest_still_hears_the_accounts_forget() -> None:
+    guest = forget_shopper(AgentStateV1()).model_copy(update={"forgets_seen_by": "guest"})
+    guest = remember_taste(guest, colours=("Beige",))
+
+    moved = with_forgets_applied(guest, ShopperMemory(), "account")
+    later = with_forgets_applied(moved, ShopperMemory(forgets=1), "account")
+
+    assert later.customer_preferences.semantic_preferences == ()
+
+
+async def test_a_forgotten_taste_is_never_listed_from_before() -> None:
+    services = agent_services()
+    started = starting_chat(AgentStateV1(), ShopperMemory(colours=("Beige",)))
+
+    brief = (
+        await session_brief(
+            services, remember_taste(started, forget=("Beige",)), tool_context(services)
+        )
+    ).context()
+
+    assert brief["known_from_before"] == {"returning": True}
+    assert "taste" not in brief

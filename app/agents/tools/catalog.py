@@ -15,6 +15,7 @@ from app.agents.tools.sales import sales_tools
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shelf import shelf_tool
 from app.agents.tools.shopping import shopping_tools
+from app.agents.tools.signals import note_signal_tool
 from app.agents.tools.support import support_tools
 from app.agents.tools.taste import forget_me_tool, remember_taste_tool
 
@@ -30,6 +31,7 @@ def build_registry(schemas: ToolSchemas) -> ToolRegistry:
             remember_taste_tool(schemas),
             forget_me_tool(),
             note_about_them_tool(),
+            note_signal_tool(),
             update_goal_tool(schemas),
             note_room_tool(schemas),
             use_room_from_before_tool(),

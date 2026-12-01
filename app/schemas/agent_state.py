@@ -21,6 +21,7 @@ on every transition rather than trusted to hold.
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -1244,6 +1245,56 @@ class RenderRecord(BaseModel):
     width_m: float | None = Field(default=None, gt=0)
 
 
+SignalKind = Literal[
+    "price_too_high",
+    "product_objection",
+    "unsure_of_style",
+    "size_worry",
+    "hesitating",
+    "in_a_hurry",
+    "wants_a_person",
+    "going_in_circles",
+]
+"""How the shopper is feeling in this chat: said by them and noted by an
+agent (`note_signal`), or - going in circles - counted by code."""
+
+ObjectionTopic = Literal["look", "fabric", "size", "quality", "colour", "comfort", "other"]
+"""What a shopper dislikes about a product, in a fixed word - kept in the saved
+event where their own words are not."""
+
+MAX_CHAT_SIGNALS = 12
+MAX_SIGNAL_WORDS = 80
+MAX_SHOPPER_EVENTS = 500
+
+
+class ChatSignal(BaseModel):
+    """One sign of how they feel: the agents react to it in this chat, and it
+    is kept with their memory as an event for phase 2's analytics. References
+    and a few of their words only."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: SignalKind
+    source: Literal["said", "counted"] = "said"
+    product_id: int | None = Field(default=None, ge=1)
+    what: ObjectionTopic | None = Field(default=None, exclude_if=lambda v: v is None)
+    about: str | None = Field(default=None, min_length=1, max_length=MAX_SIGNAL_WORDS)
+    """What it is about, or by when, in a few of their words - for this chat
+    only: the event kept with their memory holds no words of theirs."""
+    at: datetime
+
+
+class Streaks(BaseModel):
+    """What they did in a row, counted by code: reset by anything liked or
+    added."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    turned_down_in_a_row: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    searches_without_a_pick: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    compared_again: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+
+
 MAX_REMEMBERED_ROOMS = 6
 MAX_REMEMBERED_TASTE = 12
 """Values kept per taste list - the newest. A shopper's record never grows
@@ -1307,6 +1358,11 @@ class ShopperMemory(BaseModel):
     first_name: str | None = Field(
         default=None, max_length=MAX_FIRST_NAME_CHARS, exclude_if=lambda v: v is None
     )
+    events: tuple[ChatSignal, ...] = Field(
+        default=(), max_length=MAX_SHOPPER_EVENTS, exclude_if=lambda v: not v
+    )
+    """Every signal from their chats, oldest first - the newest kept - for
+    phase 2's analytics. Never shown to an agent in a later chat."""
     forgets: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
     """How many times they asked us to forget everything. Kept when all else is
     gone, so a chat opened before the last ask - holding its own copy - knows
@@ -1319,8 +1375,9 @@ class ShopperMemory(BaseModel):
 
     @property
     def remembers_nothing(self) -> bool:
-        """Nothing they told us, though it may still carry a forget."""
-        return self.model_copy(update={"forgets": 0}) == ShopperMemory()
+        """Nothing they told us, though it may still carry a forget and the
+        signals kept for analytics."""
+        return self.model_copy(update={"forgets": 0, "events": ()}) == ShopperMemory()
 
 
 class AgentStateV1(BaseModel):
@@ -1392,7 +1449,24 @@ class AgentStateV1(BaseModel):
     session while unset, so a session that never settled a language is exactly
     what code without this field writes and reads."""
 
+    signals: tuple[ChatSignal, ...] = Field(
+        default=(), max_length=MAX_CHAT_SIGNALS, exclude_if=lambda v: not v
+    )
+    """How they feel in this chat, newest last - every agent reacts to them;
+    none carries into another chat."""
+    streaks: Streaks = Field(default_factory=Streaks, exclude_if=lambda v: v == Streaks())
+    going_in_circles: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """The streaks past their limit now (`turned_down_in_a_row`, ...): every
+    agent is told the chat is going in circles."""
+
     forgets_seen: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    forgets_seen_by: str | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+    """Whose forgets `forgets_seen` counts: the shopper the chat belonged to
+    when it last looked. A chat a guest brings into an account at sign-in
+    starts counting from the account's, and is never wiped for a forget the
+    account asked before it came."""
     """The shopper's `ShopperMemory.forgets` as this chat last saw it: when
     their record shows more, they asked another chat to forget everything, and
     this chat forgets its own copy as it loads."""

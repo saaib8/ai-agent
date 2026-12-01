@@ -167,8 +167,8 @@ def log_plan_vs_shown(
 
 
 def plain_shopper(state: AgentStateV1) -> bool:
-    """No taste, likes or room of their own on record - in this chat or
-    remembered from an earlier one: a plan Nora makes for such a shopper is
+    """No taste, likes, notes, feelings or room of their own on record - in
+    this chat or remembered from an earlier one: a plan Nora makes for such a shopper is
     about the product alone, so it may be kept for the next one, and a kept
     plan may be shown to them. Anyone with taste of their own gets a plan of
     their own (CLAUDE.md 10.3)."""
@@ -180,6 +180,7 @@ def plain_shopper(state: AgentStateV1) -> bool:
         and not taste.avoid_styles
         and not taste.avoid_materials
         and not taste.notes
+        and not any(s.source == "said" for s in state.signals)
         and not state.product_interaction.liked_product_ids
         and state.room_project is None
         and (remembered is None or not remembered.rooms)

@@ -33,6 +33,7 @@ from app.schemas.agent_state import (
     MAX_REMEMBERED_SIZES,
     MAX_REMEMBERED_TASTE,
     AgentStateV1,
+    ChatSignal,
     CustomerPreferenceState,
     RememberedRoom,
     RoomProjectState,
@@ -79,9 +80,13 @@ class RoomChange:
 
 @dataclass(frozen=True, slots=True)
 class MemoryChanges:
-    forget_all: bool = False
-    """They asked us to forget what we know of them: the record starts over,
-    holding only what this turn said after."""
+    forgets: int = 0
+    """How many times they asked, this turn, that we forget what we know of
+    them: the record starts over, holding only what this turn said after."""
+    chat_forgets: int = 0
+    """The forgets this chat has seen. A record that counts fewer missed one -
+    its write failed, or it expired - and is forgotten now, so "forgotten" is
+    never only said."""
     taste: tuple[TasteChange, ...] = ()
     sizes_given: tuple[SavedMeasurements, ...] = ()
     sizes_dropped: tuple[str, ...] = ()
@@ -91,11 +96,20 @@ class MemoryChanges:
     first_name: tuple[str | None] | None = None
     """Set when their first name changed this turn: the new one, or None when
     they asked us to forget it."""
+    events: tuple[ChatSignal, ...] = ()
+    """Signals this turn added - kept with their memory for phase 2."""
+
+    @property
+    def forget_all(self) -> bool:
+        return self.forgets > 0
 
     @property
     def empty(self) -> bool:
+        """Nothing to write. A chat that ever forgot always checks its record
+        caught up."""
         return not (
-            self.forget_all
+            self.forgets
+            or self.chat_forgets
             or self.taste
             or self.sizes_given
             or self.sizes_dropped
@@ -103,6 +117,7 @@ class MemoryChanges:
             or self.notes_added
             or self.notes_gone
             or self.first_name is not None
+            or self.events
         )
 
 
@@ -113,7 +128,8 @@ def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
     had = {n.key() for n in was.notes}
     has = {n.key() for n in now.notes}
     return MemoryChanges(
-        forget_all=after.memory_forgotten > before.memory_forgotten,
+        forgets=max(0, after.memory_forgotten - before.memory_forgotten),
+        chat_forgets=after.forgets_seen,
         taste=_taste_changes(was, now),
         sizes_given=sizes_given,
         sizes_dropped=sizes_dropped,
@@ -121,16 +137,21 @@ def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
         notes_added=tuple(n for n in now.notes if n.key() not in had),
         notes_gone=frozenset(had - has),
         first_name=(now.first_name,) if now.first_name != was.first_name else None,
+        events=tuple(_as_event(s) for s in after.signals if s not in before.signals),
     )
 
 
-def applied(record: ShopperMemory | None, changes: MemoryChanges) -> ShopperMemory:
+def applied(
+    record: ShopperMemory | None, changes: MemoryChanges, *, events_kept: int = 50
+) -> ShopperMemory:
     """`record` with `changes` written in: newest wins, each list capped to
     its newest values so the record never grows with use."""
-    if changes.forget_all:
+    counted = record.forgets if record is not None else 0
+    if changes.forgets or changes.chat_forgets > counted:
         # Everything goes but the count of forgets, which tells their other
-        # chats to forget their own copies too.
-        base = ShopperMemory(forgets=(record.forgets if record else 0) + 1)
+        # chats to forget their own copies too - counted as this chat counts
+        # them, so the two never drift apart.
+        base = ShopperMemory(forgets=max(counted + changes.forgets, changes.chat_forgets))
     else:
         base = record or ShopperMemory()
     fields: dict[str, Any] = {}
@@ -161,6 +182,8 @@ def applied(record: ShopperMemory | None, changes: MemoryChanges) -> ShopperMemo
         fields["notes"] = tuple([*notes, *changes.notes_added][-MAX_NOTES:])
     if changes.first_name is not None:
         fields["first_name"] = changes.first_name[0]
+    if changes.events:
+        fields["events"] = (*base.events, *changes.events)[-events_kept:]
     return base.model_copy(update=fields) if fields else base
 
 
@@ -226,22 +249,33 @@ def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentSta
     return state.model_copy(
         update={
             "customer_preferences": preferences,
-            "from_before": record,
+            # The signals kept for analytics are never read by a later chat.
+            "from_before": record.model_copy(update={"events": ()}),
             "forgets_seen": record.forgets,
         }
     )
 
 
-def with_forgets_applied(state: AgentStateV1, record: ShopperMemory | None) -> AgentStateV1:
+def with_forgets_applied(
+    state: AgentStateV1, record: ShopperMemory | None, shopper: str | None = None
+) -> AgentStateV1:
     """A chat that is not new, having forgotten its own copy of what they told
     us when they asked another chat to forget everything since it last saw
-    their record. Unchanged otherwise."""
-    if record is None or record.forgets <= state.forgets_seen:
+    their record. A chat that now belongs to another shopper - a guest's,
+    brought into an account at sign-in - counts from that shopper's record
+    instead, wiping nothing. Unchanged otherwise."""
+    counted = record.forgets if record is not None else 0
+    moved = state.forgets_seen_by is not None and state.forgets_seen_by != shopper
+    if moved or (shopper is not None and state.forgets_seen_by is None and not counted):
+        return state.model_copy(update={"forgets_seen": counted, "forgets_seen_by": shopper})
+    if counted <= state.forgets_seen:
         return state
-    return forgotten_elsewhere(state, record.forgets)
+    return forgotten_elsewhere(state, counted).model_copy(update={"forgets_seen_by": shopper})
 
 
-def merged_memory(account: ShopperMemory | None, guest: ShopperMemory) -> ShopperMemory:
+def merged_memory(
+    account: ShopperMemory | None, guest: ShopperMemory, *, events_kept: int = 50
+) -> ShopperMemory:
     """The account's record with the guest's filling its gaps: the account's
     own values win, a guest value it has no word on joins it."""
     base = account or ShopperMemory()
@@ -263,6 +297,10 @@ def merged_memory(account: ShopperMemory | None, guest: ShopperMemory) -> Shoppe
     noted = {n.key() for n in base.notes}
     fields["notes"] = (*(n for n in guest.notes if n.key() not in noted), *base.notes)[-MAX_NOTES:]
     fields["first_name"] = base.first_name or guest.first_name
+    # The same person's signals, in the order they happened.
+    fields["events"] = tuple(
+        sorted({*base.events, *guest.events}, key=lambda e: e.at)[-events_kept:]
+    )
     return base.model_copy(update=fields)
 
 
@@ -409,3 +447,11 @@ def _newest(values: Sequence[str], limit: int) -> tuple[str, ...]:
     """Each value once, at its newest place, the newest `limit` kept."""
     ordered = list(dict.fromkeys(reversed(values)))
     return tuple(reversed(ordered[:limit]))
+
+
+def _as_event(signal: ChatSignal) -> ChatSignal:
+    """A signal as it is kept for analytics: its kind, product, time and the
+    fixed word of what they disliked - never their own words, which may say
+    more about them than the store needs (CLAUDE.md 20). A counted signal's
+    words are code's own reason, and stay."""
+    return signal if signal.source == "counted" else signal.model_copy(update={"about": None})

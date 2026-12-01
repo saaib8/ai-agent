@@ -1914,10 +1914,10 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Agent | Owns | Tools (`app/agents/tools/`) |
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
-| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
-| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them` |
-| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them` |
-| Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them` |
+| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
+| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
+| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
+| Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them`, `note_signal` |
 
 **One owner per job.** Only the owner has a job's tools, so no agent can
 answer another's question from its own judgement: a design or matching
@@ -2085,7 +2085,22 @@ likes, the delivery city - is kept as short notes in their own words
 every agent as `about_them`, carried like their taste, guiding and never
 filtering. A need it implies is the agent's to act on: `search_products`
 `materials_to_avoid` puts delicate fabrics last for a cat, glass for small
-children. "For this one,
+children. How they feel in a chat - a price too high, something they dislike,
+unsure of style, a size worry, hesitating, in a hurry, wanting a person - is
+noted as a signal (`note_signal`, every agent), and what they do - turned down
+product after product, list after list with nothing liked or added, the same
+products compared again - is counted by code as each turn is saved
+(`app/services/chat_signals.py`, limits `session.signals`): past a limit the
+chat is going in circles, counted silently for phase 2 - no agent is told, and
+nothing they say or show changes. Every agent reacts to what the shopper said,
+in this chat only (`signals` in the brief); none carries into another chat. Each is kept with
+the shopper's memory as an event (`ShopperMemory.events`, the newest
+`session.signals.events_kept`; kind, product, a fixed word of what they disliked,
+time - never their own words) and logged (`chat_signal`), for phase 2's
+permanent storage and analytics; a guest who signs in brings theirs, and
+forgetting everything takes them too. Only searches the shopper asked for count
+toward going in circles - never a room piece's options or a grid of what goes
+with a pick. "For this one,
 ignore my usual taste" forgets nothing: `search_products` `without_their_taste`
 sets their taste aside for that search and its pages. Durable storage is
 phase 2.

@@ -105,6 +105,7 @@ from app.services.cart_picture import (
     NothingToDraw,
     what_to_draw,
 )
+from app.services.chat_signals import compared
 from app.services.cross_sell import live_plan, plan_lean
 from app.services.design_checks import figure_free, stocked_direction
 from app.services.fit import room_fit
@@ -1763,10 +1764,20 @@ def compare_tool(schemas: ToolSchemas) -> ZoryTool[CompareArgs]:
         )
         if not comparable:
             return ToolOutcome(status=ToolStatus.REFUSED, code="different_kinds")
+        before = frozenset(work.staged.product_interaction.compared_product_ids)
         state = apply_update(
             work.staged,
             AgentStateUpdate(
                 product_interaction=ProductInteractionUpdate(compared_product_ids=tuple(ids))
+            ),
+        )
+        # The same products compared again: torn between them, counted.
+        state = compared(
+            state,
+            before,
+            tuple(ids),
+            already_this_turn=any(
+                r.tool == "compare_products" and r.status is ToolStatus.OK for r in work.records
             ),
         )
         facts = {

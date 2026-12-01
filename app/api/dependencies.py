@@ -401,6 +401,7 @@ def conversation_adoption_service(
         sessions,
         ConversationMoves(app_resources.redis.client, settings),
         max_likes=app_resources.settings.customer_agent.max_likes,
+        events_kept=settings.signals.events_kept,
     )
 
 

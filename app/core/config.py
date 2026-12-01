@@ -158,6 +158,21 @@ class HistorySummarySettings(BaseModel):
         return value
 
 
+class SignalSettings(BaseModel):
+    """When a chat is going in circles: how many of each in a row before every
+    agent is told so (docs/same-store-memory-plan.md, Part C)."""
+
+    turned_down_in_a_row: int = Field(default=4, ge=2, le=20)
+    """Products turned down with nothing liked or added between."""
+    searches_without_a_pick: int = Field(default=5, ge=2, le=30)
+    """Lists shown with nothing liked or added between."""
+    compared_again: int = Field(default=2, ge=1, le=10)
+    """The same products compared again - two repeats, so a third look at the
+    same pair."""
+    events_kept: int = Field(default=50, ge=1, le=500)
+    """Signals kept per shopper with their memory - the newest - for phase 2."""
+
+
 class SessionSettings(BaseModel):
     """Short-term runtime session lifetime and size.
 
@@ -187,6 +202,7 @@ class SessionSettings(BaseModel):
     timeouts on `RedisSettings`: those bound reaching Redis at all, this bounds
     a single session operation once connected."""
 
+    signals: SignalSettings = SignalSettings()
     shopper_cart_ttl_s: int = Field(default=604_800, ge=0, le=2_592_000)
     """How long a shopper's cart outlives their conversations (seven days by
     default), so a new chat - the widget's "New chat", or a conversation that

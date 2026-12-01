@@ -22,6 +22,7 @@ from collections.abc import Sequence
 
 from app.core.exceptions import InvalidRequestError
 from app.schemas.agent_state import (
+    MAX_CHAT_SIGNALS,
     MAX_EARLIER_LISTS,
     MAX_GOAL_MEMBERS,
     MAX_GOALS,
@@ -33,6 +34,7 @@ from app.schemas.agent_state import (
     BundleItemState,
     BundleItemStatus,
     CartQuantity,
+    ChatSignal,
     CrossSellPlan,
     CustomerPreferenceState,
     GoalKind,
@@ -47,6 +49,7 @@ from app.schemas.agent_state import (
     RoomProjectState,
     SavedMeasurements,
     ShopperNote,
+    Streaks,
 )
 from app.schemas.agent_updates import (
     ActiveSearchUpdate,
@@ -105,7 +108,11 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
         forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
     )
@@ -192,7 +199,11 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
         forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
     )
@@ -259,7 +270,11 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         chat_photo=state.chat_photo,
         room_form=state.room_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
         forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
     )
@@ -403,8 +418,24 @@ def _wiped(state: AgentStateV1) -> AgentStateV1:
                 update={"turned_down_product_ids": (), "seen_product_ids": ()}
             ),
             "from_before": None,
+            "signals": (),
+            "streaks": Streaks(),
+            "going_in_circles": (),
         }
     )
+
+
+def note_signal(state: AgentStateV1, signal: ChatSignal) -> AgentStateV1:
+    """How they feel, noted in this chat - the newest kept. The same kind about
+    the same product said again this chat is noted once."""
+    if any(
+        (s.kind, s.product_id, s.what, s.about)
+        == (signal.kind, signal.product_id, signal.what, signal.about)
+        for s in state.signals
+    ):
+        return state
+    signals = (*state.signals, signal)[-MAX_CHAT_SIGNALS:]
+    return state.model_copy(update={"signals": signals})
 
 
 def set_goal(

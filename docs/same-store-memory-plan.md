@@ -1,6 +1,6 @@
 # Same-store memory and in-chat signals (phase 1)
 
-Status: **step 1 committed** (`feat/same-store-memory`); **step 2 built** (`feat/shopper-notes`, uncommitted); steps 3-4 to come.
+Status: steps 1 and 2 committed; **step 3 built** (`feat/chat-signals`, uncommitted); step 4 to come. Phase 1 ships as one pull request.
 
 Phase 1 of the shopper-profile work (checklist sections 9 and 10). A shopper who
 comes back to the same store in a new chat is remembered, and within a chat the
@@ -58,7 +58,6 @@ One record per shopper per store, beside the cart:
 | Rooms they designed and finished, with their pieces | `finished_rooms`, the room package | "the bedroom you designed" |
 | Notes about them (Part B) | new tool | in the brief, guides suggestions |
 | First name, if they told us | new tool | greeting only |
-| Found prices high before | in-chat signals (Part C) | in the brief |
 
 Cart, likes, turned down and seen already travel (`ShopperCart`) and stay as
 they are.
@@ -104,7 +103,10 @@ they are.
   "Forget everything about me" is `forget_me`, which every agent has (Faysal
   too): the record is deleted when the turn is saved, and this chat's taste,
   sizes, record and what they passed on or were shown go with it; their cart
-  and liked items stay, and the reply says so. Notes join it in step 2.
+  and liked items stay, and the reply says so. The record keeps a count of
+  forgets, and every open chat forgets its own copy when it next loads; a
+  forget whose write failed is finished on the chat's next save, and a chat a
+  guest brings in at sign-in counts from the account's forgets, wiping nothing. Notes join it in step 2.
 - **Just for this one.** "For this one, ignore my usual taste" forgets nothing:
   `search_products` `without_their_taste` sets their taste aside for that
   search and its pages, and it stays saved.
@@ -161,43 +163,56 @@ king beds" still ranks by their words).
 
 ## Part C: signals within a chat
 
-### Noted by the agent (words)
+Every signal is **saved as an event, reacted to in this chat, and kept for phase 2** -
+nothing carries into the next chat. A mood belongs to its moment ("hesitating" last
+week says nothing about today), and the room budgets of step 1 already carry what
+they want to spend; a lasting "price-sensitive" trait is phase 2's to work out from
+many events.
 
-Tool `note_signal` (every agent), beside the reply. Kinds:
+### Noted by the agent (what they say)
+
+Tool `note_signal` (every agent), beside the reply; only from their words, never a
+guess from tone. Kinds and what the agents then do:
 
 | Kind | Example | What the agents do |
 |---|---|---|
-| `price_too_high` (a product, or prices in general) | "that's pricey" | cheaper next; Salman offers no dearer add-ons; a real discount mentioned if there is one |
-| `product_objection` (a product, and what: look, fabric, size, quality) | "looks cheap" | similar ones down; say how the next differ; colour or style -> `remember_taste` |
-| `unsure_of_style` | "I don't know what I like" | Nora's direction, or "You decide" |
+| `price_too_high` (a product, or prices in general) | "that's pricey" | cheaper next; no dearer add-ons; a real saving mentioned if there is one |
+| `product_objection` (a product, and what) | "looks cheap" | what they disliked goes lower; say how the next ones differ |
+| `unsure_of_style` | "I don't know what I like" | Nora's direction, or "you decide" |
 | `size_worry` | "will it fit?" | ask the room's size, `measure_fit` |
 | `hesitating` | "hmm, not sure" | narrow to two, explain the difference, offer to compare; never pressure |
-| `in_a_hurry` (by when, their words) | "by Friday" | Faysal's delivery terms; never a promised date |
+| `in_a_hurry` (by when, in words) | "by Friday" | Faysal's delivery terms; never a promised date |
 | `wants_a_person` | "can someone call me?" | Faysal `contact_store` at once |
 
-Kept in the chat's state (`ChatSignals`): the latest 12, each with its turn
-and product, shown in every brief as `signals`. Only from their words, never
-guessed from tone.
+### Counted by code (what they do)
 
-### Counted by code (actions)
+As each turn is saved (`app/services/chat_signals.py`), with limits in
+`session.signals`: products turned down in a row, lists shown with nothing liked or
+added, the same products compared again. Anything liked or added starts the counts
+over. Past a limit the chat is going in circles: the moment is kept as a counted
+signal for phase 2's analytics, **silently** - no agent is told, and nothing the
+agents say or show changes (decided 2026-12-01).
 
-No model: reducers count what the state already sees.
+Known gap: a comparison opened from the compare bar (a read-only screen) is not
+counted toward "compared again" - only the agents' comparisons are.
 
-- `turned_down_in_a_row`: reset by a like or an add.
-- `searches_since_a_pick`: searches with no like or add.
-- `compared_again`: the same products compared more than once.
+### Kept for phase 2
 
-When one passes its setting (`agents.signals.*`), the brief says so
-(`going_in_circles`), and the agent steps back: one question to understand,
-or the store's team offered.
+Each new signal is an event (kind, said or counted, product, for a product they
+disliked a fixed word of what - look, fabric, size, quality, colour, comfort, other -
+and time; never their own words) kept with the shopper's memory (`ShopperMemory.events`, the newest 50, as long as the
+cart) and one `chat_signal` log line. A later chat never reads them; forgetting
+everything takes them too. Phase 2 moves them to permanent storage for analytics
+and the long-term profile.
 
-### Into memory and phase 2
+## Deploying phase 1
 
-- `price_too_high` noted twice makes the record's `found_prices_high`. That is
-  section 9's "price sensitivity".
-- Every signal is one log line, `chat_signal` (kind, store, product, turn),
-  like `shopper_product_event` today. Phase 2 turns these lines into the
-  backend's event rows, without changing what the agents do.
+Phase 1 ships as one change, and every chat it saves carries fields today's code
+does not know (`extra="forbid"`): after its first list a chat holds `streaks`, and a
+shopper's chat may hold `from_before`, `signals` or their notes. Rolled back, those
+chats would be refused until they expire (a day). **If phase 1 is ever rolled back,
+clear the chat sessions** (`zory:store:*:session:*`) so shoppers start a fresh chat
+instead of an error; their carts and memory records are separate keys and can stay.
 
 ## Checklist coverage after phase 1
 
@@ -237,9 +252,9 @@ Each step ends with its tests, the full gate, and a QA review.
    - the cat lamps fix;
    - instructions.
 3. **Signals:**
-   - `note_signal`, the counters and `going_in_circles`;
+   - `note_signal`, and the counters - going in circles counted silently;
    - instructions per kind;
-   - `found_prices_high`.
+   - each signal kept as an event with the memory, for phase 2.
 4. **Live check** (`evals/memory/`, the household suite moved in from my
    scratchpad):
    - same message, said earlier, a **new chat** after telling us, and the
