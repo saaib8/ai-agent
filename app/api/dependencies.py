@@ -35,6 +35,8 @@ from app.repositories.conversation_moves import ConversationMoves
 from app.repositories.cross_sell_plans import CrossSellPlanCache
 from app.repositories.finder_photos import FinderPhotoStore
 from app.repositories.floor_plans import FloorPlanStore
+from app.repositories.preferences_pending import PendingPreferences
+from app.repositories.preferences_read import PreferencesReads
 from app.repositories.products import ProductRepository
 from app.repositories.room_photos import RoomPhotoStore
 from app.repositories.sessions import SessionStore
@@ -60,6 +62,7 @@ from app.services.comparison import ProductComparisonService
 from app.services.controlled_search import ControlledRelaxationService
 from app.services.conversation_adoption import ConversationAdoptionService
 from app.services.cross_sell import CompanionSearchBuilder
+from app.services.cross_store_preferences import CrossStorePreferences
 from app.services.design_discovery import DesignDiscoveryService
 from app.services.dimension_policy import (
     EVERY_KIND_DIMENSION_RELAXATION_POLICY,
@@ -612,6 +615,24 @@ def chat_runtime(
         summarizer=app_resources.history_summarizer,
         draws_without_gateway=settings.draws_without_gateway,
         shopper=shopper,
+        preferences=_cross_store_preferences(app_resources),
+    )
+
+
+def _cross_store_preferences(app_resources: AppResources) -> CrossStorePreferences | None:
+    """This request's read and save of the shopper's cross-store preferences,
+    or None when they are switched off. Built per request: it holds what the
+    turn started from."""
+    client = app_resources.shopper_preferences
+    if client is None:
+        return None
+    settings = app_resources.settings
+    redis = app_resources.redis.client
+    timeout_s = settings.session.operation_timeout_s
+    return CrossStorePreferences(
+        client,
+        PreferencesReads(redis, settings.session.shopper_cart_ttl_s, timeout_s),
+        PendingPreferences(redis, settings.shopper_preferences.pending_ttl_s, timeout_s),
     )
 
 

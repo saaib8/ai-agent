@@ -139,6 +139,9 @@ def test_the_runtime_holds_only_what_it_sequences() -> None:
         # The shopper's widget session the gateway forwarded - passed on to
         # the finder as the request's own context, never to a model.
         "shopper",
+        # A verified shopper's preferences read before the turn and saved after
+        # it (docs/cross-store-preferences.md) - a service, like summarizer.
+        "preferences",
     ]
 
 

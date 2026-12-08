@@ -64,6 +64,7 @@ from app.schemas.visualization import (
 from app.services.agent_state import apply_update, keep_screen, record_room_form
 from app.services.card_labels import card_labels
 from app.services.chat_signals import counted
+from app.services.cross_store_preferences import CrossStorePreferences
 from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
@@ -108,8 +109,12 @@ class ChatRuntime:
         summarizer: HistorySummarizer | None = None,
         draws_without_gateway: bool = False,
         shopper: ShopperCredentials | None = None,
+        preferences: CrossStorePreferences | None = None,
     ) -> None:
         self._shopper = shopper
+        self._preferences = preferences
+        """A verified shopper's preferences carried from store to store; None
+        when that is switched off (`Settings.shopper_preferences`)."""
         """The shopper's widget session the gateway forwarded with this
         request - what the finder runs as; None from the console."""
         self._draws_without_gateway = draws_without_gateway
@@ -130,6 +135,15 @@ class ChatRuntime:
     async def load_session(
         self, request: ChatRequest, context: RetailerContext | None = None
     ) -> LoadedSession:
+        if self._preferences is not None:
+            # Into this store's record before the chat reads it, so a new chat
+            # starts from what they said in any store.
+            await self._preferences.before_turn(
+                self._sessions,
+                store_id=request.store_id,
+                session_id=request.session_id,
+                shopper=self._shopper,
+            )
         loaded = await load_for_turn(
             self._sessions,
             store_id=request.store_id,
@@ -464,6 +478,13 @@ class ChatRuntime:
             after=state,
             events_kept=self._settings.signals.events_kept,
         )
+        if self._preferences is not None:
+            await self._preferences.after_turn(
+                self._sessions,
+                store_id=request.store_id,
+                session_id=request.session_id,
+                shopper=self._shopper,
+            )
         return envelope.session_revision
 
     def next_conversation(
