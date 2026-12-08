@@ -1083,6 +1083,38 @@ class SallaSettings(BaseModel):
     Off, what the widget sends is ignored and our cart stays our own record."""
 
 
+class ShopperPreferencesSettings(BaseModel):
+    """A verified shopper's preferences, kept by Zory and carried across
+    stores (`services/cross_store_preferences.py`, docs/cross-store-preferences.md).
+
+    On by default, needing no setting of its own: it uses the platform host the
+    finder uses. A new chat reads the shopper's preferences with their
+    forwarded widget token; what a turn changes waits in Redis and is saved for
+    many shoppers at once. Where the platform has no such routes yet, every call
+    is refused, logged, and the chat goes on with this store's own memory.
+    `enabled=false` switches it off.
+    """
+
+    enabled: bool = True
+    zory_base_url: str | None = Field(default=None, min_length=1)
+    """The Zory API host. None uses `furniture_finder.zory_base_url`: the
+    same platform, so one setting is enough."""
+    timeout_s: float = Field(default=3.0, gt=0, le=30)
+    """A new chat waits for its read at most this long; past it the chat goes
+    on with this store's own memory."""
+    flush_every_s: int = Field(default=300, ge=10, le=3600)
+    """How long a change waits in Redis at most before it is saved."""
+    flush_at_pending: int = Field(default=500, ge=1, le=500)
+    """Saved sooner once this many shoppers are waiting - and never more
+    than this many in one request (the platform takes at most 500)."""
+    check_every_s: float = Field(default=10.0, gt=0, le=300)
+    """How often the waiting count is looked at."""
+    pending_ttl_s: int = Field(default=7 * 24 * 3600, ge=3600)
+    """A change the platform never took is given up after this long."""
+    flush_timeout_s: float = Field(default=20.0, gt=0, le=120)
+    """One save of many shoppers waits for the platform at most this long."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix=ENV_PREFIX,
@@ -1116,6 +1148,8 @@ class Settings(BaseSettings):
     # Optional for the same reason: without it the finder routes refuse and
     # everything else is unaffected.
     furniture_finder: FurnitureFinderSettings | None = None
+    # Off by default: a verified shopper's preferences carried across stores.
+    shopper_preferences: ShopperPreferencesSettings = ShopperPreferencesSettings()
     # And again: without it the agent never looks in the store's documents.
     store_knowledge: StoreKnowledgeSettings | None = None
     # And again: without it the Visualize route refuses and nothing else changes.

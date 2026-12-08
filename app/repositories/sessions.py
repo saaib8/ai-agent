@@ -74,6 +74,19 @@ CROSS_SELL_PLAN_KEY_TEMPLATE = "zory:store:{store_id}:cross_sell_plan:{plan_vers
 """Nora's plan for what goes with one product (`repositories/cross_sell_plans.py`):
 keyed by store, so one shop's plan is never reused in another."""
 
+PREFERENCES_READ_KEY_TEMPLATE = "zory:store:{store_id}:shopper:{shopper}:preferences_read"
+"""This store's last read of the shopper's cross-store preferences from Zory -
+when (Zory's clock), the person it named and what Zory held then
+(`repositories/preferences_read.py`), beside their record."""
+
+PREFERENCES_PENDING_SET_KEY = "zory:shopper_preferences:pending"
+"""Every person with changes waiting to be saved to Zory
+(`repositories/preferences_pending.py`): one for the service, not a store's -
+a person is the same in every store."""
+PREFERENCES_PENDING_KEY_TEMPLATE = "zory:shopper_preferences:pending:{person_ref}"
+PREFERENCES_FLUSH_LOCK_KEY = "zory:shopper_preferences:flush_lock"
+"""Held by the one process saving waiting changes, so two never send the same."""
+
 VOCABULARY_COPY_KEY = "zory:vocabulary:last_good"
 """The vocabulary's tables as last read (`repositories/vocabulary_copy.py`): one
 for the service, not a store's - the vocabulary is the same for every store."""
@@ -113,6 +126,14 @@ def cross_sell_plan_key(store_id: int, plan_version: str, product_id: int) -> st
     return CROSS_SELL_PLAN_KEY_TEMPLATE.format(
         store_id=store_id, plan_version=plan_version, product_id=product_id
     )
+
+
+def preferences_read_key(store_id: int, shopper: str) -> str:
+    return PREFERENCES_READ_KEY_TEMPLATE.format(store_id=store_id, shopper=shopper)
+
+
+def preferences_pending_key(person_ref: str) -> str:
+    return PREFERENCES_PENDING_KEY_TEMPLATE.format(person_ref=person_ref)
 
 
 def catalog_overview_key(store_id: int, taxonomy_version: str) -> str:
