@@ -207,11 +207,17 @@ def presentation(
         (
             r
             for r in reversed(work.records)
-            if r.tool in ORDER_TOOLS and r.code == "identity_required"
+            if r.tool in ORDER_TOOLS
+            and (
+                r.code == "identity_required"
+                # Signed in with no order linked: the phone the order was placed with.
+                or r.facts.get("no_order_linked_to_their_account") is True
+            )
         ),
         None,
     )
-    if shopper_identity == "anonymous" and asked is not None:
+    signed_in_unlinked = asked is not None and asked.code != "identity_required"
+    if asked is not None and (shopper_identity == "anonymous" or signed_in_unlinked):
         # The platform asked who they are: the ways in its platform supports
         # are drawn by code, never by a model, and none where it supports none.
         ways = asked.facts.get("ways_in")

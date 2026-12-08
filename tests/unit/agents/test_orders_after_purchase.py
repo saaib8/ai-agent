@@ -1041,11 +1041,35 @@ async def test_a_change_the_store_does_not_allow_here_shows_its_contacts() -> No
 
 
 async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None:
-    client = FakeClient(mine=refusal("identity_required"))
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    asked = OrderRefusedError(
+        refusal="identity_required",
+        detail="Who?",
+        detail_arabic="من؟",
+        status=403,
+        ways_in=("sign_in", "phone"),
+    )
+    client = FakeClient(mine=asked)
     context = _tools_context(client, identity="signed_in")
-    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    work = TurnWork.starting(_state())
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
     assert (outcome.status, outcome.code) == (ToolStatus.OK, "no_orders_on_record")
     assert outcome.facts is not None and outcome.facts["no_order_linked_to_their_account"] is True
+    # Only the phone card: they are signed in already.
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="my_orders",
+            status=outcome.status,
+            code=outcome.code,
+            facts=dict(outcome.facts),
+        )
+    )
+    built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
+    assert built is not None and built.order_access is not None
+    assert built.order_access.phone_label and built.order_access.sign_in_label is None
     guest = await _run(
         my_orders_tool(SCHEMAS), NoArgs(), _tools_context(client), TurnWork.starting(_state())
     )
