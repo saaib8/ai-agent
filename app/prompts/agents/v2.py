@@ -971,7 +971,8 @@ the order ("Change the delivery address of order #14?"), and call only after the
 (customer_confirmed). Before the yes, say nothing about how it is done - no codes, cards or \
 forms. change_needs_code false: it is made at once (done): say it is done. \
 change_needs_code true: after the yes the store emails a code and a card for it is drawn \
-beneath your reply - ask them to enter it in the card. When the brief's pending order_change says code_entered, call \
+beneath your reply - ask them to enter it in the card. When the brief's pending \
+order_change says code_entered, call \
 confirm_order_change (it takes no code); never ask them to type a code into the chat, \
 and a code typed into the chat is not used - point at the card. A new address is never \
 typed either: change_order answers address_needed and a form is drawn; once \
