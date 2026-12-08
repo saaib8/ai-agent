@@ -78,6 +78,7 @@ from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placeme
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
 from app.schemas.orders import (
+    OrderAction,
     OrderSummary,
     OrderSupportState,
     PendingOrderChange,
@@ -459,6 +460,42 @@ def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> Agent
     return remember_order(state, record.model_copy(update={"pending_change": pending}))
 
 
+def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
+    """What the widget's order cards sent with this turn, kept on the session
+    and shown to no model: the code for the change waiting on it, a new
+    address, where the store should reply - or the card dismissed, which drops
+    the change waiting on its code."""
+    record = state.order_support or OrderSupportState()
+    match action.kind:
+        case "code" if record.pending_change is not None and action.code is not None:
+            update: dict[str, object] = {"code_entered": action.code.strip()}
+        case "address":
+            update = {"address_on_file": action.address}
+        case "reply_contact":
+            update = {"reply_on_file": action.reply}
+        case "cancel":
+            update = {"pending_change": None, "code_entered": None, "address_on_file": None}
+        case _:
+            return state
+    return remember_order(state, record.model_copy(update=update))
+
+
+def forget_entered_code(state: AgentStateV1) -> AgentStateV1:
+    """The code the shopper entered was refused: they enter it again in the card."""
+    record = state.order_support
+    if record is None or record.code_entered is None:
+        return state
+    return remember_order(state, record.model_copy(update={"code_entered": None}))
+
+
+def forget_reply_contact(state: AgentStateV1) -> AgentStateV1:
+    """The request went to the store: where to reply is not kept beyond it."""
+    record = state.order_support
+    if record is None or record.reply_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"reply_on_file": None}))
+
+
 def settle_order_change(state: AgentStateV1, *, made: bool) -> AgentStateV1:
     """The held change is over - made, or its code given up. Made, the order as
     read no longer holds (`stale`) and nothing may change until it is read
@@ -466,9 +503,9 @@ def settle_order_change(state: AgentStateV1, *, made: bool) -> AgentStateV1:
     record = state.order_support
     if record is None:
         return state
-    update: dict[str, object] = {"pending_change": None}
+    update: dict[str, object] = {"pending_change": None, "code_entered": None}
     if made:
-        update.update(stale=True, can={})
+        update.update(stale=True, can={}, address_on_file=None)
     return remember_order(state, record.model_copy(update=update))
 
 

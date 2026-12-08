@@ -16,7 +16,6 @@ from app.agents.payloads import OrderShown, ProductShown
 from app.agents.tools.base import ToolOutcome, ZoryTool
 from app.agents.tools.orders import (
     ChangeArgs,
-    CodeArgs,
     LineArgs,
     LineQuantity,
     LookUpArgs,
@@ -40,6 +39,8 @@ from app.schemas.chat import ChatRequest
 from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
+    NewAddress,
+    OrderAction,
     OrderChange,
     OrderLine,
     OrderRequest,
@@ -47,9 +48,10 @@ from app.schemas.orders import (
     OrderSupportState,
     PendingOrderChange,
     ReadOrder,
+    ReplyContact,
 )
 from app.schemas.retailer import RetailerContext
-from app.services.agent_state import hold_order_change, remember_order
+from app.services.agent_state import file_order_action, hold_order_change, remember_order
 from app.services.orders import OrderService, presentation
 from pydantic import BaseModel, SecretStr
 
@@ -508,7 +510,11 @@ async def test_the_code_makes_the_change_and_the_order_is_then_stale() -> None:
         work.staged,
         PendingOrderChange(request_id="req-1", change=OrderChange.RETURN, sent_to="a***"),
     )
-    outcome = await _run(confirm_change_tool(SCHEMAS), CodeArgs(code="123456"), context, work)
+    # No code entered in the card yet: nothing is sent.
+    waiting = await _run(confirm_change_tool(SCHEMAS), NoArgs(), context, work)
+    assert waiting.code == "code_not_entered_yet" and client.calls[-1][0] == "lookup"
+    work.staged = file_order_action(work.staged, OrderAction(kind="code", code=" 123456 "))
+    outcome = await _run(confirm_change_tool(SCHEMAS), NoArgs(), context, work)
     assert outcome.facts == {
         "change": "return",
         "done": True,
@@ -546,11 +552,7 @@ async def test_a_request_to_the_store_only_for_a_listed_kind_and_on_a_yes() -> N
         },
     )
     context, work = await _looked_up(client, language=ReplyLanguage.AR, session_id="chat-1")
-    base: dict[str, Any] = {
-        "note": "The leg arrived cracked",
-        "reply_channel": "whatsapp",
-        "reply_contact": "+966551234567",
-    }
+    base: dict[str, Any] = {"note": "The leg arrived cracked"}
     not_listed = RequestArgs(kind=OrderRequest.INSTALLATION, customer_confirmed=True, **base)
     assert (await _run(request_tool(SCHEMAS), not_listed, context, work)).code == (
         "request_not_possible_for_this_order"
@@ -563,8 +565,20 @@ async def test_a_request_to_the_store_only_for_a_listed_kind_and_on_a_yes() -> N
         lines=[LineQuantity(position=1, quantity=1)],
         **base,
     )
+    # Where to reply comes from the form, never from the chat.
+    asked = await _run(request_tool(SCHEMAS), damaged, context, work)
+    assert asked.code == "reply_contact_needed"
+    work.staged = file_order_action(
+        work.staged,
+        OrderAction(
+            kind="reply_contact", reply=ReplyContact(channel="whatsapp", contact="+966551234567")
+        ),
+    )
     sent = await _run(request_tool(SCHEMAS), damaged, context, work)
     assert sent.facts == {"sent": True, "kind": "damaged", "tell_them": "أُرسل عبر واتساب."}
+    # Not kept beyond the request.
+    record = _staged(sent).order_support
+    assert record is not None and record.reply_on_file is None
     assert client.calls[-1] == (
         "ticket",
         {
@@ -821,3 +835,102 @@ def test_the_card_offers_only_the_ways_the_store_supports(
             sign_in,
             phone,
         )
+
+
+# ── what the shopper hands over through the cards, never the chat ───────────
+
+
+async def test_a_new_address_comes_from_the_form_and_is_forgotten_once_used() -> None:
+    allows_address = {**PLATFORM_ORDER, "can": {**PLATFORM_ORDER["can"], "change_address": True}}
+    client = FakeClient(lookup=allows_address, change={"change": "change_address", "done": True})
+    context, work = await _looked_up(client)
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=True)
+    needs = await _run(change_tool(SCHEMAS), args, context, work)
+    assert needs.code == "address_needed"
+    address = NewAddress(address1="King Fahd Rd 12", city="Riyadh", country_code="SA")
+    work.staged = file_order_action(work.staged, OrderAction(kind="address", address=address))
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.address_on_file is True
+    assert "King Fahd" not in json.dumps(brief.model_dump(mode="json"))
+    done = await _run(change_tool(SCHEMAS), args, context, work)
+    assert done.facts is not None and done.facts["done"] is True
+    assert client.calls[-1][1]["address"] == {
+        "address1": "King Fahd Rd 12",
+        "city": "Riyadh",
+        "country_code": "SA",
+    }
+    record = _staged(done).order_support
+    assert record is not None and record.address_on_file is None
+
+
+def test_an_order_action_must_carry_what_its_kind_needs() -> None:
+    with pytest.raises(ValueError):
+        OrderAction(kind="code")
+    with pytest.raises(ValueError):
+        OrderAction(kind="code", code="12ab")
+    with pytest.raises(ValueError):
+        ChatRequest(
+            session_id="s1",
+            store_id=50,
+            message="Code entered",
+            order_action=OrderAction(kind="code", code="123456"),
+            support_action={"kind": "contact_support"},
+        )
+    assert (
+        ChatRequest(
+            session_id="s1",
+            store_id=50,
+            message="Code entered",
+            order_action=OrderAction(kind="code", code="123456"),
+        ).order_action
+        is not None
+    )
+
+
+def test_a_code_card_shows_while_a_change_waits_and_forms_where_a_tool_asked() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
+    state = hold_order_change(
+        remember_order(_state(), OrderSupportState(order=order)),
+        PendingOrderChange(request_id="r", change=OrderChange.CANCEL, sent_to="a***@example.com"),
+    )
+    work = TurnWork.starting(state)
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="ask_store_about_order",
+            status=ToolStatus.REFUSED,
+            code="reply_contact_needed",
+        )
+    )
+    built = screen(work, state, (), ReplyLanguage.AR, None, shopper_identity="signed_in")
+    assert built is not None and built.order_code is not None and built.order_form is not None
+    assert "a***@example.com" in built.order_code.label and built.order_form.kind == "reply_contact"
+    entered = file_order_action(state, OrderAction(kind="code", code="123456"))
+    again = screen(
+        TurnWork.starting(entered),
+        entered,
+        (),
+        ReplyLanguage.EN,
+        None,
+        shopper_identity="signed_in",
+    )
+    assert again is None or again.order_code is None
+    cancelled = file_order_action(state, OrderAction(kind="cancel"))
+    assert cancelled.order_support is not None and cancelled.order_support.pending_change is None
+
+
+async def test_the_order_card_words_its_statuses() -> None:
+    record = await _record()
+    card = presentation(record, ReplyLanguage.AR)
+    assert card is not None
+    assert (card.status_label, card.payment_status_label) == ("تم الشحن", "مدفوع")
+    assert card.shipments[0].status_label == "في الطريق"
+    assert record.order is not None
+    odd = record.model_copy(
+        update={"order": record.order.model_copy(update={"status": "teleported"})}
+    )
+    odd_card = presentation(odd)
+    assert odd_card is not None and odd_card.status_label is None

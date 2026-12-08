@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class OrderChange(StrEnum):
@@ -163,6 +163,46 @@ class ChangeMade(_Frozen):
     price: EditQuote | None = None
 
 
+class NewAddress(_Frozen):
+    """A new delivery address, as the widget's form sent it - never typed into
+    the chat, never shown to a model."""
+
+    address1: str = Field(min_length=1, max_length=255)
+    city: str = Field(min_length=1, max_length=255)
+    country_code: str = Field(pattern=r"^[A-Za-z]{2}$")
+    address2: str | None = Field(default=None, max_length=255)
+    province_code: str | None = Field(default=None, max_length=10)
+    zip: str | None = Field(default=None, max_length=20)
+    first_name: str | None = Field(default=None, max_length=255)
+    last_name: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=30)
+
+
+class ReplyContact(_Frozen):
+    """Where the store's team should answer a request, as the widget's form sent it."""
+
+    channel: Literal["whatsapp", "email"]
+    contact: str = Field(min_length=3, max_length=MAX_CONTACT_CHARS)
+
+
+class OrderAction(_Frozen):
+    """What the widget's order cards send back with a turn, never as chat text
+    (docs/widget-display-contract.md 6.4): the code emailed for a change, a new
+    address, where the store should reply, or the card dismissed."""
+
+    kind: Literal["code", "address", "reply_contact", "cancel"]
+    code: str | None = Field(default=None, pattern=r"^\s*\d{4,8}\s*$")
+    address: NewAddress | None = None
+    reply: ReplyContact | None = None
+
+    @model_validator(mode="after")
+    def _carries_what_its_kind_needs(self) -> OrderAction:
+        needed = {"code": self.code, "address": self.address, "reply_contact": self.reply}
+        if self.kind in needed and needed[self.kind] is None:
+            raise ValueError(f"an order action of kind {self.kind} carries its value")
+        return self
+
+
 class PendingOrderChange(_Frozen):
     """A change whose code went to the order's email, waiting on the code."""
 
@@ -197,6 +237,15 @@ class OrderSupportState(_Frozen):
     its status is stated, and `can` is emptied until then."""
     pending_change: PendingOrderChange | None = None
     orders_listed: tuple[OrderSummary, ...] = ()
+    code_entered: str | None = None
+    """The code the shopper typed into the code card for the change waiting on
+    it - shown to no model; `confirm_order_change` sends it."""
+    address_on_file: NewAddress | None = None
+    """The new address the shopper filled in on the address form, for
+    `change_order` - shown to no model, gone once the change is made."""
+    reply_on_file: ReplyContact | None = None
+    """Where the store should reply, from the reply form, for
+    `ask_store_about_order` - shown to no model, gone once it is sent."""
 
     @property
     def changes_possible(self) -> tuple[str, ...]:
@@ -228,6 +277,11 @@ class OrderItemView(_Frozen):
     warranty_until: str | None = None
 
 
+class OrderShipmentView(OrderShipment):
+    status_label: str | None = None
+    """The status in the reply's language, where it is one the platform names."""
+
+
 class OrderPresentation(_Frozen):
     """The shopper's order as an order card beneath the reply
     (docs/widget-display-contract.md 6.2). Nothing in it is an id of the
@@ -236,14 +290,50 @@ class OrderPresentation(_Frozen):
     number: str
     placed_at: str | None = None
     status: str | None = None
+    status_label: str | None = None
+    """The status in the reply's language; absent for one the platform does not name."""
     payment_status: str | None = None
+    payment_status_label: str | None = None
     total: str | None = None
     currency: str | None = None
     items: tuple[OrderItemView, ...] = ()
-    shipments: tuple[OrderShipment, ...] = ()
+    shipments: tuple[OrderShipmentView, ...] = ()
     refunds: tuple[OrderRefund, ...] = ()
     changes_possible_here: tuple[str, ...] = ()
     requests_to_the_store: tuple[str, ...] = ()
+
+
+class OrderCodePresentation(_Frozen):
+    """A card for the code emailed for a change, beneath every reply while the
+    change waits on it (widget contract 6.4): the widget sends what is typed as
+    `order_action` `code`, never as chat text."""
+
+    sent_to: str
+    expires_at: str | None = None
+    label: str
+    submit_label: str
+    cancel_label: str
+
+
+class OrderFormField(_Frozen):
+    name: str
+    label: str
+    required: bool = False
+    format: Literal["text", "country", "phone", "choice"] = "text"
+    choices: tuple[tuple[str, str], ...] = ()
+    """For `choice`: (value, label) pairs."""
+
+
+class OrderFormPresentation(_Frozen):
+    """A form beneath the reply for what an order change or a request to the
+    store needs from the shopper - a new address, or where the store should
+    reply (widget contract 6.4). Its answers come back as `order_action`."""
+
+    kind: Literal["address", "reply_contact"]
+    title: str
+    fields: tuple[OrderFormField, ...]
+    submit_label: str
+    cancel_label: str
 
 
 class OrderAccessPresentation(_Frozen):

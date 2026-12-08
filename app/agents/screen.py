@@ -38,6 +38,7 @@ from app.schemas.text_choice import TextReplyChoice
 from app.services.agent_state import room_key
 from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
+from app.services.order_words import code_card, order_form
 from app.services.room_cart import room_in_cart
 from app.services.seating_presentation import present_seating_solution
 from app.services.support_channels import channels_for, order_access_for
@@ -203,6 +204,22 @@ def presentation(
         ways = asked.facts.get("ways_in")
         fields["order_access"] = order_access_for(
             language, [str(w) for w in ways] if isinstance(ways, list) else None
+        )
+    record = state.order_support
+    if record is not None and record.pending_change is not None and record.code_entered is None:
+        # A change waits on the code emailed for it: the card stays until it comes.
+        fields["order_code"] = code_card(record.pending_change, language)
+    needs = next(
+        (
+            r.code
+            for r in reversed(work.records)
+            if r.tool in ORDER_TOOLS and r.code in ("address_needed", "reply_contact_needed")
+        ),
+        None,
+    )
+    if needs is not None:
+        fields["order_form"] = order_form(
+            "address" if needs == "address_needed" else "reply_contact", language
         )
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):

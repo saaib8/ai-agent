@@ -400,6 +400,10 @@ class OrderBrief(_Brief):
     refunds: tuple[OrderRefundBrief, ...] = ()
     changes_possible_here: tuple[str, ...] = ()
     """What change_order may do now, as the platform said when it was read."""
+    address_on_file: bool = False
+    """The shopper filled in a new address on the form: change_order uses it."""
+    reply_contact_on_file: str | None = None
+    """"whatsapp" or "email": where the store should reply, from the form."""
     change_needs_code: bool = True
     """Whether a change waits on a code emailed to the order's address - False
     for a shopper who proved the order by a contact of their own: say so
@@ -418,6 +422,8 @@ class OrderChangeBrief(_Brief):
     change: str
     code_sent_to: str
     expires_at: str | None = None
+    code_entered: bool = False
+    """The shopper entered the code in the card: confirm_order_change sends it."""
 
 
 class PendingBrief(_Brief):

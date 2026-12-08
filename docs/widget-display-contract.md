@@ -548,74 +548,74 @@ draw the card beneath the reply, beside the support buttons; a small
 `orderPhone.ts` for the two direct calls; `useAgent.ts` unchanged. Keep
 drawing `presentation.order` (6.2) as the order card.
 
-## 6.4 Order forms: a new address, where the store should reply (contract, 2026-12-08)
+## 6.4 Order cards: the change code, a new address, where the store should reply (2026-12-08)
 
-Two things an order flow needs from the shopper are personal and must not be
-typed into the chat, where they would sit in the history and reach the model
-on every turn: the new delivery address for `change_address`, and the
-WhatsApp number or email the store's team should answer a request on. Same
-pattern as the room form (6.1): the server sends a form, the widget draws
-it, and the answers come back as an action, never as message text. The agent
-is told only that they are on file. Server side to be built against this
-contract.
+Three things an order flow needs from the shopper must never be typed into the
+chat, where they would sit in the history and reach the model on every turn:
+the code emailed to confirm a change, a new delivery address, and the WhatsApp
+number or email the store's team should answer a request on. The server draws a
+card for each, beneath the reply, with every word in the reply's language; the
+widget sends what the shopper enters as `order_action` on the chat request,
+with a `message` the widget writes itself that holds none of the values. The
+agent is told only that it arrived.
 
-**What the server sends.** `presentation.order_form`, with labels in the
-reply's language:
+**What the server sends**
+
+- `presentation.order_code` - on every reply while a change waits on its code:
 
 ```json
-{"kind": "address",
- "title": "New delivery address",
- "fields": [
-   {"name": "first_name", "label": "First name", "required": false},
-   {"name": "last_name", "label": "Last name", "required": false},
-   {"name": "address1", "label": "Street and number", "required": true},
-   {"name": "address2", "label": "Apartment, floor", "required": false},
-   {"name": "city", "label": "City", "required": true},
-   {"name": "province_code", "label": "Region code", "required": false},
-   {"name": "zip", "label": "Postal code", "required": false},
-   {"name": "country_code", "label": "Country", "required": true, "format": "country"},
-   {"name": "phone", "label": "Phone for the courier", "required": false, "format": "phone"}
- ],
+{"sent_to": "a***@example.com", "expires_at": "2026-12-08T10:10:00+00:00",
+ "label": "Enter the code we emailed to a***@example.com",
+ "submit_label": "Confirm", "cancel_label": "Cancel"}
+```
+
+- `presentation.order_form` - when a change needs a new address, or a request
+  needs where the store should reply:
+
+```json
+{"kind": "address", "title": "New delivery address",
+ "fields": [{"name": "address1", "label": "Street and number", "required": true, "format": "text", "choices": []},
+            {"name": "city", "label": "City", "required": true, "format": "text", "choices": []},
+            {"name": "country_code", "label": "Country", "required": true, "format": "country", "choices": []},
+            "... first_name, last_name, address2, province_code, zip, phone (optional)"],
  "submit_label": "Use this address", "cancel_label": "Cancel"}
 
-{"kind": "reply_contact",
- "title": "Where should the store reply?",
- "fields": [
-   {"name": "channel", "label": "Reply on", "required": true, "format": "choice",
-    "choices": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "email", "label": "Email"}]},
-   {"name": "contact", "label": "Number or email", "required": true}
- ],
+{"kind": "reply_contact", "title": "Where should the store reply?",
+ "fields": [{"name": "channel", "label": "Reply on", "required": true, "format": "choice",
+             "choices": [["whatsapp", "WhatsApp"], ["email", "Email"]]},
+            {"name": "contact", "label": "Number or email", "required": true, "format": "text", "choices": []}],
  "submit_label": "Send", "cancel_label": "Cancel"}
 ```
 
-Draw the fields in the order given; `format` is a hint (`country`: a
-two-letter code picker; `phone`: with country code; `choice`: radio
-buttons). The form belongs to the latest reply only.
+Draw the fields in the order given; `format` is a hint (`country`: a two-letter
+code picker; `phone`: with country code; `choice`: radio buttons from
+`choices`). A card belongs to the latest reply only.
 
-**What the widget sends back.** `order_form_action` on
-`POST /api/widgets/ai-agent/chat/`, with a `message` the widget writes itself
-and that holds none of the values:
+**What the widget sends back** on `POST /api/widgets/ai-agent/chat/` (the
+gateway passes `order_action` through unchanged):
 
 ```json
+{"session_id": "...", "message": "Code entered", "order_action": {"kind": "code", "code": "167166"}}
 {"session_id": "...", "message": "Address submitted",
- "order_form_action": {"kind": "address", "address1": "...", "city": "...", "country_code": "SA", "...": "..."}}
+ "order_action": {"kind": "address", "address": {"address1": "...", "city": "...", "country_code": "SA"}}}
 {"session_id": "...", "message": "Contact details submitted",
- "order_form_action": {"kind": "reply_contact", "channel": "whatsapp", "contact": "+966551234567"}}
-{"session_id": "...", "message": "Cancel", "order_form_action": {"kind": "cancel"}}
+ "order_action": {"kind": "reply_contact", "reply": {"channel": "whatsapp", "contact": "+966551234567"}}}
+{"session_id": "...", "message": "Cancel", "order_action": {"kind": "cancel"}}
 ```
 
-The server keeps the values on the session beside the order, out of the
-transcript and out of what any model reads; the agent sees only
-`address_on_file: true` / `reply_contact_on_file: "whatsapp"`, confirms with
-the shopper in words and then makes the change or sends the request. A value
-the platform refuses (`invalid_address`, `invalid_contact`) comes back as an
-ordinary reply with the same form again.
+The code is 4 to 8 digits; `cancel` drops the change waiting on its code. A
+refused value (a wrong code, an address the platform refuses) comes back as an
+ordinary reply with the same card again.
 
 **Where in the widget** (`frontend/src/widget/`): `types.ts` for
-`OrderFormPresentation` and `OrderFormAction`; `useAgent.ts` `send(...)` to
-put `order_form_action` on the body the way `room_form_action` is;
-`components/AssistantTurn.tsx` to draw the form beneath the reply, next to the
-room form. The gateway passes `order_form_action` through unchanged.
+`OrderCodePresentation`, `OrderFormPresentation` and `OrderAction`;
+`useAgent.ts` `send(...)` to put `order_action` on the body the way
+`room_form_action` is; `components/AssistantTurn.tsx` to draw the code card and
+the form beneath the reply, next to the room form.
+
+**Order statuses** on the order card (6.2) now come worded: `status_label`,
+`payment_status_label` and each shipment's `status_label`, in the reply's
+language. Show the label; fall back to the raw value only when it is absent.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 

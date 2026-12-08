@@ -19,6 +19,7 @@ from app.core.logging import get_logger
 from app.integrations.zory_orders import ZoryOrdersClient
 from app.repositories.products import ProductRepository
 from app.schemas.furniture_finder import ShopperCredentials
+from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     KNOWN_CHANGES,
     ChangeMade,
@@ -31,12 +32,19 @@ from app.schemas.orders import (
     OrderRequest,
     OrdersFound,
     OrderShipment,
+    OrderShipmentView,
     OrderSummary,
     OrderSupportState,
     PendingOrderChange,
     ReadOrder,
 )
 from app.schemas.retailer import RetailerContext
+from app.services.order_words import (
+    ORDER_STATUS,
+    PAYMENT_STATUS,
+    SHIPMENT_STATUS,
+    status_label,
+)
 
 logger = get_logger(__name__)
 
@@ -251,8 +259,11 @@ class OrderService:
         )
 
 
-def presentation(record: OrderSupportState) -> OrderPresentation | None:
-    """The order card a client draws; None while no order is in hand."""
+def presentation(
+    record: OrderSupportState, language: ReplyLanguage | None = None
+) -> OrderPresentation | None:
+    """The order card a client draws, its statuses worded in the reply's
+    language; None while no order is in hand."""
     order = record.order
     if order is None:
         return None
@@ -260,7 +271,9 @@ def presentation(record: OrderSupportState) -> OrderPresentation | None:
         number=order.number,
         placed_at=order.placed_at,
         status=order.status,
+        status_label=status_label(ORDER_STATUS, order.status, language),
         payment_status=order.payment_status,
+        payment_status_label=status_label(PAYMENT_STATUS, order.payment_status, language),
         total=order.total,
         currency=order.currency,
         items=tuple(
@@ -275,9 +288,14 @@ def presentation(record: OrderSupportState) -> OrderPresentation | None:
             )
             for n, item in enumerate(order.items, start=1)
         ),
-        shipments=order.shipments,
+        shipments=tuple(
+            OrderShipmentView(
+                **s.model_dump(), status_label=status_label(SHIPMENT_STATUS, s.status, language)
+            )
+            for s in order.shipments
+        ),
         refunds=order.refunds,
-        changes_possible_here=tuple(c.value for c in OrderChange if record.can.get(c.value)),
+        changes_possible_here=record.changes_possible,
         requests_to_the_store=record.support,
     )
 

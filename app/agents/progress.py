@@ -48,6 +48,11 @@ _TOOL_PHASES = {
     "add_room_to_cart": Phase.UPDATING_CART,
     "store_policy": Phase.CHECKING_STORE,
     "contact_store": Phase.CHECKING_STORE,
+    "look_up_order": Phase.CHECKING_STORE,
+    "my_orders": Phase.CHECKING_STORE,
+    "change_order": Phase.CHECKING_STORE,
+    "confirm_order_change": Phase.CHECKING_STORE,
+    "ask_store_about_order": Phase.CHECKING_STORE,
 }
 
 

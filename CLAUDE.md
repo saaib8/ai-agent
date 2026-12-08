@@ -3101,9 +3101,14 @@ the email or phone it was placed with. Plan and decisions:
   edit, return - what the platform's `can` allows) is made at once for a
   shopper who proved the order by a contact of their own - signed in, or
   phone-verified, with the order's email or phone (`done`); anyone else is
-  sent a code to the email on the order, never one the shopper typed, held on
+  sent a code to every email on the order, never one the shopper typed, held on
   the session (`pending_change`, shown as `pending.order_change`) until
-  `confirm_order_change` makes the change. Code decides what may start: the
+  `confirm_order_change` makes the change. The code, a new address and where
+  the store should reply are entered in cards code draws (`order_code`,
+  `order_form`) and come back as `ChatRequest.order_action`, staged on the
+  session before any model runs (`code_entered`, `address_on_file`,
+  `reply_on_file`, shown to no model); a code, address or contact typed into
+  the chat is never used. Code decides what may start: the
   platform's `can`, the lines named by their place on the order (never a
   platform id), a return's reason, and the customer's yes
   (`customer_confirmed`), which the agent asks for after saying what will

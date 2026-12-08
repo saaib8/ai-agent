@@ -61,7 +61,7 @@ from app.schemas.visualization import (
     VISUALIZATION_UNRECOGNISED,
     visualization_access,
 )
-from app.services.agent_state import apply_update, keep_screen, record_room_form
+from app.services.agent_state import apply_update, file_order_action, keep_screen, record_room_form
 from app.services.card_labels import card_labels
 from app.services.chat_signals import counted
 from app.services.history_summary import Fold, HistorySummarizer, next_history
@@ -138,6 +138,7 @@ class ChatRuntime:
         )
         loaded = await self._with_store_cart(request, context, loaded)
         loaded = _with_room_form(request, loaded)
+        loaded = _with_order_action(request, loaded)
         return await self._with_photo(request, context, loaded)
 
     async def _with_photo(
@@ -560,6 +561,18 @@ def offered(turn: AgentTurn) -> tuple[str, ...]:
     channels = support.channels if support is not None else ()
     labels = (*(c.label for c in turn.response.choices), *(c.label for c in channels))
     return tuple(dict.fromkeys(labels))[:12]
+
+
+def _with_order_action(request: ChatRequest, loaded: LoadedSession) -> LoadedSession:
+    """The loaded session with what an order card sent - the code for a change,
+    a new address, where the store should reply - kept where Faysal's tools read
+    it, before any model runs, so none of it is ever words in the chat
+    (CLAUDE.md 38)."""
+    action = request.order_action
+    if action is None:
+        return loaded
+    state = file_order_action(loaded.envelope.state, action)
+    return replace(loaded, envelope=loaded.envelope.model_copy(update={"state": state}))
 
 
 def _with_room_form(request: ChatRequest, loaded: LoadedSession) -> LoadedSession:

@@ -34,7 +34,13 @@ from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import OrderAccessPresentation, OrderPresentation
+from app.schemas.orders import (
+    OrderAccessPresentation,
+    OrderAction,
+    OrderCodePresentation,
+    OrderFormPresentation,
+    OrderPresentation,
+)
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
@@ -115,6 +121,11 @@ class ChatRequest(BaseModel):
     """
 
     room_form_action: RoomFormAction | None = None
+    order_action: OrderAction | None = None
+    """What the widget's order cards send back - the code emailed for a change,
+    a new address, where the store should reply, or the card dismissed - never
+    as chat text, so none of it reaches the transcript or a model
+    (CLAUDE.md 38, widget contract 6.4)."""
     """The answers to the room form, sent with one tap on Design it - the
     budget, the room's size and its look, each a key the form offered or the
     shopper's own words (docs/room-form-plan.md). The budget and size are
@@ -216,6 +227,7 @@ class ChatRequest(BaseModel):
                 self.product_action,
                 self.support_action,
                 self.room_form_action,
+                self.order_action,
             )
             if action is not None
         ]
@@ -386,6 +398,11 @@ class ChatPresentation(BaseModel):
     reply alone, which already says what matters."""
 
     order_access: OrderAccessPresentation | None = None
+    order_code: OrderCodePresentation | None = None
+    """The card for the code emailed for a change, while the change waits on it."""
+    order_form: OrderFormPresentation | None = None
+    """A form for a new address or where the store should reply, when a change
+    or a request needs it."""
     """For an anonymous shopper who wants their orders: a card with the two ways
     in, the store's sign-in and a phone verified by code - both the widget's own
     calls, never the chat's (CLAUDE.md 38, widget contract 6.3)."""
@@ -427,6 +444,8 @@ class ChatPresentation(BaseModel):
             and self.photo_pieces is None
             and self.order is None
             and self.order_access is None
+            and self.order_code is None
+            and self.order_form is None
         )
 
 

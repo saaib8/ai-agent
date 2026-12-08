@@ -10,7 +10,7 @@ will happen.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import Field
 
@@ -38,6 +38,8 @@ from app.schemas.orders import (
     ReturnReason,
 )
 from app.services.agent_state import (
+    forget_entered_code,
+    forget_reply_contact,
     hold_order_change,
     list_orders,
     remember_order,
@@ -52,6 +54,11 @@ MAX_QUANTITY = 99
 
 UNAVAILABLE_ORDERS = ToolOutcome(status=ToolStatus.REFUSED, code="orders_unavailable")
 NO_ORDER = ToolOutcome(status=ToolStatus.REFUSED, code="no_order_on_record")
+LOOK_IT_UP_FIRST = ToolOutcome(
+    status=ToolStatus.REFUSED,
+    code="no_order_on_record",
+    facts={"next": "call my_orders (or look_up_order with its number), then this again"},
+)
 NOT_CONFIRMED = ToolOutcome(status=ToolStatus.REFUSED, code="needs_customer_yes")
 
 
@@ -88,7 +95,10 @@ def _record(state: AgentStateV1) -> OrderSupportState:
 
 
 def _show_order(
-    state: AgentStateV1, record: OrderSupportState, listed: tuple[OrderSummary, ...]
+    state: AgentStateV1,
+    record: OrderSupportState,
+    listed: tuple[OrderSummary, ...],
+    language: ReplyLanguage | None = None,
 ) -> tuple[dict[str, Any], AgentStateV1, OrderShown | None]:
     """An order just read: kept, told as the brief says it, drawn as a card. A
     change waiting on its code stays while it is the same order's."""
@@ -98,12 +108,21 @@ def _show_order(
         and record.order is not None
         and before.order.number == record.order.number
     )
+    kept = (
+        {
+            "pending_change": before.pending_change,
+            "code_entered": before.code_entered,
+            "address_on_file": before.address_on_file,
+        }
+        if same
+        else {}
+    )
     record = record.model_copy(
-        update={"orders_listed": listed, "pending_change": before.pending_change if same else None}
+        update={"orders_listed": listed, "reply_on_file": before.reply_on_file, **kept}
     )
     state = remember_order(state, record)
     brief = order_brief(state)
-    card = presentation(record)
+    card = presentation(record, language)
     return (
         brief.model_dump(mode="json", exclude_none=True) if brief is not None else {},
         state,
@@ -179,7 +198,9 @@ def look_up_tool(schemas: ToolSchemas) -> ZoryTool[LookUpArgs]:
             return _refused(exc, context)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
-        facts, state, payload = _show_order(work.staged, record, _record(work.staged).orders_listed)
+        facts, state, payload = _show_order(
+            work.staged, record, _record(work.staged).orders_listed, context.language
+        )
         return ToolOutcome(facts=facts, state=state, payload=payload)
 
     return ZoryTool(
@@ -213,7 +234,7 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         state = list_orders(work.staged, mine.orders)
         facts: dict[str, Any] = {"orders_on_record": [o.number for o in mine.orders]}
         if mine.order is not None:
-            shown, state, payload = _show_order(state, mine.order, mine.orders)
+            shown, state, payload = _show_order(state, mine.order, mine.orders, context.language)
             return ToolOutcome(facts={**facts, **shown}, state=state, payload=payload)
         return ToolOutcome(
             code=None if mine.orders else "no_orders_on_record", facts=facts, state=state
@@ -224,7 +245,9 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         description=(
             "The shopper's orders here without them naming one: the store is searched by the "
             "email or phone of their account or their verified phone, plus the orders they "
-            "proved here before. Call it first for a signed-in or phone-verified shopper. One "
+            "proved here before. Call it first for ANY order question, a guest's included, "
+            "and when a guest types a phone number or a code: for a guest it answers "
+            "identity_required and the card with the ways in is drawn beneath your reply. One "
             "order is shown at once; several: offer them by number; no_orders_on_record: ask "
             "for the order number and the email or phone the order was placed with."
         ),
@@ -232,10 +255,6 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         owners=FAYSAL,
         handler=my_orders,
     )
-
-
-class CodeArgs(ToolArgs):
-    code: str = Field(min_length=4, max_length=12, description="The code as the customer typed it.")
 
 
 # ── a line's product ──────────────────────────────────────────────────────────
@@ -249,7 +268,7 @@ def ordered_product_tool(schemas: ToolSchemas) -> ZoryTool[LineArgs]:
     async def ordered_product(args: LineArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
         order = _record(work.staged).order
         if order is None:
-            return NO_ORDER
+            return LOOK_IT_UP_FIRST
         if args.position > len(order.items):
             return ToolOutcome(
                 status=ToolStatus.REFUSED,
@@ -279,8 +298,10 @@ def ordered_product_tool(schemas: ToolSchemas) -> ZoryTool[LineArgs]:
         description=(
             "A line of the order as the store lists it today - its warranty, what the "
             "description says about assembly, care and materials - and puts it in focus, so "
-            "'order it again' is sara's add (hand_back needs_shopping). no_longer_sold_here: "
-            "only the order's warranty_until and the store's documents (store_policy) remain."
+            "'order it again' is sara's add (hand_back needs_shopping). no_order_on_record: look "
+            "the order up first (my_orders), then call this again in the same turn. "
+            "no_longer_sold_here: only the order's warranty_until and the store's documents "
+            "(store_policy) remain."
         ),
         args=LineArgs,
         owners=FAYSAL,
@@ -291,25 +312,13 @@ def ordered_product_tool(schemas: ToolSchemas) -> ZoryTool[LineArgs]:
 # ── changing the order ────────────────────────────────────────────────────────
 
 
-class NewAddress(ToolArgs):
-    address1: str = Field(min_length=1, max_length=255, description="Street and number.")
-    city: str = Field(min_length=1, max_length=255)
-    country_code: str = Field(min_length=2, max_length=2, description="Two letters, e.g. SA.")
-    address2: str | None = Field(default=None, max_length=255)
-    province_code: str | None = Field(default=None, max_length=10)
-    zip: str | None = Field(default=None, max_length=20, description="Postal code, where used.")
-    first_name: str | None = Field(default=None, max_length=255)
-    last_name: str | None = Field(default=None, max_length=255)
-    phone: str | None = Field(default=None, max_length=30)
-
-
 class ChangeArgs(ToolArgs):
     change: OrderChange
     customer_confirmed: bool = Field(
         description=(
-            "True only after you told them exactly what will happen - a code goes to the "
-            "email on the order, and the change is made once they give it here - and they "
-            "said yes."
+            "True only after you told them exactly what will happen - made at once, or, where "
+            "the brief's change_needs_code says so, a code emailed to the address on the "
+            "order that they enter in the card - and they said yes."
         )
     )
     lines: list[LineQuantity] = Field(
@@ -327,9 +336,6 @@ class ChangeArgs(ToolArgs):
     )
     reason_code: ReturnReason | None = Field(
         default=None, description="For return: the nearest fixed reason."
-    )
-    address: NewAddress | None = Field(
-        default=None, description="For change_address: the new address."
     )
 
 
@@ -364,7 +370,10 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             items = named
         if is_return and not args.reason:
             return ToolOutcome(status=ToolStatus.REFUSED, code="reason_needed")
-        if args.change is OrderChange.CHANGE_ADDRESS and args.address is None:
+        address = record.address_on_file
+        if args.change is OrderChange.CHANGE_ADDRESS and address is None:
+            # The address form is drawn beneath the reply; its answer comes back
+            # with the next turn, never as words in the chat.
             return ToolOutcome(status=ToolStatus.REFUSED, code="address_needed")
         try:
             pending = await service.start_change(
@@ -375,8 +384,8 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
                 reason=args.reason if is_return else None,
                 reason_code=(args.reason_code or "other") if is_return else None,
                 address=(
-                    {k: v for k, v in args.address.model_dump().items() if v}
-                    if args.address is not None
+                    address.model_dump(exclude_none=True)
+                    if args.change is OrderChange.CHANGE_ADDRESS and address is not None
                     else None
                 ),
             )
@@ -405,9 +414,11 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             "edit (new quantities by line), return (lines, reason) - only after the customer "
             "said yes (customer_confirmed). done: it is made (a signed-in or phone-verified "
             "shopper whose contact is the order's needs no code). Otherwise the store emails a "
-            "code to the address on the order (code_sent_to): ask for it and call "
-            "confirm_order_change. A return is a request the store approves. An exchange, or a "
-            "change not listed, is the store's team: contact_store."
+            "code to the address on the order (code_sent_to) and a card for it is drawn beneath "
+            "your reply: tell them to enter it there. address_needed: a form for the new address "
+            "is drawn beneath your reply; ask them to fill it in, never to type it. A return is "
+            "a request the store approves. An exchange, or a change not listed, is the store's "
+            "team: contact_store."
         ),
         args=ChangeArgs,
         owners=FAYSAL,
@@ -415,24 +426,32 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
     )
 
 
-def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[CodeArgs]:
-    async def confirm(args: CodeArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
+def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
+    async def confirm(args: NoArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
         ready = _ready(context)
         if isinstance(ready, ToolOutcome):
             return ready
         service, shopper = ready
-        pending = _record(work.staged).pending_change
+        record = _record(work.staged)
+        pending = record.pending_change
         if pending is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_change_waiting")
+        if record.code_entered is None:
+            # The code card is beneath every reply while the change waits.
+            return ToolOutcome(status=ToolStatus.REFUSED, code="code_not_entered_yet")
         try:
-            facts = await service.confirm_change(shopper, pending, code=args.code)
+            facts = await service.confirm_change(shopper, pending, code=record.code_entered)
         except OrderRefusedError as exc:
             dead = exc.refusal in (
                 "code_expired",
                 "too_many_code_attempts",
                 "change_request_not_found",
             )
-            state = settle_order_change(work.staged, made=False) if dead else None
+            state = (
+                settle_order_change(work.staged, made=False)
+                if dead
+                else forget_entered_code(work.staged)
+            )
             return _refused(exc, context, state=state)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
@@ -444,12 +463,13 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[CodeArgs]:
     return ZoryTool(
         name="confirm_order_change",
         description=(
-            "Give the store the code the customer received for the change waiting on it. done: "
-            "the change is made (a return: status requested, the store approves or declines). "
-            "code_incorrect: ask again; code_expired: start the change again. Look the order up "
-            "again before stating its status."
+            "Give the store the code the customer entered in the code card for the change "
+            "waiting on it (the brief's pending order_change says code_entered). done: the "
+            "change is made (a return: status requested, the store approves or declines). "
+            "code_incorrect: ask them to enter it again in the card; code_expired: start the "
+            "change again. Look the order up again before stating its status."
         ),
-        args=CodeArgs,
+        args=NoArgs,
         owners=FAYSAL,
         handler=confirm,
     )
@@ -462,14 +482,6 @@ class RequestArgs(ToolArgs):
     kind: OrderRequest
     note: str = Field(
         min_length=3, max_length=MAX_NOTE_CHARS, description="What happened, in their words."
-    )
-    reply_channel: Literal["whatsapp", "email"]
-    reply_contact: str = Field(
-        min_length=3,
-        max_length=MAX_CONTACT_CHARS,
-        description=(
-            "Their WhatsApp number with country code, or their email, for the store to answer."
-        ),
     )
     customer_confirmed: bool = Field(
         description="True only after you said it goes to the store's team and they said yes."
@@ -502,6 +514,11 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
             )
         if not args.customer_confirmed:
             return NOT_CONFIRMED
+        reply = record.reply_on_file
+        if reply is None:
+            # The reply-contact form is drawn beneath the reply; its answer
+            # comes back with the next turn, never as words in the chat.
+            return ToolOutcome(status=ToolStatus.REFUSED, code="reply_contact_needed")
         items: tuple[tuple[str, int], ...] = ()
         if args.lines:
             named = _lines(record, args.lines)
@@ -514,8 +531,8 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
                 record,
                 kind=args.kind,
                 note=args.note,
-                reply_channel=args.reply_channel,
-                reply_contact=args.reply_contact,
+                reply_channel=reply.channel,
+                reply_contact=reply.contact,
                 items=items,
                 preferred_date=args.preferred_date,
                 session_id=context.session_id,
@@ -532,7 +549,7 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
         link = answer.get("fallback_url")
         if isinstance(link, str) and link:
             facts["link_for_them"] = link
-        return ToolOutcome(facts=facts)
+        return ToolOutcome(facts=facts, state=forget_reply_contact(work.staged))
 
     return ZoryTool(
         name="ask_store_about_order",
@@ -540,9 +557,11 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
             "Send a request only the store's people can settle - delivery_date, damaged, "
             "missing, warranty_claim, replacement_parts, installation - to the store's support "
             "team with the order, only for a kind requests_to_the_store lists and only after "
-            "the customer said yes (customer_confirmed). Gather what happened, which lines, the "
-            "date where it applies and where the store should answer first. Then say exactly "
-            "what tell_them says, or give link_for_them; never more."
+            "the customer said yes (customer_confirmed). Gather what happened, which lines and "
+            "the date where it applies. reply_contact_needed: a form asking where the store "
+            "should reply is drawn beneath your reply; ask them to fill it in, never to type "
+            "a number or email. Then say exactly what tell_them says, or give link_for_them; "
+            "never more."
         ),
         args=RequestArgs,
         owners=FAYSAL,

@@ -89,6 +89,16 @@ def tap_of(request: ChatRequest) -> Tap | None:
         return _product(request.product_action)
     if request.support_action is not None:
         return Tap(TapEvent(button="contact_store"))
+    if request.order_action is not None:
+        # An order card's answer: its value is already on the session
+        # (ChatRuntime.load_session) and named to no model - only that it came.
+        kind = request.order_action.kind
+        runs = {
+            "code": "confirm_order_change",
+            "address": "change_order",
+            "reply_contact": "ask_store_about_order",
+        }.get(kind)
+        return Tap(TapEvent(button=f"order_{kind}"), runs=runs)
     if request.room_form_action is not None:
         # The room form's answers, straight to Nora: the budget and size are
         # already saved where they could be read (ChatRuntime.load_session).
