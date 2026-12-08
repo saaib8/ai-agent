@@ -547,6 +547,75 @@ draw the card beneath the reply, beside the support buttons; a small
 `orderPhone.ts` for the two direct calls; `useAgent.ts` unchanged. Keep
 drawing `presentation.order` (6.2) as the order card.
 
+## 6.4 Order forms: a new address, where the store should reply (contract, 2026-12-08)
+
+Two things an order flow needs from the shopper are personal and must not be
+typed into the chat, where they would sit in the history and reach the model
+on every turn: the new delivery address for `change_address`, and the
+WhatsApp number or email the store's team should answer a request on. Same
+pattern as the room form (6.1): the server sends a form, the widget draws
+it, and the answers come back as an action, never as message text. The agent
+is told only that they are on file. Server side to be built against this
+contract.
+
+**What the server sends.** `presentation.order_form`, with labels in the
+reply's language:
+
+```json
+{"kind": "address",
+ "title": "New delivery address",
+ "fields": [
+   {"name": "first_name", "label": "First name", "required": false},
+   {"name": "last_name", "label": "Last name", "required": false},
+   {"name": "address1", "label": "Street and number", "required": true},
+   {"name": "address2", "label": "Apartment, floor", "required": false},
+   {"name": "city", "label": "City", "required": true},
+   {"name": "province_code", "label": "Region code", "required": false},
+   {"name": "zip", "label": "Postal code", "required": false},
+   {"name": "country_code", "label": "Country", "required": true, "format": "country"},
+   {"name": "phone", "label": "Phone for the courier", "required": false, "format": "phone"}
+ ],
+ "submit_label": "Use this address", "cancel_label": "Cancel"}
+
+{"kind": "reply_contact",
+ "title": "Where should the store reply?",
+ "fields": [
+   {"name": "channel", "label": "Reply on", "required": true, "format": "choice",
+    "choices": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "email", "label": "Email"}]},
+   {"name": "contact", "label": "Number or email", "required": true}
+ ],
+ "submit_label": "Send", "cancel_label": "Cancel"}
+```
+
+Draw the fields in the order given; `format` is a hint (`country`: a
+two-letter code picker; `phone`: with country code; `choice`: radio
+buttons). The form belongs to the latest reply only.
+
+**What the widget sends back.** `order_form_action` on
+`POST /api/widgets/ai-agent/chat/`, with a `message` the widget writes itself
+and that holds none of the values:
+
+```json
+{"session_id": "...", "message": "Address submitted",
+ "order_form_action": {"kind": "address", "address1": "...", "city": "...", "country_code": "SA", "...": "..."}}
+{"session_id": "...", "message": "Contact details submitted",
+ "order_form_action": {"kind": "reply_contact", "channel": "whatsapp", "contact": "+966551234567"}}
+{"session_id": "...", "message": "Cancel", "order_form_action": {"kind": "cancel"}}
+```
+
+The server keeps the values on the session beside the order, out of the
+transcript and out of what any model reads; the agent sees only
+`address_on_file: true` / `reply_contact_on_file: "whatsapp"`, confirms with
+the shopper in words and then makes the change or sends the request. A value
+the platform refuses (`invalid_address`, `invalid_contact`) comes back as an
+ordinary reply with the same form again.
+
+**Where in the widget** (`frontend/src/widget/`): `types.ts` for
+`OrderFormPresentation` and `OrderFormAction`; `useAgent.ts` `send(...)` to
+put `order_form_action` on the body the way `room_form_action` is;
+`components/AssistantTurn.tsx` to draw the form beneath the reply, next to the
+room form. The gateway passes `order_form_action` through unchanged.
+
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 
 Read-only check on 2026-10-13 (branch `feat/agent-timed-sessions`):
