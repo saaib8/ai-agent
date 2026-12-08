@@ -29,14 +29,14 @@ member or visitor - an anonymous visitor passes too):
 | Endpoint | Does | Module |
 |---|---|---|
 | `POST /ecommerce-stores/orders/lookup/` `{order_number, contact}` | proves the order (number + the email **or phone** it was placed with; a phone matches on its last 9 digits), answers `{order, can, support}` | `core/orders.py` |
-| `POST /ecommerce-stores/orders/changes/` `{order_number, contact, change, address?, items?, replacements?, reason?, reason_code?}` | checks the change against `can`, emails a 6-digit code **to the order's email**, answers `{request_id, change, sent_to (masked), expires_at, price?}` | `core/order_actions.py` |
+| `POST /ecommerce-stores/orders/changes/` `{order_number, contact?, change, address?, items?, replacements?, reason?, reason_code?}` | checks the change against `can`; for a shopper proved by their own contact makes it at once (`{change, order_number, done, price?, status?}`), else emails a 6-digit code **to the order's email** and answers `{request_id, change, sent_to (masked), expires_at, price?}` | `core/order_actions.py` |
 | `POST /ecommerce-stores/orders/changes/confirm/` `{request_id, code}` | makes the change; `{change, order_number, done, price?, status: "requested"?}` | same |
 | `POST /ecommerce-stores/orders/tickets/` `{order_number, contact, kind, note, reply_channel, reply_contact, items?, photos?, preferred_date?, session_id?}` | sends a request to the store's support WhatsApp/email; `{sent, message, message_arabic, fallback_url?}` | `core/order_tickets.py` |
 
 - Changes: `cancel`, `change_address`, `edit`, `return`, `exchange` - each
   allowed only when the merchant allows it, the platform would do it to the
-  order as it stands, **and the order has an email** (no email, nothing can
-  change here). `exchange` needs replacement variant ids, which the agent
+  order as it stands, and - for a shopper who did not prove the order by a
+  contact of their own - the order has an email to send the code to. `exchange` needs replacement variant ids, which the agent
   cannot name, so it goes to the store's team.
 - Ticket kinds: `delivery_date`, `damaged`, `missing`, `warranty_claim`,
   `replacement_parts`, `installation` (the last four only once something
@@ -189,8 +189,9 @@ per shopper and per phone an hour. Refusals reuse the order codes
 (`invalid_phone`, `code_recently_sent`, `code_not_sent`, `code_incorrect`,
 `code_expired`, `too_many_code_attempts`, `verification_not_found`).
 
-A change still confirms by the **order's email** (unchanged): a phone-verified
-shopper whose order carries no email cannot change it here (`can` all False).
+**A change is confirmed once** (2026-12-08): a shopper signed in or
+phone-verified with the order's own contact has it made at once, no code
+(`done`); anyone else confirms by the code sent to the order's email.
 
 Tests: `ecommerce_stores/tests/test_order_phone.py`, `test_orders_lookup.py`
 (proved contacts, remembered orders, identity, mine, orders by contact),
@@ -235,12 +236,9 @@ without these changes too.
    accept a missing `contact` when the order is in the shopper's
    `ShopperOrder` list, or when the visitor's verified phone (or the Salla
    customer's phone/email) matches the order. Otherwise today's rule stands.
-6. **Changes still confirm by the order's email.** Unchanged: the code for a
-   cancel, edit, address change or return goes to the email on the order. A
-   phone-verified shopper whose order has no email cannot change it here
-   (`can` is all False) - the agent offers the store's team. If the product
-   wants the order's phone to receive that code too, that is a backend change
-   to `order_actions.start`.
+6. **A change is confirmed once.** Done: a shopper proved by a contact of
+   their own has the change made at once; the emailed code stays for anyone
+   else.
 7. **Tell the agent who the shopper is.** The gateway adds to the chat
    payload it forwards (`core/ai_agent/conversation.py`):
    `shopper_identity: "anonymous" | "signed_in" | "phone_verified"`. Without

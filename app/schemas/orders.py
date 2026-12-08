@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class OrderChange(StrEnum):
-    """A change the platform can make here, once the order's email confirms it."""
+    """A change the platform can make here: at once for a shopper who proved the
+    order by a contact of their own, else once the order's email confirms it."""
 
     CANCEL = "cancel"
     CHANGE_ADDRESS = "change_address"
