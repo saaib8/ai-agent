@@ -20,6 +20,7 @@ from app.repositories.products import ProductRepository
 from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.orders import (
     KNOWN_CHANGES,
+    ChangeMade,
     EditQuote,
     OrderChange,
     OrderItemView,
@@ -150,8 +151,10 @@ class OrderService:
         reason: str | None = None,
         reason_code: str | None = None,
         address: Mapping[str, str] | None = None,
-    ) -> PendingOrderChange:
-        """Ask the platform to send the code for `change` to the order's email."""
+    ) -> PendingOrderChange | ChangeMade:
+        """Ask the platform for `change`: made at once for a shopper who proved the
+        order by a contact of their own (`ChangeMade`), else a code goes to the
+        order's email and the change waits on it (`PendingOrderChange`)."""
         if record.order is None:
             raise ValueError("no order on record")
         body: JsonObject = {"order_number": record.order.number, "change": change.value}
@@ -166,6 +169,13 @@ class OrderService:
         if address is not None:
             body["address"] = dict(address)
         answer = await self._client.start_change(shopper, body)
+        if answer.get("done"):
+            status = answer.get("status")
+            return ChangeMade(
+                change=change,
+                status=status if isinstance(status, str) else None,
+                price=_quote(answer.get("price")),
+            )
         return PendingOrderChange(
             request_id=str(answer.get("request_id") or ""),
             change=change,

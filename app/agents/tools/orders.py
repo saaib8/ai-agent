@@ -30,6 +30,7 @@ from app.schemas.orders import (
     MAX_NOTE_CHARS,
     MAX_ORDER_NUMBER_CHARS,
     MAX_REASON_CHARS,
+    ChangeMade,
     OrderChange,
     OrderRequest,
     OrderSummary,
@@ -473,21 +474,30 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             return _refused(exc, context, changes_possible_here=possible)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
-        facts: dict[str, Any] = {"change": pending.change.value, "code_sent_to": pending.sent_to}
-        if pending.expires_at is not None:
-            facts["expires_at"] = pending.expires_at.isoformat()
+        facts: dict[str, Any] = {"change": pending.change.value}
         if pending.price is not None:
             facts["price"] = pending.price.model_dump(exclude_none=True)
+        if isinstance(pending, ChangeMade):
+            # Proved by a contact of their own: made now, no code.
+            facts.update(done=True, look_up_again_before_stating_status=True)
+            if pending.status is not None:
+                facts["status"] = pending.status
+            return ToolOutcome(facts=facts, state=settle_order_change(work.staged, made=True))
+        facts["code_sent_to"] = pending.sent_to
+        if pending.expires_at is not None:
+            facts["expires_at"] = pending.expires_at.isoformat()
         return ToolOutcome(facts=facts, state=hold_order_change(work.staged, pending))
 
     return ZoryTool(
         name="change_order",
         description=(
-            "Start a change the order's changes_possible_here lists - cancel, change_address, "
+            "Make a change the order's changes_possible_here lists - cancel, change_address, "
             "edit (new quantities by line), return (lines, reason) - only after the customer "
-            "said yes (customer_confirmed). The store emails a code to the address on the order; "
-            "ask for it and call confirm_order_change. A return is a request the store approves. "
-            "An exchange, or a change not listed, is the store's team: contact_store."
+            "said yes (customer_confirmed). done: it is made (a signed-in or phone-verified "
+            "shopper whose contact is the order's needs no code). Otherwise the store emails a "
+            "code to the address on the order (code_sent_to): ask for it and call "
+            "confirm_order_change. A return is a request the store approves. An exchange, or a "
+            "change not listed, is the store's team: contact_store."
         ),
         args=ChangeArgs,
         owners=FAYSAL,

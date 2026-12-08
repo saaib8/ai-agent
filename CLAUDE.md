@@ -3093,10 +3093,12 @@ the email or phone it was placed with. Plan and decisions:
   refunds and a delivery estimate only where the store or carrier gave one -
   the agent never estimates. Order and tracking numbers are codes, not figures
   (`_NOT_FIGURES`), said as the tool returned them.
-- **A change needs the order's own email.** `change_order` (cancel,
-  change_address, edit, return - what the platform's `can` allows) sends a code
-  to the email on the order, never one the shopper typed; the code is held on
-  the session (`pending_change`, shown as `pending.order_change`) and
+- **A change is confirmed once.** `change_order` (cancel, change_address,
+  edit, return - what the platform's `can` allows) is made at once for a
+  shopper who proved the order by a contact of their own - signed in, or
+  phone-verified, with the order's email or phone (`done`); anyone else is
+  sent a code to the email on the order, never one the shopper typed, held on
+  the session (`pending_change`, shown as `pending.order_change`) until
   `confirm_order_change` makes the change. Code decides what may start: the
   platform's `can`, the lines named by their place on the order (never a
   platform id), a return's reason, and the customer's yes

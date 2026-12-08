@@ -749,3 +749,24 @@ async def test_a_verified_phone_whose_store_cannot_be_read_spends_the_code() -> 
     }
     record = _staged(outcome).order_support
     assert record is not None and record.phone_check is None and record.orders_listed == ()
+
+
+async def test_a_proved_shoppers_change_is_made_at_once_with_no_code() -> None:
+    client = FakeClient(
+        lookup=PLATFORM_ORDER, change={"change": "cancel", "order_number": "#1052", "done": True}
+    )
+    context, work = await _looked_up(client)
+    outcome = await _run(
+        change_tool(SCHEMAS),
+        ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True),
+        context,
+        work,
+    )
+    assert outcome.status is ToolStatus.OK
+    assert outcome.facts == {
+        "change": "cancel",
+        "done": True,
+        "look_up_again_before_stating_status": True,
+    }
+    record = _staged(outcome).order_support
+    assert record is not None and record.pending_change is None and record.stale is True

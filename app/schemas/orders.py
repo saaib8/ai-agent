@@ -154,6 +154,16 @@ class EditQuote(_Frozen):
     to_refund: str | None = None
 
 
+class ChangeMade(_Frozen):
+    """A change the platform made at once - the shopper had proved the order by
+    a contact of their own, so no code was needed (`status` "requested" for a
+    return the store still approves)."""
+
+    change: OrderChange
+    status: str | None = None
+    price: EditQuote | None = None
+
+
 class PendingOrderChange(_Frozen):
     """A change whose code went to the order's email, waiting on the code."""
 
