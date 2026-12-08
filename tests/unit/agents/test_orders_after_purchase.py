@@ -1038,3 +1038,15 @@ async def test_a_change_the_store_does_not_allow_here_shows_its_contacts() -> No
     built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
     assert built is not None and built.support is not None
     assert [c.shows for c in built.support.channels] == ["+966500000001", "help@example.test"]
+
+
+async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None:
+    client = FakeClient(mine=refusal("identity_required"))
+    context = _tools_context(client, identity="signed_in")
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    assert (outcome.status, outcome.code) == (ToolStatus.OK, "no_orders_on_record")
+    assert outcome.facts is not None and outcome.facts["no_order_linked_to_their_account"] is True
+    guest = await _run(
+        my_orders_tool(SCHEMAS), NoArgs(), _tools_context(client), TurnWork.starting(_state())
+    )
+    assert guest.code == "identity_required"

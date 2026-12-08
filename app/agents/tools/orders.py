@@ -55,6 +55,9 @@ FAYSAL = frozenset({AgentPersona.FAYSAL})
 # The store refused the new address itself: it is entered again in the form.
 ADDRESS_REFUSED = frozenset({"invalid_address", "change_failed"})
 
+# The gateway's identities for a shopper who already proved who they are.
+SIGNED_IN = frozenset({"signed_in", "phone_verified"})
+
 MAX_LINES = 20
 MAX_QUANTITY = 99
 
@@ -269,6 +272,13 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         try:
             mine = await service.my_orders(shopper, context.retailer)
         except OrderRefusedError as exc:
+            if exc.refusal == "identity_required" and context.shopper_identity in SIGNED_IN:
+                # Signed in, but their account proves no contact an order could be
+                # found by: no order is linked to it - never "sign in" again.
+                return ToolOutcome(
+                    code="no_orders_on_record",
+                    facts={"orders_on_record": [], "no_order_linked_to_their_account": True},
+                )
             return _refused(exc, context)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
@@ -289,8 +299,9 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "proved here before. Call it first for ANY order question, a guest's included, "
             "and when a guest types a phone number or a code: for a guest it answers "
             "identity_required and the card with the ways in is drawn beneath your reply. One "
-            "order is shown at once; several: offer them by number; no_orders_on_record: ask "
-            "for the order number and the email or phone the order was placed with."
+            "order is shown at once; several: offer them by number; no_orders_on_record: say no "
+            "order is linked to their account and ask for the order number and the email or "
+            "phone it was placed with - never ask a signed-in shopper to sign in."
         ),
         args=NoArgs,
         owners=FAYSAL,
