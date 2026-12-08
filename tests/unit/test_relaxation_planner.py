@@ -268,9 +268,7 @@ def test_an_exact_capacity_widens_by_one_seat_each_way() -> None:
 
 def test_a_minimum_capacity_drops_by_one() -> None:
     steps = PLANNER.plan(
-        _resolved(
-            capacity=SeatingCapacityConstraint.at_least(4), seating_min=PREFERRED
-        )
+        _resolved(capacity=SeatingCapacityConstraint.at_least(4), seating_min=PREFERRED)
     )
 
     assert _seats(steps) == [(3, None)]
@@ -286,9 +284,7 @@ def test_a_maximum_capacity_rises_by_one() -> None:
 
 def test_a_minimum_capacity_clamps_at_one_seat() -> None:
     steps = PLANNER.plan(
-        _resolved(
-            capacity=SeatingCapacityConstraint.at_least(1), seating_min=APPROXIMATE
-        )
+        _resolved(capacity=SeatingCapacityConstraint.at_least(1), seating_min=APPROXIMATE)
     )
 
     assert steps == ()  # already at the floor

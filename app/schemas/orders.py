@@ -201,6 +201,9 @@ class OrderSupportState(_Frozen):
     contact: str | None = None
     can: dict[str, bool] = Field(default_factory=dict)
     support: tuple[str, ...] = ()
+    proved: bool = False
+    """The shopper proved this order by a contact of their own (the platform's
+    `proved`): a change is made at once, with no emailed code."""
     stale: bool = False
     """A change was made here since the order was read: it is read again before
     its status is stated, and `can` is emptied until then."""

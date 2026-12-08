@@ -20,9 +20,7 @@ from app.services.numeric_guard import (
 
 
 def _check(prose: str, allowance: frozenset[str]) -> str | None:
-    violation = check_numeric_policy(
-        message=prose, follow_up_question=None, allowance=allowance
-    )
+    violation = check_numeric_policy(message=prose, follow_up_question=None, allowance=allowance)
     return violation.value if violation else None
 
 
@@ -161,8 +159,6 @@ def test_no_count_means_no_numbers_at_all() -> None:
 
     assert allowance == frozenset()
     assert _check("there are 3", allowance) == "3"
-
-
 
 
 @pytest.mark.parametrize(

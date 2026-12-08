@@ -77,7 +77,7 @@ def _decision(price: PriceRefinement) -> CustomerAgentDecision:
 
 @pytest.mark.parametrize("relation", BARE)
 def test_a_bare_comparative_needs_no_figure(relation: PriceRelation) -> None:
-    """"show me cheaper ones than this" / "more expensive than this"."""
+    """ "show me cheaper ones than this" / "more expensive than this"."""
     decision = _decision(_relative(relation, reference=FocusedProduct()))
 
     price = decision.refinement.price  # type: ignore[union-attr]
@@ -97,7 +97,7 @@ def test_a_percentage_relation_carries_the_stated_figure(
 
 
 def test_the_worked_example_is_representable() -> None:
-    """"20% cheaper than the second one." """
+    """ "20% cheaper than the second one." """
     decision = _decision(
         _relative(
             PriceRelation.PERCENT_CHEAPER,
@@ -217,9 +217,7 @@ def test_there_is_only_one_reference_for_a_relative_price() -> None:
     with pytest.raises(ValidationError, match="may not carry a product reference"):
         CustomerAgentDecision(
             action=AgentAction.REFINE_SEARCH,
-            refinement=SearchRefinementDelta(
-                price=_relative(PriceRelation.CHEAPER_THAN)
-            ),
+            refinement=SearchRefinementDelta(price=_relative(PriceRelation.CHEAPER_THAN)),
             reference=PresentedOrdinal(position=3),
         )
 
@@ -237,7 +235,7 @@ def test_a_percentage_relation_requires_the_percentage(
 
 @pytest.mark.parametrize("relation", BARE)
 def test_a_bare_relation_rejects_a_percentage(relation: PriceRelation) -> None:
-    """"cheaper" is not 20% cheaper; inventing a figure is forbidden."""
+    """ "cheaper" is not 20% cheaper; inventing a figure is forbidden."""
     with pytest.raises(ValidationError, match="takes no percentage"):
         _relative(relation, percent="20")
 
@@ -311,9 +309,7 @@ def test_a_clear_carries_no_relation() -> None:
 
 
 def test_an_absolute_bound_is_still_expressible() -> None:
-    refinement = PriceRefinement(
-        op=PriceRefinementOp.SET, max_amount="3000", currency="SAR"
-    )
+    refinement = PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000", currency="SAR")
 
     assert refinement.relative is None
     assert refinement.max_amount == "3000"
@@ -339,16 +335,12 @@ def test_a_comparison_of_any_number_up_to_the_ceiling_is_accepted(count: int) ->
 def test_a_longer_comparison_is_refused_by_the_schema(count: int) -> None:
     """Configuration may choose a smaller maximum; nothing may exceed this."""
     with pytest.raises(ValidationError, match="at most 20 products"):
-        CustomerAgentDecision(
-            action=AgentAction.COMPARE, comparison_references=_ordinals(count)
-        )
+        CustomerAgentDecision(action=AgentAction.COMPARE, comparison_references=_ordinals(count))
 
 
 def test_a_comparison_of_one_is_refused() -> None:
     with pytest.raises(ValidationError, match="at least 2"):
-        CustomerAgentDecision(
-            action=AgentAction.COMPARE, comparison_references=_ordinals(1)
-        )
+        CustomerAgentDecision(action=AgentAction.COMPARE, comparison_references=_ordinals(1))
 
 
 def test_duplicate_comparison_targets_are_refused() -> None:

@@ -41,9 +41,7 @@ from app.services.agent_state import (
 from app.taxonomy.attributes import AttributeFamily
 
 SOFAS = ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa")
-RECLINERS = ProductSearchRequest(
-    commerce_category="seating", commerce_subcategory="recliner"
-)
+RECLINERS = ProductSearchRequest(commerce_category="seating", commerce_subcategory="recliner")
 
 
 def _preference(value: str) -> SemanticPreference:
@@ -57,9 +55,7 @@ def _preference(value: str) -> SemanticPreference:
 
 def _promote(state: AgentStateV1, request: ProductSearchRequest) -> AgentStateV1:
     """The approved promotion path: the reducer, never a direct install."""
-    return apply_update(
-        state, AgentStateUpdate(active_search=ActiveSearchUpdate(request=request))
-    )
+    return apply_update(state, AgentStateUpdate(active_search=ActiveSearchUpdate(request=request)))
 
 
 @pytest.fixture
@@ -134,9 +130,7 @@ def test_a_candidate_revision_must_match_the_committed_lineage(
 def test_the_seed_revision_is_zero_when_no_search_is_active() -> None:
     state = AgentStateV1()
 
-    seed_revision = (
-        state.active_search.revision if state.active_search else NO_RESULTS_REVISION
-    )
+    seed_revision = state.active_search.revision if state.active_search else NO_RESULTS_REVISION
 
     assert seed_revision == 0
 
@@ -171,10 +165,7 @@ def test_committing_closes_the_intermediate_in_one_step(
     assert final.active_search is not None
     assert final.active_search.request.commerce_subcategory == "recliner"
     assert final.product_interaction.presented_product_ids == (20, 21)
-    assert (
-        final.product_interaction.presented_search_revision
-        == final.active_search.revision
-    )
+    assert final.product_interaction.presented_search_revision == final.active_search.revision
 
 
 # ── success, including zero results ─────────────────────────────────────────
@@ -206,9 +197,7 @@ def test_a_search_still_clears_a_focus_on_the_previous_results(
     """
     browsing = apply_update(
         searched,
-        AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(focused_product_id=12)
-        ),
+        AgentStateUpdate(product_interaction=ProductInteractionUpdate(focused_product_id=12)),
     )
 
     final = commit_search_results(_promote(browsing, RECLINERS), (20, 21))
@@ -241,9 +230,7 @@ def _independent_updates() -> AgentStateUpdate:
         customer_preferences=CustomerPreferenceUpdate(
             semantic_preferences=AddItems(items=(_preference("Modern"),))
         ),
-        product_interaction=ProductInteractionUpdate(
-            selected_product_ids=AddItems(items=(12,))
-        ),
+        product_interaction=ProductInteractionUpdate(selected_product_ids=AddItems(items=(12,))),
         room_project=RoomProjectUpdate(room_type="living room"),
     )
 
@@ -318,9 +305,7 @@ def test_a_resolved_interaction_is_applied_before_the_search_commits(
     with_selection = apply_update(
         searched,
         AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(
-                selected_product_ids=AddItems(items=(10,))
-            )
+            product_interaction=ProductInteractionUpdate(selected_product_ids=AddItems(items=(10,)))
         ),
     )
 
@@ -361,9 +346,7 @@ def test_proposals_apply_on_a_clarify_turn(searched: AgentStateV1) -> None:
         ),
     )
 
-    assert final.customer_preferences.semantic_preferences[0].canonical_value == (
-        "Japandi"
-    )
+    assert final.customer_preferences.semantic_preferences[0].canonical_value == ("Japandi")
     assert final.room_project is not None and final.room_project.room_type == "study"
     assert final.active_search is not None
     assert final.product_interaction.presented_product_ids == (10, 11, 12)
@@ -379,9 +362,7 @@ def test_product_detail_focus_is_the_ordinary_interaction_update(
     because every selector resolves out of presented or selected."""
     final = apply_update(
         searched,
-        AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(focused_product_id=12)
-        ),
+        AgentStateUpdate(product_interaction=ProductInteractionUpdate(focused_product_id=12)),
     )
 
     assert searched.active_search is not None

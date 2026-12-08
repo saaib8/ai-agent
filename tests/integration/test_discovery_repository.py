@@ -93,8 +93,11 @@ async def catalog(writable_engine: AsyncEngine) -> None:
                 _product(3, STORE_A, price="9950.00", capacity=4),
                 _product(4, STORE_A, subcategory="sectional-sofa", price="7500.00", capacity=5),
                 _product(
-                    5, STORE_A, subcategory="single-seater-sofa",
-                    capacity=None, price="1200.00",
+                    5,
+                    STORE_A,
+                    subcategory="single-seater-sofa",
+                    capacity=None,
+                    price="1200.00",
                 ),
                 # Other categories, and rows that must never match.
                 _product(6, STORE_A, category="lighting", subcategory="table-lamp", capacity=None),
@@ -130,9 +133,7 @@ def _ids(result: ProductSearchResult) -> list[int]:
 
 
 async def test_category_filtering(database: Database, catalog: None) -> None:
-    result = await _search(
-        database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A
-    )
+    result = await _search(database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A)
 
     assert _ids(result) == [1, 2, 3, 4, 5, 9]
 
@@ -152,9 +153,7 @@ async def test_a_different_category_returns_its_own_products(
 ) -> None:
     result = await _search(
         database,
-        ProductSearchRequest(
-            commerce_category="lighting", commerce_subcategory="table-lamp"
-        ),
+        ProductSearchRequest(commerce_category="lighting", commerce_subcategory="table-lamp"),
         CONTEXT_A,
     )
 
@@ -304,9 +303,7 @@ async def test_capacity_is_not_inferred_from_the_subcategory(
 async def test_null_capacity_is_eligible_when_no_capacity_is_requested(
     database: Database, catalog: None
 ) -> None:
-    result = await _search(
-        database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A
-    )
+    result = await _search(database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A)
 
     assert 5 in _ids(result)
 
@@ -330,12 +327,8 @@ async def test_inactive_products_are_excluded(database: Database, catalog: None)
 async def test_the_same_category_does_not_leak_across_stores(
     database: Database, catalog: None
 ) -> None:
-    from_a = await _search(
-        database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A
-    )
-    from_b = await _search(
-        database, ProductSearchRequest(commerce_category="seating"), CONTEXT_B
-    )
+    from_a = await _search(database, ProductSearchRequest(commerce_category="seating"), CONTEXT_A)
+    from_b = await _search(database, ProductSearchRequest(commerce_category="seating"), CONTEXT_B)
 
     assert set(_ids(from_a)).isdisjoint(_ids(from_b))
     assert _ids(from_b) == [20, 21]
@@ -344,9 +337,7 @@ async def test_the_same_category_does_not_leak_across_stores(
 async def test_a_store_with_no_products_in_a_category_gets_an_empty_result(
     database: Database, catalog: None
 ) -> None:
-    result = await _search(
-        database, ProductSearchRequest(commerce_category="lighting"), CONTEXT_B
-    )
+    result = await _search(database, ProductSearchRequest(commerce_category="lighting"), CONTEXT_B)
 
     assert result.candidates == ()
     assert result.truncated is False
@@ -432,9 +423,7 @@ async def test_price_ascending_returns_the_true_cheapest_not_the_first_by_id(
     """ORDER BY must be applied before LIMIT, or truncation loses the cheapest."""
     result = await _search(
         database,
-        ProductSearchRequest(
-            commerce_category="seating", sort=ProductSort.PRICE_ASC, limit=3
-        ),
+        ProductSearchRequest(commerce_category="seating", sort=ProductSort.PRICE_ASC, limit=3),
         CONTEXT_A,
     )
 
@@ -452,9 +441,7 @@ async def test_price_descending_returns_the_true_dearest(
 ) -> None:
     result = await _search(
         database,
-        ProductSearchRequest(
-            commerce_category="seating", sort=ProductSort.PRICE_DESC, limit=3
-        ),
+        ProductSearchRequest(commerce_category="seating", sort=ProductSort.PRICE_DESC, limit=3),
         CONTEXT_A,
     )
 

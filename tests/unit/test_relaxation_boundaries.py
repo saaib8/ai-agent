@@ -80,8 +80,7 @@ def test_the_planner_touches_no_infrastructure_at_all() -> None:
     imported = _imported_modules(APP / "services/relaxation.py")
 
     assert not any(
-        name.startswith(("app.repositories", "app.db", "app.integrations"))
-        for name in imported
+        name.startswith(("app.repositories", "app.db", "app.integrations")) for name in imported
     )
     assert "app.services.discovery" not in imported
 

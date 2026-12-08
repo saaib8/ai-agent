@@ -89,8 +89,22 @@ def _record(state: AgentStateV1) -> OrderSupportState:
 def _show_order(
     state: AgentStateV1, record: OrderSupportState, listed: tuple[OrderSummary, ...]
 ) -> tuple[dict[str, Any], AgentStateV1, OrderShown | None]:
-    """An order just read: kept, told as the brief says it, drawn as a card."""
-    record = record.model_copy(update={"orders_listed": listed})
+    """An order just read: kept, told as the brief says it, drawn as a card.
+    A phone check still waiting stays; a change waiting on its code stays
+    while it is the same order's."""
+    before = _record(state)
+    same = (
+        before.order is not None
+        and record.order is not None
+        and before.order.number == record.order.number
+    )
+    record = record.model_copy(
+        update={
+            "orders_listed": listed,
+            "phone_check": before.phone_check,
+            "pending_change": before.pending_change if same else None,
+        }
+    )
     state = remember_order(state, record)
     brief = order_brief(state)
     card = presentation(record)

@@ -1,20 +1,12 @@
 # After purchase: a shopper's own order (section 13 of the checklist)
 
-Status (2026-12-07): **backend built, uncommitted** in `~/mesaky/backend`
-(section 3a); **agent side built, uncommitted** on branch `post-checkout`:
-`app/schemas/orders.py`, `app/integrations/zory_orders.py`,
-`app/services/orders.py`, `app/agents/tools/orders.py` (nine Faysal tools),
-`shopper_identity` from the request into the tool context and the brief, the
-order-access card (`presentation.order_access`), the console `OrderCard`, and
-`tests/unit/agents/test_orders_after_purchase.py`. Ruff, the order tests and the
-tool-rule tests pass; mypy reports nothing in the files touched (older test
-files carry pre-existing errors). Walked end to end on 2026-12-07 against a
-local backend (store 149): sign-in button and phone chip for an anonymous
-shopper, the code logged in DEBUG, the phone verified, and a phone-verified
-shopper asked only for the number - the order itself could not be read because
-store 149's WooCommerce site has expired.
-The widget's order card and sign-in button
-(section 4) are still to do. Salla stores have no order adapter (section 1).
+Status (2026-12-08): agent PR [saaib8/ai-agent#85](https://github.com/saaib8/ai-agent/pull/85)
+(`post-checkout` -> `stage`) and backend branch `feat/post-purchase-orders`
+(-> `stage`), both pushed; the backend PR must be opened and both merged
+together - stage's backend already sends `shopper_identity`, which only this
+agent branch accepts. The agent's full unit suite, ruff and mypy pass. Left:
+the widget's order card and order-access card (contract 6.2-6.3), a Salla
+order adapter, the WhatsApp authentication template, an eval conversation.
 
 CLAUDE.md section 38 is the rulebook; this file is the plan and the decisions.
 

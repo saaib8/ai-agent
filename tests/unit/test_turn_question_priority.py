@@ -93,9 +93,7 @@ def test_the_state_contradiction_is_real() -> None:
         apply_update(
             deselected,
             AgentStateUpdate(
-                product_interaction=ProductInteractionUpdate(
-                    focused_product_id=DETAIL_PRODUCT
-                )
+                product_interaction=ProductInteractionUpdate(focused_product_id=DETAIL_PRODUCT)
             ),
         )
 
@@ -153,17 +151,13 @@ def test_a_select_beside_a_detail_produces_a_valid_state() -> None:
     state = apply_update(
         _pre_turn(),
         AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(
-                selected_product_ids=RemoveItems(items=())
-            )
+            product_interaction=ProductInteractionUpdate(selected_product_ids=RemoveItems(items=()))
         ),
     )
     final = apply_update(
         state,
         AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(
-                focused_product_id=DETAIL_PRODUCT
-            )
+            product_interaction=ProductInteractionUpdate(focused_product_id=DETAIL_PRODUCT)
         ),
     )
 
@@ -188,16 +182,12 @@ def test_the_detail_product_is_the_final_focus() -> None:
     therefore wins. Pinned so the ordering is not left to be rediscovered."""
     after_interaction = apply_update(
         _pre_turn(),
-        AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(focused_product_id=10)
-        ),
+        AgentStateUpdate(product_interaction=ProductInteractionUpdate(focused_product_id=10)),
     )
     final = apply_update(
         after_interaction,
         AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(
-                focused_product_id=DETAIL_PRODUCT
-            )
+            product_interaction=ProductInteractionUpdate(focused_product_id=DETAIL_PRODUCT)
         ),
     )
 
@@ -250,7 +240,7 @@ def test_a_search_for_alternatives_is_valid() -> None:
 
 
 def test_a_search_for_alternatives_with_a_proposal_is_rejected() -> None:
-    """"Similar to the second one, but cosy" - V1 has no planner that could
+    """ "Similar to the second one, but cosy" - V1 has no planner that could
     combine a structural seed with a separate durable wording, so the shape is
     refused rather than one half being silently dropped."""
     with pytest.raises(ValidationError, match="carries no new-search proposal"):
@@ -271,9 +261,7 @@ def test_the_motive_still_routes_nothing() -> None:
 
     assert len(AgentAction) == 9
     for reason in CommercialReason:
-        decision = CustomerAgentDecision(
-            action=AgentAction.SEARCH, commercial_reason=reason
-        )
+        decision = CustomerAgentDecision(action=AgentAction.SEARCH, commercial_reason=reason)
         assert decision.reference is None
 
 
@@ -290,19 +278,3 @@ SERVICE_QUESTION = DeterministicClarification(
 BUDGET_QUESTION = DeterministicClarification(
     reason=BlockingClarificationReason.MISSING_PRICE_CURRENCY
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

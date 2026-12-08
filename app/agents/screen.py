@@ -189,9 +189,11 @@ def presentation(
     if support is not None:
         offered = support.support
         fields["support"] = channels_for(offered.contacts, language, handover=offered.handover)
-    if shopper_identity == "anonymous" and any(r.tool in ORDER_TOOLS for r in work.records):
-        # A turn about an order from a shopper the store does not know: the
-        # way in is the store's own sign-in, drawn by code, never by a model.
+    if shopper_identity == "anonymous" and any(
+        r.tool in ORDER_TOOLS and r.code == "identity_required" for r in work.records
+    ):
+        # The platform asked who they are: the ways in are drawn by code, never
+        # by a model, and never where orders cannot be read at all.
         fields["order_access"] = order_access_for(language)
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):

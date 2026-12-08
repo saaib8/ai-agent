@@ -748,6 +748,7 @@ def order_brief(state: AgentStateV1) -> OrderBrief | None:
         ),
         refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
         changes_possible_here=possible,
+        change_needs_code=not record.proved,
         only_the_store_can=tuple(sorted(KNOWN_CHANGES - set(possible))),
         requests_to_the_store=tuple(k for k in record.support if k in set(OrderRequest)),
         changed_since_read=record.stale,

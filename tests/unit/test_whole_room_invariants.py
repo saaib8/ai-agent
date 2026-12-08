@@ -171,16 +171,12 @@ def test_an_owned_only_room_has_no_total_rather_than_a_total_of_zero() -> None:
     assert unavailable is TotalUnavailableReason.NO_PRICED_LINES
 
 
-@pytest.mark.parametrize(
-    ("exclusive", "at_limit"), [(True, False), (False, True)]
-)
+@pytest.mark.parametrize(("exclusive", "at_limit"), [(True, False), (False, True)])
 def test_a_ceiling_is_honoured_exactly_as_the_customer_stated_it(
     exclusive: bool, at_limit: bool
 ) -> None:
     room_state = a_room(needs=(need(),), lines=(line(10),))
-    budget = PriceConstraint(
-        currency="SAR", max_amount=Decimal("1000.00"), max_exclusive=exclusive
-    )
+    budget = PriceConstraint(currency="SAR", max_amount=Decimal("1000.00"), max_exclusive=exclusive)
     project = room(room_state).model_copy(update={"budget": budget})
 
     presentation = _shown(project, [product(10)])

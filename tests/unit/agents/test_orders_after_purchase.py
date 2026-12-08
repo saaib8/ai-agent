@@ -37,6 +37,7 @@ from app.agents.work import ToolStatus, TurnWork
 from app.core.config import StoreOrdersSettings
 from app.core.exceptions import OrderRefusedError, OrdersUnavailableError
 from app.integrations.zory_orders import ZoryOrdersClient
+from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatRequest
 from app.schemas.furniture_finder import ShopperCredentials
@@ -236,6 +237,7 @@ async def test_a_change_is_sent_with_the_platforms_own_line_names() -> None:
         reason_code="too_big",
     )
 
+    assert isinstance(pending, PendingOrderChange)
     assert client.calls[-1] == (
         "change",
         {
@@ -770,3 +772,119 @@ async def test_a_proved_shoppers_change_is_made_at_once_with_no_code() -> None:
     }
     record = _staged(outcome).order_support
     assert record is not None and record.pending_change is None and record.stale is True
+
+
+# ── what the review found ───────────────────────────────────────────────────
+
+
+async def test_a_lookup_keeps_a_code_still_waiting_on_the_same_order() -> None:
+    context, work = await _looked_up()
+    work.staged = hold_order_change(
+        work.staged,
+        PendingOrderChange(request_id="req-1", change=OrderChange.RETURN, sent_to="a***"),
+    )
+    work.staged = hold_phone_check(
+        work.staged, PendingPhoneCheck(challenge_id="ch-1", sent_to="+966*****4567")
+    )
+    again = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052", contact="ali@example.com"),
+        context,
+        work,
+    )
+    record = _staged(again).order_support
+    assert (
+        record is not None and record.pending_change is not None and record.phone_check is not None
+    )
+    # Another order read: its change waits for its own code; the phone check still stands.
+    other = {**PLATFORM_ORDER, "order": {**PLATFORM_ORDER["order"], "number": "#1053"}}
+    work.staged = _staged(again)
+    cast(Any, context.services.orders)._client.answers["lookup"] = other
+    moved = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1053", contact="ali@example.com"),
+        context,
+        work,
+    )
+    record = _staged(moved).order_support
+    assert record is not None and record.pending_change is None and record.phone_check is not None
+
+
+def test_the_order_survives_every_other_change_to_the_state() -> None:
+    from app.schemas.agent_updates import AgentStateUpdate, ProductInteractionUpdate
+    from app.services.agent_state import apply_update
+
+    order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
+    state = remember_order(_state(), OrderSupportState(order=order))
+    liked = apply_update(
+        state, AgentStateUpdate(product_interaction=ProductInteractionUpdate(focused_product_id=10))
+    )
+    assert liked.order_support is not None and liked.order_support.order is not None
+
+
+async def test_unusual_store_data_never_breaks_the_turn() -> None:
+    odd = {
+        **PLATFORM_ORDER,
+        "order": {
+            **PLATFORM_ORDER["order"],
+            "items": [{**SOFA_LINE, "quantity": "2.0"}, {"title": "?", "quantity": None}],
+        },
+    }
+    record = await _service(FakeClient(lookup=odd)).look_up(
+        SHOPPER, CONTEXT, order_number="1052", contact="x@y.z"
+    )
+    assert record.order is not None and [i.quantity for i in record.order.items] == [2, 0]
+    no_number = {**PLATFORM_ORDER, "order": {**PLATFORM_ORDER["order"], "number": ""}}
+    with pytest.raises(OrdersUnavailableError):
+        await _service(FakeClient(lookup=no_number)).look_up(
+            SHOPPER, CONTEXT, order_number="1052", contact="x@y.z"
+        )
+
+
+async def test_asking_about_an_ordered_item_in_a_fresh_chat_is_a_plain_refusal() -> None:
+    outcome = await _run(
+        ordered_product_tool(SCHEMAS),
+        LineArgs(position=1),
+        _tools_context(FakeClient()),
+        TurnWork.starting(_state()),
+    )
+    assert (outcome.status, outcome.code) == (ToolStatus.REFUSED, "no_order_on_record")
+
+
+async def test_the_brief_says_whether_a_change_will_need_a_code() -> None:
+    _, work = await _looked_up()
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.change_needs_code is True
+    proved = await _service(FakeClient(lookup={**PLATFORM_ORDER, "proved": True})).look_up(
+        SHOPPER, CONTEXT, order_number="1052", contact=None
+    )
+    assert order_brief(remember_order(_state(), proved)).change_needs_code is False  # type: ignore[union-attr]
+
+
+async def test_the_order_access_card_is_drawn_only_where_the_platform_asked_who_they_are() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    def work_with(code: str | None, tool: str = "look_up_order") -> TurnWork:
+        work = TurnWork.starting(_state())
+        work.record(
+            ToolRecord(
+                agent=AgentPersona.FAYSAL,
+                tool=tool,
+                status=ToolStatus.REFUSED if code else ToolStatus.OK,
+                code=code,
+            )
+        )
+        return work
+
+    def card(work: TurnWork, identity: str | None) -> Any:
+        built = screen(work, _state(), (), ReplyLanguage.AR, None, shopper_identity=identity)
+        return built.order_access if built is not None else None
+
+    asked = card(work_with("identity_required"), "anonymous")
+    assert (
+        asked is not None and asked.sign_in_label == "تسجيل الدخول إلى المتجر" and asked.phone_label
+    )
+    assert card(work_with("identity_required"), "signed_in") is None
+    assert card(work_with("orders_unavailable"), "anonymous") is None
+    assert card(work_with(None, "store_policy"), "anonymous") is None

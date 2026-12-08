@@ -528,6 +528,15 @@ POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "16716
   orders. The widget may ignore the `orders` in the verify answer; the chat
   reply will show them.
 
+Once verified, do not wait for the shopper to type again: send one chat
+message on their behalf, worded by the widget ("Show my orders"), so the
+agent lists or shows the orders at once. On a Salla store the sign-in is
+Continue with Salla; on any other platform it is the widget's own email
+sign-in (an email verified by code is a proved contact the same way). Draw
+the card only when a reply carries `order_access`: the server sends it only
+where the store's orders can be read, so it is never offered where it cannot
+help.
+
 A client with no card can still let the shopper type the number and the code
 into the chat: the agent's `verify_phone_for_orders` and `confirm_phone_code`
 handle that, with the code then visible in the transcript.

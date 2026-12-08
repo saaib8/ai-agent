@@ -400,6 +400,10 @@ class OrderBrief(_Brief):
     refunds: tuple[OrderRefundBrief, ...] = ()
     changes_possible_here: tuple[str, ...] = ()
     """What change_order may do now, as the platform said when it was read."""
+    change_needs_code: bool = True
+    """Whether a change waits on a code emailed to the order's address - False
+    for a shopper who proved the order by a contact of their own: say so
+    before their yes."""
     only_the_store_can: tuple[str, ...] = ()
     """Changes the platform knows but will not make here: the store's team."""
     requests_to_the_store: tuple[str, ...] = ()

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from app.core.exceptions import OrdersUnavailableError
 from app.core.logging import get_logger
 from app.integrations.zory_orders import ZoryOrdersClient
 from app.repositories.products import ProductRepository
@@ -85,6 +86,7 @@ class OrderService:
                 for k in (support if isinstance(support, list) else ())
                 if str(k) in {r.value for r in OrderRequest}
             ),
+            proved=bool(answer.get("proved")),
         )
 
     async def my_orders(
@@ -238,7 +240,7 @@ class OrderService:
 
     async def _read_order(self, raw: Any, retailer: RetailerContext) -> ReadOrder:
         if not isinstance(raw, Mapping) or not raw.get("number"):
-            raise ValueError("the platform's order has no number")
+            raise OrdersUnavailableError(step="lookup", reason="order_without_number")
         items_raw = [i for i in (raw.get("items") or ()) if isinstance(i, Mapping)]
         public_ids = [str(i["product"]) for i in items_raw if i.get("product")]
         ours = await self._repository.ids_for_public_ids(public_ids, retailer) if public_ids else {}
@@ -249,7 +251,7 @@ class OrderService:
                 OrderLine(
                     title=str(item.get("title") or ""),
                     variant=_text(item.get("variant")),
-                    quantity=int(item.get("quantity") or 0),
+                    quantity=_count(item.get("quantity")),
                     image_url=_text(item.get("image_url")),
                     available=bool(item.get("available")) and product_id is not None,
                     warranty_until=_text(item.get("warranty_until")),
@@ -317,7 +319,7 @@ def _summary(row: Mapping[str, Any]) -> OrderSummary:
         title = str(item.get("title") or "")
         variant = _text(item.get("variant"))
         suffix = f" ({variant})" if variant else ""
-        lines.append(f"{item.get('quantity') or 1} x {title}{suffix}")
+        lines.append(f"{_count(item.get('quantity')) or 1} x {title}{suffix}")
     return OrderSummary(
         number=str(row.get("number") or ""),
         placed_at=_text(row.get("placed_at")),
@@ -339,6 +341,15 @@ def _known(raw: Mapping[str, Any], model: type[Any]) -> dict[str, str | None]:
     """The fields `model` has, each as text or None - a key the platform adds
     later is left out rather than refused."""
     return {name: _text(raw.get(name)) for name in model.model_fields}
+
+
+def _count(value: Any) -> int:
+    """A quantity as the platform wrote it - "2", 2, "2.0" - never below zero;
+    an unreadable one is zero rather than a broken turn."""
+    try:
+        return max(0, int(float(str(value).strip())))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _text(value: Any) -> str | None:

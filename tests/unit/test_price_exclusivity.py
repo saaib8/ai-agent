@@ -36,9 +36,7 @@ def test_bounds_are_inclusive_unless_asked_otherwise() -> None:
 
 def test_the_existing_helpers_stay_inclusive() -> None:
     assert PriceConstraint.at_most(Decimal("5000"), SAR).max_exclusive is False
-    assert (
-        PriceConstraint.between(Decimal("1"), Decimal("2"), SAR).min_exclusive is False
-    )
+    assert PriceConstraint.between(Decimal("1"), Decimal("2"), SAR).min_exclusive is False
 
 
 # ── the strict helpers ──────────────────────────────────────────────────────
@@ -115,9 +113,7 @@ def test_a_request_excludes_nothing_by_default() -> None:
 
 
 def test_exclusions_are_reported_as_an_applied_filter() -> None:
-    request = ProductSearchRequest(
-        commerce_category="seating", exclude_product_ids=(42,)
-    )
+    request = ProductSearchRequest(commerce_category="seating", exclude_product_ids=(42,))
 
     assert "exclude_product_ids" in request.applied_filters()
 
@@ -132,15 +128,11 @@ def test_the_exclusion_list_is_bounded() -> None:
     too_many = tuple(range(MAX_EXCLUDED_PRODUCT_IDS + 1))
 
     with pytest.raises(ValidationError, match="at most"):
-        ProductSearchRequest(
-            commerce_category="seating", exclude_product_ids=too_many
-        )
+        ProductSearchRequest(commerce_category="seating", exclude_product_ids=too_many)
 
 
 def test_the_bound_itself_is_allowed() -> None:
     at_limit = tuple(range(MAX_EXCLUDED_PRODUCT_IDS))
-    request = ProductSearchRequest(
-        commerce_category="seating", exclude_product_ids=at_limit
-    )
+    request = ProductSearchRequest(commerce_category="seating", exclude_product_ids=at_limit)
 
     assert len(request.exclude_product_ids) == MAX_EXCLUDED_PRODUCT_IDS

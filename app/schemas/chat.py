@@ -59,9 +59,9 @@ caller can act on rather than an error discovered deeper in.
 class ChatRequest(BaseModel):
     """One customer message, and where it belongs.
 
-    No authentication fields: V1 has no identity, and adding a slot for one
-    before it exists would invite callers to send something nothing verifies
-    (CLAUDE.md 25).
+    No authentication fields: the shopper's identity is the gateway's, forwarded
+    as headers it verified; `shopper_identity` only says what it found
+    (CLAUDE.md 25, 38).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -425,6 +425,8 @@ class ChatPresentation(BaseModel):
             and self.support is None
             and self.room_form is None
             and self.photo_pieces is None
+            and self.order is None
+            and self.order_access is None
         )
 
 

@@ -56,9 +56,7 @@ def test_an_empty_delta_changes_nothing() -> None:
     delta = SearchRefinementDelta()
 
     assert delta.is_empty()
-    assert all(
-        getattr(delta, f) in (None, ()) for f in SearchRefinementDelta.model_fields
-    )
+    assert all(getattr(delta, f) in (None, ()) for f in SearchRefinementDelta.model_fields)
 
 
 def test_omitting_an_axis_is_structurally_distinct_from_clearing_it() -> None:
@@ -78,7 +76,7 @@ def test_omitting_an_axis_is_structurally_distinct_from_clearing_it() -> None:
 
 
 def test_a_delta_that_only_clears_is_not_empty() -> None:
-    """"Any style is fine" changes the search even though it adds nothing."""
+    """ "Any style is fine" changes the search even though it adds nothing."""
     delta = SearchRefinementDelta(
         attributes=(
             AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=AttributeFamily.STYLE),
@@ -185,9 +183,7 @@ def test_a_sort_clear_carries_no_value() -> None:
 
 
 def test_one_operation_per_role_is_accepted() -> None:
-    delta = SearchRefinementDelta(
-        dimensions=(_width(), DimensionRefinement(op=CLEAR, role=DEPTH))
-    )
+    delta = SearchRefinementDelta(dimensions=(_width(), DimensionRefinement(op=CLEAR, role=DEPTH)))
 
     assert {d.role for d in delta.dimensions} == {WIDTH, DEPTH}
 
@@ -221,16 +217,12 @@ def test_a_dimension_set_needs_a_kind() -> None:
         (DimensionConstraintKind.TARGET, "target_value"),
     ],
 )
-def test_each_kind_carries_exactly_its_own_value(
-    kind: DimensionConstraintKind, field: str
-) -> None:
+def test_each_kind_carries_exactly_its_own_value(kind: DimensionConstraintKind, field: str) -> None:
     accepted = DimensionRefinement(op=SET, role=WIDTH, kind=kind, **{field: "220"})
 
     assert getattr(accepted, field) == "220"
     with pytest.raises(ValidationError, match="must not set"):
-        DimensionRefinement(
-            op=SET, role=WIDTH, kind=kind, **{field: "220"}, **_other(field)
-        )
+        DimensionRefinement(op=SET, role=WIDTH, kind=kind, **{field: "220"}, **_other(field))
 
 
 def _other(field: str) -> dict[str, str]:
@@ -240,9 +232,7 @@ def _other(field: str) -> dict[str, str]:
 
 def test_a_range_needs_both_bounds() -> None:
     with pytest.raises(ValidationError, match="needs max_value"):
-        DimensionRefinement(
-            op=SET, role=WIDTH, kind=DimensionConstraintKind.RANGE, min_value="180"
-        )
+        DimensionRefinement(op=SET, role=WIDTH, kind=DimensionConstraintKind.RANGE, min_value="180")
 
 
 def test_an_absent_unit_means_inherit_not_centimetres() -> None:
@@ -278,9 +268,7 @@ def test_one_operation_per_family_is_accepted() -> None:
                 family=AttributeFamily.COLOR,
                 values=(ProposedAttributeValue(raw_value="beige"),),
             ),
-            AttributeRefinement(
-                op=AttributeRefinementOp.CLEAR, family=AttributeFamily.STYLE
-            ),
+            AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=AttributeFamily.STYLE),
         )
     )
 
@@ -296,9 +284,7 @@ def test_two_operations_on_one_family_are_refused() -> None:
                     family=AttributeFamily.COLOR,
                     values=(ProposedAttributeValue(raw_value="beige"),),
                 ),
-                AttributeRefinement(
-                    op=AttributeRefinementOp.CLEAR, family=AttributeFamily.COLOR
-                ),
+                AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=AttributeFamily.COLOR),
             )
         )
 
@@ -314,13 +300,11 @@ def test_a_clear_carries_no_values() -> None:
 
 def test_a_set_needs_a_value() -> None:
     with pytest.raises(ValidationError, match="at least one value"):
-        AttributeRefinement(
-            op=AttributeRefinementOp.SET_REQUIREMENT, family=AttributeFamily.COLOR
-        )
+        AttributeRefinement(op=AttributeRefinementOp.SET_REQUIREMENT, family=AttributeFamily.COLOR)
 
 
 def test_an_out_of_vocabulary_value_is_preserved_verbatim() -> None:
-    """"warm neutral" is not Beige; the canonical value stays unset."""
+    """ "warm neutral" is not Beige; the canonical value stays unset."""
     value = ProposedAttributeValue(raw_value="warm neutral")
 
     assert value.canonical_value is None

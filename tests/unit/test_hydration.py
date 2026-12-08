@@ -18,14 +18,21 @@ CONTEXT = RetailerContext(store_id=50)
 
 def _row(product_id: int, name: str = "Fresh name", price: str = "1000") -> ProductRow:
     return ProductRow(
-        id=product_id, uuid=uuid4(), store_id=50, name_english=name,
-        name_arabic="اسم", price_amount=Decimal(price), price_unit="SAR",
+        id=product_id,
+        uuid=uuid4(),
+        store_id=50,
+        name_english=name,
+        name_arabic="اسم",
+        price_amount=Decimal(price),
+        price_unit="SAR",
         image_url=f"https://db.test/{product_id}.jpg",
         product_url=f"https://db.test/{product_id}",
         visual_category="3-seater-sofa",
         commerce=CommerceClassification(category="seating", subcategory="sofa"),
         dimensions=RawDimensions(unit="cm"),
-        main_color="Beige", styles=("Modern",), is_active=True,
+        main_color="Beige",
+        styles=("Modern",),
+        is_active=True,
     )
 
 
@@ -43,8 +50,9 @@ class FakeRepository:
 def _ranking(*ids: int) -> SemanticRankingResult:
     return SemanticRankingResult(
         candidates=tuple(
-            SemanticRankedCandidate(product_id=i, relaxation_depth=0,
-                                    semantic_similarity=0.5, semantic_rank=n)
+            SemanticRankedCandidate(
+                product_id=i, relaxation_depth=0, semantic_similarity=0.5, semantic_rank=n
+            )
             for n, i in enumerate(ids)
         ),
         semantic_used=True,
