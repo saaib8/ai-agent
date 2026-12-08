@@ -269,6 +269,9 @@ class OrdersFound(_Frozen):
     orders: tuple[OrderSummary, ...] = ()
     order: OrderSupportState | None = None
     store_unavailable: str | None = None
+    ways_in: tuple[str, ...] = ()
+    """With no orders: the contacts this store can find orders by ("email",
+    "phone"), for proving another one."""
 
 
 # ── what a client draws ───────────────────────────────────────────────────────
@@ -344,15 +347,15 @@ class OrderFormPresentation(_Frozen):
 
 
 class OrderAccessPresentation(_Frozen):
-    """The two ways in for an anonymous shopper asking about an order, drawn as
-    a card beneath the reply: the store's own sign-in, or a phone verified by
-    code. The agent signs nobody in and never sees the code: the widget opens
-    the store sign-in, or calls the platform's phone endpoints itself, and the
-    next turn comes as a signed-in or phone-verified shopper
+    """The ways a shopper proves the orders are theirs, drawn as a card beneath
+    the reply: the email or the phone the order was placed with, verified by a
+    code - never the order number, which proves nobody. The agent never sees
+    the contact or the code: the widget calls the platform's endpoints itself,
+    and the next turn comes with that contact proved
     (docs/widget-display-contract.md 6.3)."""
 
     reason: Literal["orders"] = "orders"
-    sign_in_label: str | None = Field(default=None, min_length=1, max_length=60)
+    email_label: str | None = Field(default=None, min_length=1, max_length=60)
     """Absent where the store's platform cannot find orders by email."""
     phone_label: str | None = Field(default=None, min_length=1, max_length=60)
     """Absent where the store's platform cannot find orders by phone."""

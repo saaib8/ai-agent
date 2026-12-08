@@ -480,64 +480,56 @@ The agent reads orders only as the shopper, so the widget must be signed in and
 the gateway must forward the three `X-Zory-Widget-*` headers on every chat turn
 (it already does for chat, section 5). The console cannot look orders up.
 
-## 6.3 Who the shopper is, and the two ways in (2026-12-08)
+## 6.3 Who the shopper is, and proving the orders are theirs (2026-12-08)
 
 The gateway tells the agent who the shopper is on every chat turn
 (`shopper_identity`: `anonymous`, `signed_in` or `phone_verified`, read from
-the widget token - the widget sends nothing for it). A signed-in or
-phone-verified shopper is asked nothing: the agent finds their orders by the
-contacts the store knows for them.
+the widget token - the widget sends nothing for it). The agent first looks for
+the orders placed with what the shopper has already proved. The order number
+is never asked for: it proves nobody.
 
-An anonymous shopper who asks about an order gets `presentation.order_access`
-beneath the reply (`OrderAccessPresentation`, labels in the reply's language):
+When nothing is proved yet, or nothing was placed with what is proved, a reply
+carries `presentation.order_access` (`OrderAccessPresentation`, labels in the
+reply's language), for any shopper:
 
 ```json
 {"reason": "orders",
- "sign_in_label": "Sign in to the store",
+ "email_label": "Verify the email used for my order",
  "phone_label": "Verify the phone number used for my order"}
 ```
 
-Draw it as a card with a button for each label present: a store's platform
-that cannot find orders by phone sends no `phone_label` (BigCommerce today),
-and a store that cannot read orders at all sends no card. Both are the widget's own work; the
-chat and the agent are not involved, so the phone number and the code never
-appear in the conversation and cost no model call:
-
-- **Sign in to the store**: open the widget's own store sign-in (Continue with
-  Salla, `POST /api/widgets/auth/salla/`). The backend keeps the customer's
-  mobile and email as proved contacts. Send the shopper's next message with
-  the new token; the gateway then says `signed_in` and the agent finds the
-  orders placed with those contacts.
-- **Verify my phone**: show a phone input, then a code input, and call the
-  platform directly with the widget's bearer token and the usual
-  `X-Zory-*` headers (section 5):
+Draw it as a card with a button for each label present: each appears only
+where the store's platform finds orders by it (BigCommerce: no phone), and a
+store that cannot read orders at all sends no card. Both are the widget's own
+work; the chat and the agent are not involved, so the email, the phone number
+and the code never appear in the conversation and cost no model call. Show an
+input, then a code input, and call the platform directly with the widget's
+bearer token and the usual `X-Zory-*` headers (section 5):
 
 ```text
+POST /ecommerce-stores/orders/email/challenge/   {"email": "ali@example.com"}
+  -> {"challenge_id", "sent_to": "a**@example.com", "expires_at"}
+POST /ecommerce-stores/orders/email/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "email_verified": true, ...}
 POST /ecommerce-stores/orders/phone/challenge/   {"phone": "+966 55 123 4567"}
   -> {"challenge_id", "sent_to": "+966*****4567", "expires_at"}
 POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "167166"}
-  -> {"orders": [...summaries...], "lookup"?: {...the one order whole...},
-      "orders_unavailable"?: "store_unreachable", "phone_verified": true}
+  -> {"orders": [...summaries...], "phone_verified": true, ...}
 ```
 
-  The code goes to the number on WhatsApp. Refusals are the platform's
-  `{code, detail, detail_arabic}`: `invalid_phone`, `code_recently_sent`
-  (60 s before a resend; call `challenge` again for a new code),
-  `code_not_sent`, `code_incorrect` (let them retry), `code_expired` and
-  `too_many_code_attempts` (offer a new code), `verification_not_found`.
-  Once `phone_verified` is true, send the shopper's next chat message as
-  usual: the gateway says `phone_verified`, and the agent lists or shows the
-  orders. The widget may ignore the `orders` in the verify answer; the chat
-  reply will show them.
+The email code comes by email, the phone code on WhatsApp. Refusals are the
+platform's `{code, detail, detail_arabic}`: `invalid_email`, `invalid_phone`,
+`email_not_supported`, `phone_not_supported`, `code_recently_sent` (60 s
+before a resend), `code_not_sent`, `code_incorrect` (let them retry),
+`code_expired` and `too_many_code_attempts` (offer a new code),
+`verification_not_found`, `too_many_order_lookups`. A verified email or phone
+is a proved contact for a week.
 
 Once verified, do not wait for the shopper to type again: send one chat
 message on their behalf, worded by the widget ("Show my orders"), so the
-agent lists or shows the orders at once. On a Salla store the sign-in is
-Continue with Salla; on any other platform it is the widget's own email
-sign-in (an email verified by code is a proved contact the same way). Draw
-the card only when a reply carries `order_access`: the server sends it only
-where the store's orders can be read, so it is never offered where it cannot
-help.
+agent lists or shows the orders at once. Draw the card only when a reply
+carries `order_access`: the server sends it only where the store's orders can
+be read, so it is never offered where it cannot help.
 
 A number or a code typed into the chat is not handled: the agent points at
 the card. There is no chat path for them.

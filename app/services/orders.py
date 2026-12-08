@@ -118,6 +118,9 @@ class OrderService:
                 else None
             ),
             store_unavailable=unavailable if isinstance(unavailable, str) and unavailable else None,
+            ways_in=tuple(
+                str(way) for way in answer.get("ways_in") or () if way in ("email", "phone")
+            ),
         )
 
     # ── changing ───────────────────────────────────────────────────────────

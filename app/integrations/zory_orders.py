@@ -34,7 +34,7 @@ TICKET_PATH = "/ecommerce-stores/orders/tickets/"
 
 JsonObject = dict[str, Any]
 
-WAYS_IN = ("sign_in", "phone")
+WAYS_IN = ("email", "phone")
 """How a guest may prove who they are, as the platform names them."""
 
 

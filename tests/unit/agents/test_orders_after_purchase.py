@@ -767,7 +767,9 @@ async def test_the_order_access_card_is_drawn_only_where_the_platform_asked_who_
 
     asked = card(work_with("identity_required"), "anonymous")
     assert (
-        asked is not None and asked.sign_in_label == "تسجيل الدخول إلى المتجر" and asked.phone_label
+        asked is not None
+        and asked.email_label == "التحقق من البريد الإلكتروني المستخدم في طلبي"
+        and asked.phone_label
     )
     assert card(work_with("identity_required"), "signed_in") is None
     assert card(work_with("orders_unavailable"), "anonymous") is None
@@ -785,36 +787,37 @@ async def test_the_platforms_ways_in_reach_the_facts_and_the_client() -> None:
                 "code": "identity_required",
                 "detail": "Sign in.",
                 "detail_arabic": "سجّل.",
-                "ways_in": ["sign_in", "teleport"],
+                "ways_in": ["email", "teleport"],
             },
         )
 
     with pytest.raises(OrderRefusedError) as caught:
         await _client(handler).mine(SHOPPER)
-    assert caught.value.ways_in == ("sign_in",)
+    assert caught.value.ways_in == ("email",)
 
     refused = refusal("identity_required", "Sign in.")
-    refused.ways_in = ("sign_in",)
+    refused.ways_in = ("email",)
     outcome = await _run(
         my_orders_tool(SCHEMAS),
         NoArgs(),
         _tools_context(FakeClient(mine=refused)),
         TurnWork.starting(_state()),
     )
-    assert outcome.facts == {"store_says": "Sign in.", "ways_in": ["sign_in"]}
+    assert outcome.facts == {"store_says": "Sign in.", "ways_in": ["email"]}
 
 
 @pytest.mark.parametrize(
-    "ways, sign_in, phone, card",
+    "ways, email, phone, card",
     [
-        (["sign_in", "phone"], True, True, True),
-        (["sign_in"], True, False, True),
+        (["email", "phone"], True, True, True),
+        (["email"], True, False, True),
+        (["phone"], False, True, True),
         ([], False, False, False),
         (None, True, True, True),
     ],
 )
 def test_the_card_offers_only_the_ways_the_store_supports(
-    ways: list[str] | None, sign_in: bool, phone: bool, card: bool
+    ways: list[str] | None, email: bool, phone: bool, card: bool
 ) -> None:
     from app.agents.screen import presentation as screen
     from app.agents.work import ToolRecord
@@ -833,8 +836,8 @@ def test_the_card_offers_only_the_ways_the_store_supports(
     access = built.order_access if built is not None else None
     assert (access is not None) is card
     if access is not None:
-        assert (access.sign_in_label is not None, access.phone_label is not None) == (
-            sign_in,
+        assert (access.email_label is not None, access.phone_label is not None) == (
+            email,
             phone,
         )
 
@@ -1049,7 +1052,7 @@ async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None
         detail="Who?",
         detail_arabic="من؟",
         status=403,
-        ways_in=("sign_in", "phone"),
+        ways_in=("email", "phone"),
     )
     client = FakeClient(mine=asked)
     context = _tools_context(client, identity="signed_in")
@@ -1069,8 +1072,32 @@ async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None
     )
     built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
     assert built is not None and built.order_access is not None
-    assert built.order_access.phone_label and built.order_access.sign_in_label is None
+    assert built.order_access.phone_label and built.order_access.email_label
     guest = await _run(
         my_orders_tool(SCHEMAS), NoArgs(), _tools_context(client), TurnWork.starting(_state())
     )
     assert guest.code == "identity_required"
+
+
+async def test_nothing_on_what_they_proved_brings_the_card_back_with_no_order_number() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    client = FakeClient(mine={"orders": [], "ways_in": ["email", "phone"]})
+    context = _tools_context(client, identity="phone_verified")
+    work = TurnWork.starting(_state())
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
+    assert outcome.code == "no_orders_on_record" and outcome.facts is not None
+    assert outcome.facts["ways_in"] == ["email", "phone"]
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="my_orders",
+            status=outcome.status,
+            code=outcome.code,
+            facts=dict(outcome.facts),
+        )
+    )
+    built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="phone_verified")
+    assert built is not None and built.order_access is not None
+    assert built.order_access.email_label and built.order_access.phone_label

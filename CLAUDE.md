@@ -3067,18 +3067,16 @@ the email or phone it was placed with. Plan and decisions:
   by the contacts they proved - a member's email, a verified email, the phone
   they verified, or the mobile Salla holds for them (kept at Continue with
   Salla) - and list the orders they proved by number before; one order comes
-  shown at once, several are offered by number, and only when none is found
-  does Faysal ask for the order number and the email or phone it was placed
-  with. An anonymous shopper is first offered two ways in - sign in to the
-  store, or verify a phone - a card code draws beneath the reply
-  (`presentation.order_access`), with only the ways the store's platform can
-  find orders by (the platform's `ways_in`: no phone on BigCommerce, no card
-  where orders cannot be read); the widget does both itself: it opens the
-  store's sign-in, or calls the platform's `orders/phone/challenge` and
-  `orders/phone/verify` directly, so the number and the code never pass
-  through the chat or the agent, and the next turn comes as a signed-in or
-  phone-verified shopper; a number or code typed into the chat is answered
-  by pointing at the card. Every order shown is remembered for them (`orders/mine`), so the next
+  shown at once, several are offered by number. The order number is never
+  asked for - it proves nobody: with nothing proved, or nothing placed with
+  what is proved, a card code draws beneath the reply
+  (`presentation.order_access`) offers to verify the email or the phone the
+  order was placed with, only the ways the store's platform finds orders by
+  (the platform's `ways_in`: no phone on BigCommerce, no card where orders
+  cannot be read); the widget calls the platform's `orders/email/*` or
+  `orders/phone/*` challenge and verify directly, so the contact and the code
+  never pass through the chat or the agent; an email, number or code typed
+  into the chat is answered by pointing at the card. Every order shown is remembered for them (`orders/mine`), so the next
   question about it needs no contact at all. Being verified lasts a week, as
   long as the widget keeps their cart and preferences - a phone verified by
   code, and an order proved by its contact - counted from the proof, not

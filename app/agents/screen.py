@@ -203,21 +203,21 @@ def presentation(
     if support is not None:
         offered = support.support
         fields["support"] = channels_for(offered.contacts, language, handover=offered.handover)
+    # Nothing proved yet, or nothing on what was proved: the card to verify the
+    # email or phone the order was placed with.
     asked = next(
         (
             r
             for r in reversed(work.records)
             if r.tool in ORDER_TOOLS
             and (
-                r.code == "identity_required"
-                # Signed in with no order linked: the phone the order was placed with.
-                or r.facts.get("no_order_linked_to_their_account") is True
+                (r.code == "identity_required" and shopper_identity == "anonymous")
+                or (r.code == "no_orders_on_record" and "ways_in" in r.facts)
             )
         ),
         None,
     )
-    signed_in_unlinked = asked is not None and asked.code != "identity_required"
-    if asked is not None and (shopper_identity == "anonymous" or signed_in_unlinked):
+    if asked is not None:
         # The platform asked who they are: the ways in its platform supports
         # are drawn by code, never by a model, and none where it supports none.
         ways = asked.facts.get("ways_in")
