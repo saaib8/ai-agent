@@ -15,6 +15,7 @@ from types import MappingProxyType
 from urllib.parse import quote
 
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import SignInPresentation
 from app.schemas.support import (
     SupportChannel,
     SupportChannelView,
@@ -34,6 +35,18 @@ LABELS: Mapping[ReplyLanguage, Mapping[SupportChannel, str]] = MappingProxyType(
 )
 """Reviewed by a native speaker before Arabic reaches production
 (docs/arabic-replies-plan.md 3.4)."""
+
+
+SIGN_IN_LABELS: Mapping[ReplyLanguage, str] = MappingProxyType(
+    {ReplyLanguage.EN: "Sign in to the store", ReplyLanguage.AR: "تسجيل الدخول إلى المتجر"}
+)
+
+
+def sign_in_for(language: ReplyLanguage = ReplyLanguage.EN) -> SignInPresentation:
+    """The "Sign in to the store" button beneath a reply about an order, for an
+    anonymous shopper (CLAUDE.md 38). Built by the application, never by a
+    model: the widget opens its own store sign-in from it."""
+    return SignInPresentation(label=SIGN_IN_LABELS[language])
 
 
 def channels_for(

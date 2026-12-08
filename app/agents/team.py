@@ -90,7 +90,10 @@ SUPERVISOR_TOOLS = [
     _transfer(AgentPersona.SARA, "Shopping: finding, comparing, the cart."),
     _transfer(AgentPersona.NORA, "Interior design and whole rooms."),
     _transfer(AgentPersona.SALMAN, "What goes with a pick, completing a room, value."),
-    _transfer(AgentPersona.FAYSAL, "The store: delivery, returns, warranty, contacts."),
+    _transfer(
+        AgentPersona.FAYSAL,
+        "The store: delivery, returns, warranty, contacts, and an order already placed.",
+    ),
     {
         "type": "function",
         "function": {

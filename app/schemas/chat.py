@@ -34,6 +34,7 @@ from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import OrderPresentation, SignInPresentation
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
@@ -135,6 +136,15 @@ class ChatRequest(BaseModel):
     it out from the finder's own check - the same five values as
     `visualization`, read the same way, overwriting what the widget sent
     (docs/photos-and-cart-pictures-plan.md D7)."""
+
+    shopper_identity: Literal["anonymous", "signed_in", "phone_verified"] | None = None
+    """Who the shopper is, as the gateway read it from their widget session:
+    `anonymous` (a browser id with nothing proved), `signed_in` (a store
+    account, a Continue-with-Salla sign-in or a verified email) or
+    `phone_verified` (an anonymous shopper who proved a phone for their
+    orders). Faysal offers sign-in or a phone check before an order lookup only
+    to an anonymous shopper (CLAUDE.md 38). None where the request came without
+    a gateway (the console): orders cannot be looked up then anyway."""
 
     locale: ReplyLanguage | None = None
     """The storefront's language, when it has one. It answers only a turn
@@ -368,6 +378,17 @@ class ChatPresentation(BaseModel):
     """The room on record is in their cart: every room package drawn before
     this reply is a record of how it was designed, no longer edited
     (CLAUDE.md 36)."""
+
+    order: OrderPresentation | None = None
+    """The shopper's own order after purchase, once they proved it is theirs:
+    its status, parcels, refunds and lines, as the platform read it from the
+    store (CLAUDE.md 38). Drawn as an order card; a client without one shows the
+    reply alone, which already says what matters."""
+
+    sign_in: SignInPresentation | None = None
+    """A "Sign in to the store" button beneath the reply, for an anonymous
+    shopper who wants their orders: the widget opens its own store sign-in and
+    sends the next turn with the new session (CLAUDE.md 38)."""
 
     support: SupportPresentation | None = None
     """The store's own support channels beneath the reply - WhatsApp, email -

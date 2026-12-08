@@ -1917,7 +1917,7 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
 | Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_plan_room`, `look_at_floor_plan` (the floor plan, hers alone), `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
-| Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them`, `note_signal` |
+| Faysal | the store itself, and an order already placed | `store_policy`, `contact_store`, `look_up_order`, `my_orders`, `verify_phone_for_orders`, `confirm_phone_code`, `offer_sign_in`, `ordered_product_details`, `change_order`, `confirm_order_change`, `ask_store_about_order` (section 38), `product_details`, `forget_me`, `note_about_them`, `note_signal` |
 
 **One owner per job.** Only the owner has a job's tools, so no agent can
 answer another's question from its own judgement: a design or matching
@@ -3043,3 +3043,75 @@ Plan and decisions: `docs/product-data-plan.md`.
   `on_discount` and "the biggest discounts" the sort `biggest_discount`, the
   same check in SQL (`_discount_share`) - only when the customer asks; no agent
   asks about rating or discounts.
+
+---
+
+## 38. After purchase: a shopper's own order
+
+Order tracking, changes, returns, refunds, damage, warranty claims, spare
+parts, installation, care and ordering again are Faysal's (section 17), and
+the facts are the main platform's (Zory backend, `ecommerce_stores/core/orders*`),
+never ours: it reads the order live from the store the shopper's widget
+session names, once the shopper has proved it is theirs with its number and
+the email or phone it was placed with. Plan and decisions:
+`docs/post-purchase-plan.md`.
+
+- **Only a shopper, as themselves.** Every call is made with the
+  widget session the gateway forwards on the turn (`ToolContext.shopper`, the
+  `X-Zory-Widget-*` headers), so the platform reads the order as its owner.
+  No forwarded session (the console, a direct call) is `sign_in_required`;
+  no `store_orders` settings is `orders_not_available_here`. There is no
+  local stand-in shopper for orders.
+- **Who they are comes from the gateway** (`ChatRequest.shopper_identity`:
+  `anonymous`, `signed_in`, `phone_verified`). A signed-in or phone-verified
+  shopper is asked nothing first: `my_orders` has the platform search the store
+  by the contacts they proved - a member's email, a verified email, the phone
+  they verified, or the mobile Salla holds for them (kept at Continue with
+  Salla) - and list the orders they proved by number before; one order comes
+  shown at once, several are offered by number, and only when none is found
+  does Faysal ask for the order number and the email or phone it was placed
+  with. An anonymous shopper is first offered two ways in - sign in to the
+  store (a button code draws beneath the reply, `presentation.sign_in`; the
+  agent signs nobody in) or verify a phone: the platform sends a code to it
+  (`orders/phone/challenge`) and, once given back (`orders/phone/verify`),
+  keeps the phone on their visitor record and answers the orders placed with
+  it. Every order shown is remembered for them (`orders/mine`), so the next
+  question about it needs no contact at all. An anonymous shopper with nothing
+  proved who gives no contact is the platform's `identity_required`; typing the
+  number with the contact still works for anyone.
+- **The order is proved first.** `look_up_order` takes the number and, for a
+  shopper with nothing proved, the contact; a wrong pair is the platform's
+  `order_not_found`, which never says which was wrong. What comes back is kept on the session
+  (`AgentStateV1.order_support`: the order as read, the contact for the
+  platform's next call - shown to no model - and which lines the store still
+  lists here) and shown in every brief as `order`; a client gets it as
+  `ChatPresentation.order`. Never the address, email or phone. Forgotten with
+  everything else on `forget_me`.
+- **Facts are the platform's words.** Status words, carriers, tracking,
+  refunds and a delivery estimate only where the store or carrier gave one -
+  the agent never estimates. Order and tracking numbers are codes, not figures
+  (`_NOT_FIGURES`), said as the tool returned them.
+- **A change needs the order's own email.** `change_order` (cancel,
+  change_address, edit, return - what the platform's `can` allows) sends a code
+  to the email on the order, never one the shopper typed; the code is held on
+  the session (`pending_change`, shown as `pending.order_change`) and
+  `confirm_order_change` makes the change. Code decides what may start: the
+  platform's `can`, the lines named by their place on the order (never a
+  platform id), a return's reason, and the customer's yes
+  (`customer_confirmed`), which the agent asks for after saying what will
+  happen. An exchange needs replacement variants nothing here can name: it is
+  the store's team (`contact_store`). After a change the order on record is
+  stale: it is looked up again before its status is stated.
+- **A request to the store's team** (`ask_store_about_order`: a delivery date,
+  damaged, missing, a warranty claim, replacement parts, installation) is sent
+  by the platform to the store's support WhatsApp or email with the order, the
+  lines and the shopper's words, only for the kinds the platform lists for
+  that order, and only on the customer's yes; the reply says exactly what the
+  platform's `tell_them` says, or gives `link_for_them` when the store's
+  channel did not take it. Photos of damage are not yet attached (the widget
+  would have to upload them as the shopper first).
+- **Warranty, assembly and care** of a line are answered as for any product:
+  `ordered_product_details` shows the line as the store lists it today, puts it
+  in focus (so "order it again" is Sara's add of the product in focus), and
+  `store_policy` gives the store's terms. A line the store no longer sells has
+  only its `warranty_until` from the order.

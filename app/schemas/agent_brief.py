@@ -356,10 +356,79 @@ class DesignerPlanBrief(_Brief):
     kinds: tuple[PlannedKindBrief, ...]
 
 
+class OrderLineBrief(_Brief):
+    """One line of the shopper's order, named by its place on it."""
+
+    position: int = Field(ge=1)
+    name: str
+    variant: str | None = None
+    quantity: int
+    warranty_until: str | None = None
+    still_sold_here: bool = False
+    """The store still lists it: ordered_product_details can show it, and Sara
+    can add it to the cart again from there."""
+
+
+class OrderShipmentBrief(_Brief):
+    status: str | None = None
+    carrier: str | None = None
+    tracking_number: str | None = None
+    tracking_url: str | None = None
+    shipped_at: str | None = None
+    estimated_delivery_at: str | None = None
+    delivered_at: str | None = None
+
+
+class OrderRefundBrief(_Brief):
+    amount: str | None = None
+    currency: str | None = None
+    refunded_at: str | None = None
+
+
+class OrderBrief(_Brief):
+    """The order after purchase this chat is about, as it was read from the
+    store - never the contact it was proved with (CLAUDE.md 38)."""
+
+    number: str
+    placed_at: str | None = None
+    status: str | None = None
+    payment_status: str | None = None
+    total: str | None = None
+    currency: str | None = None
+    lines: tuple[OrderLineBrief, ...] = ()
+    shipments: tuple[OrderShipmentBrief, ...] = ()
+    refunds: tuple[OrderRefundBrief, ...] = ()
+    changes_possible_here: tuple[str, ...] = ()
+    """What change_order may do now, as the platform said when it was read."""
+    only_the_store_can: tuple[str, ...] = ()
+    """Changes the platform knows but will not make here: the store's team."""
+    requests_to_the_store: tuple[str, ...] = ()
+    """What ask_store_about_order may send about it."""
+    changed_since_read: bool = False
+    """A change was made here since: look it up again before saying its status."""
+
+
+class OrderChangeBrief(_Brief):
+    """A change whose code went to the order's email, waiting on the code."""
+
+    change: str
+    code_sent_to: str
+    expires_at: str | None = None
+
+
+class PhoneCheckBrief(_Brief):
+    """A code sent to a phone, waiting on the code (confirm_phone_code)."""
+
+    code_sent_to: str
+    expires_at: str | None = None
+
+
 class PendingBrief(_Brief):
     seating: SeatingBrief | None = None
     over_budget_offer: OverBudgetOffer | None = None
     options_on_screen_for_room_piece: int | None = None
+    order_change: OrderChangeBrief | None = None
+    phone_check: PhoneCheckBrief | None = None
 
 
 class RoomInDoubt(_Brief):
@@ -489,6 +558,15 @@ class SessionBrief(_Brief):
     """Nora's plan beside their newest pick, while it is their newest: a
     planned kind is searched in its look without asking about the look."""
     saved_sizes: tuple[SavedSizes, ...] | None = None
+    shopper_identity: str | None = None
+    """Who the shopper is to the store: `anonymous`, `signed_in` or
+    `phone_verified` (CLAUDE.md 38). An anonymous shopper is offered a sign-in
+    or a phone check before an order is looked up; the others give only the
+    order number. None where no gateway said (orders cannot be looked up)."""
+    orders_on_record: tuple[str, ...] | None = None
+    """Order numbers the platform listed for this shopper - proved before, or
+    placed with their verified phone - each a look_up_order with no contact."""
+    order: OrderBrief | None = None
     pending: PendingBrief | None = None
 
     def context(self) -> dict[str, Any]:

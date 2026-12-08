@@ -51,6 +51,11 @@ class ToolContext:
     shopper: ShopperCredentials | None = None
     """The shopper's widget session the gateway forwarded - what the finder
     runs as on the platform; never shown to a model."""
+    shopper_identity: str | None = None
+    """Who the shopper is, as the gateway read it (`ChatRequest.shopper_identity`):
+    `anonymous`, `signed_in` or `phone_verified`; None without a gateway. Faysal
+    offers a sign-in or a phone check before an order lookup only to an
+    anonymous shopper (CLAUDE.md 38)."""
     finder_access: str = VISUALIZATION_ALLOWED
     """Whether this shopper may use the finder this turn: `allowed`, or the
     gateway's refusal (the same five values as `visualization`)."""

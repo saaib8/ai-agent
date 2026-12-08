@@ -181,6 +181,43 @@ class ZoryTokenRejectedError(FinderAccessRefusedError):
     """
 
 
+class OrdersUnavailableError(IntegrationUnavailableError):
+    """The main platform could not answer about a shopper's order: unreachable,
+    or an answer this service cannot read. The store's own systems may still
+    be fine; the shopper is asked to try again shortly."""
+
+    code = "orders_unavailable"
+    public_message = "Orders can't be looked up right now. Please try again shortly."
+
+
+class OrderRefusedError(ZoryError):
+    """The main platform answered an order call with a refusal of its own.
+
+    `refusal` is the platform's code (`order_not_found`, `change_not_allowed`,
+    `code_incorrect`, ...), what the agent branches on; `detail` and
+    `detail_arabic` are the platform's words for the shopper. Never a defect
+    of ours and never surfaced as an HTTP error: the tool that asked turns it
+    into a refusal the agent words (CLAUDE.md 38).
+    """
+
+    code = "order_refused"
+    http_status = HTTPStatus.CONFLICT
+    public_message = "The store could not do that for this order."
+
+    def __init__(
+        self,
+        *,
+        refusal: str,
+        detail: str | None = None,
+        detail_arabic: str | None = None,
+        status: int | None = None,
+    ) -> None:
+        self.refusal = refusal
+        self.detail = detail
+        self.detail_arabic = detail_arabic
+        super().__init__(refusal=refusal, status=status)
+
+
 class VisualizationNotAllowedError(ZoryError):
     """This shopper may not have a room drawn: the backend's gateway said so
     for this request, or sent no answer where one is required

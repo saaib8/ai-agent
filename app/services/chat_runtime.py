@@ -263,6 +263,7 @@ class ChatRuntime:
                 photo_sent_now=request.photo is not None and not plan_now,
                 floor_plan_sent_now=plan_now,
                 shopper=self._shopper,
+                shopper_identity=request.shopper_identity,
                 finder_access=self.finder_access(request),
                 customer_said=request.message if tap is None else None,
                 visualization=self.visualization(request),
@@ -320,7 +321,12 @@ class ChatRuntime:
             state = state.model_copy(update={"reply_language": language})
         trace.finish(owner=result.owner.value)
         screen = build_presentation(
-            result.work, state, customer_response(reply).choices, language, reply.show
+            result.work,
+            state,
+            customer_response(reply).choices,
+            language,
+            reply.show,
+            shopper_identity=request.shopper_identity,
         )
         return await self._finished(
             pre_turn, state, reply, screen, result.owner, result.handoffs, language, context

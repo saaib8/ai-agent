@@ -70,6 +70,7 @@ from app.services.floor_plan import FloorPlanService
 from app.services.furniture_finder import FinderTurnRuntime, FurnitureFinderService
 from app.services.health import HealthService
 from app.services.hydration import ProductHydrationService
+from app.services.orders import OrderService
 from app.services.picks import PicksRuntime
 from app.services.product_details import ProductDetailsService
 from app.services.product_display import ProductDisplayWords
@@ -561,6 +562,11 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 handover=agent.support_handover,
             )
             if agent.support_agent
+            else None
+        ),
+        orders=(
+            OrderService(app_resources.zory_orders, repository)
+            if app_resources.zory_orders is not None
             else None
         ),
         display=product_display_words(app_resources),

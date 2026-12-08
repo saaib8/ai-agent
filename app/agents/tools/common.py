@@ -47,7 +47,17 @@ class RespondArgs(ToolArgs):
         ),
     )
     show: (
-        Literal["list", "product", "comparison", "room", "seating", "cart", "liked", "unchanged"]
+        Literal[
+            "list",
+            "product",
+            "comparison",
+            "room",
+            "seating",
+            "cart",
+            "liked",
+            "order",
+            "unchanged",
+        ]
         | None
     ) = Field(
         default=None,

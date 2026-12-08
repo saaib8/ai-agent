@@ -77,6 +77,12 @@ from app.schemas.agent_updates import (
 from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placement
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
+from app.schemas.orders import (
+    OrderSummary,
+    OrderSupportState,
+    PendingOrderChange,
+    PendingPhoneCheck,
+)
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
 from app.taxonomy.attributes import AttributeFamily
@@ -421,11 +427,62 @@ def _wiped(state: AgentStateV1) -> AgentStateV1:
                 update={"turned_down_product_ids": (), "seen_product_ids": ()}
             ),
             "from_before": None,
+            "order_support": None,
             "signals": (),
             "streaks": Streaks(),
             "going_in_circles": (),
         }
     )
+
+
+def remember_order(state: AgentStateV1, record: OrderSupportState) -> AgentStateV1:
+    """The order the shopper just proved is theirs: the one this chat is about.
+    A new order replaces the last, and a change waiting on the old one's code
+    goes with it - its code was for that order."""
+    return state.model_copy(update={"order_support": record})
+
+
+def hold_phone_check(state: AgentStateV1, pending: PendingPhoneCheck) -> AgentStateV1:
+    """A code is on its way to a phone the shopper says their orders were
+    placed with: kept until the code comes back. A new code replaces the last."""
+    record = state.order_support or OrderSupportState()
+    return remember_order(state, record.model_copy(update={"phone_check": pending}))
+
+
+def settle_phone_check(state: AgentStateV1) -> AgentStateV1:
+    """The phone check is over - proved, or its code given up."""
+    record = state.order_support
+    if record is None or record.phone_check is None:
+        return state
+    return remember_order(state, record.model_copy(update={"phone_check": None}))
+
+
+def list_orders(state: AgentStateV1, listed: tuple[OrderSummary, ...]) -> AgentStateV1:
+    """The orders the platform listed for this shopper, by number, so one can be
+    looked up without a contact; the order in hand stays."""
+    record = state.order_support or OrderSupportState()
+    return remember_order(state, record.model_copy(update={"orders_listed": listed}))
+
+
+def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> AgentStateV1:
+    """A change whose code is on its way: kept until the code comes back."""
+    record = state.order_support
+    if record is None or record.order is None:
+        raise InvalidRequestError(reason="cannot hold an order change without an order on record")
+    return remember_order(state, record.model_copy(update={"pending_change": pending}))
+
+
+def settle_order_change(state: AgentStateV1, *, made: bool) -> AgentStateV1:
+    """The held change is over - made, or its code given up. Made, the order as
+    read no longer holds (`stale`) and nothing may change until it is read
+    again, so `can` is emptied."""
+    record = state.order_support
+    if record is None:
+        return state
+    update: dict[str, object] = {"pending_change": None}
+    if made:
+        update.update(stale=True, can={})
+    return remember_order(state, record.model_copy(update=update))
 
 
 def note_signal(state: AgentStateV1, signal: ChatSignal) -> AgentStateV1:

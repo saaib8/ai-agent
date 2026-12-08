@@ -17,6 +17,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
@@ -689,6 +690,29 @@ class ProductRepository:
             )
             for row in result
         ]
+
+    async def ids_for_public_ids(
+        self, public_ids: Sequence[str], context: RetailerContext
+    ) -> dict[str, int]:
+        """Our product id for each public id (`core_product.uuid`) the active
+        store still lists - the products on a shopper's order, to tell them
+        about or order again. A public id that is not a uuid, or not this
+        store's, is simply absent."""
+        wanted: list[UUID] = []
+        for value in public_ids:
+            try:
+                wanted.append(UUID(str(value)))
+            except ValueError:
+                continue
+        if not wanted:
+            return {}
+        statement = (
+            select(core_product.c.id, core_product.c.uuid)
+            .where(*self._scope_clauses(context), core_product.c.uuid.in_(wanted))
+            .order_by(core_product.c.id)
+        )
+        result = await self._session.execute(statement)
+        return {str(row.uuid): int(row.id) for row in result}
 
     async def ids_for_external_products(
         self, external_ids: Sequence[str], context: RetailerContext

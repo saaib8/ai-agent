@@ -32,8 +32,14 @@ from app.schemas.agent_brief import (
     GoalMember,
     KnownFromBefore,
     NoteBrief,
+    OrderBrief,
+    OrderChangeBrief,
+    OrderLineBrief,
+    OrderRefundBrief,
+    OrderShipmentBrief,
     OverBudgetOffer,
     PendingBrief,
+    PhoneCheckBrief,
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
@@ -73,6 +79,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.discovery import DimensionConstraint, PlanarDimensionConstraint, ProductSort
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import KNOWN_CHANGES, OrderRequest
 from app.schemas.product import ProductCandidate
 from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
@@ -185,6 +192,13 @@ async def session_brief(
         known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
+        shopper_identity=context.shopper_identity,
+        orders_on_record=(
+            tuple(o.number for o in state.order_support.orders_listed)
+            if state.order_support is not None and state.order_support.orders_listed
+            else None
+        ),
+        order=order_brief(state),
         pending=_pending(state, by_id, room_plan),
     )
 
@@ -703,6 +717,43 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
     )
 
 
+def order_brief(state: AgentStateV1) -> OrderBrief | None:
+    """The order this chat is about, as read - never the contact it was proved
+    with. `still_sold_here` is answered when the order is looked up."""
+    record = state.order_support
+    if record is None or record.order is None:
+        return None
+    order = record.order
+    possible = record.changes_possible
+    return OrderBrief(
+        number=order.number,
+        placed_at=order.placed_at,
+        status=order.status,
+        payment_status=order.payment_status,
+        total=order.total,
+        currency=order.currency,
+        lines=tuple(
+            OrderLineBrief(
+                position=n,
+                name=item.title,
+                variant=item.variant,
+                quantity=item.quantity,
+                warranty_until=item.warranty_until,
+                still_sold_here=item.available,
+            )
+            for n, item in enumerate(order.items, start=1)
+        ),
+        shipments=tuple(
+            OrderShipmentBrief(**s.model_dump(exclude_none=True)) for s in order.shipments
+        ),
+        refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
+        changes_possible_here=possible,
+        only_the_store_can=tuple(sorted(KNOWN_CHANGES - set(possible))),
+        requests_to_the_store=tuple(k for k in record.support if k in set(OrderRequest)),
+        changed_since_read=record.stale,
+    )
+
+
 def _pending(
     state: AgentStateV1,
     by_id: Mapping[int, ProductCandidate],
@@ -743,10 +794,29 @@ def _pending(
             stage=str(held.stage),
         )
     swap = state.room_swap
+    change = state.order_support.pending_change if state.order_support is not None else None
+    phone = state.order_support.phone_check if state.order_support is not None else None
     pending = PendingBrief(
         seating=seating,
         over_budget_offer=over_budget,
         options_on_screen_for_room_piece=swap.bundle_ordinal if swap is not None else None,
+        order_change=(
+            OrderChangeBrief(
+                change=str(change.change),
+                code_sent_to=change.sent_to,
+                expires_at=change.expires_at.isoformat() if change.expires_at else None,
+            )
+            if change is not None
+            else None
+        ),
+        phone_check=(
+            PhoneCheckBrief(
+                code_sent_to=phone.sent_to,
+                expires_at=phone.expires_at.isoformat() if phone.expires_at else None,
+            )
+            if phone is not None
+            else None
+        ),
     )
     return pending if pending.model_dump(exclude_none=True) else None
 

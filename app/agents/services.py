@@ -22,6 +22,7 @@ from app.services.comparison import ProductComparisonService
 from app.services.cross_sell import CompanionSearchBuilder
 from app.services.discovery import ProductDiscoveryService
 from app.services.hydration import ProductHydrationService
+from app.services.orders import OrderService
 from app.services.product_details import ProductDetailsService
 from app.services.product_display import ProductDisplayWords
 from app.services.query_understanding import QueryUnderstandingService
@@ -91,6 +92,9 @@ class AgentServices:
     best_sellers: BestSellerService | None = None
     """Which products are best sellers, asked for by the customer only."""
     support: SupportService | None = None
+    orders: OrderService | None = None
+    """A shopper's own order after purchase, read and changed through the main
+    platform as that shopper (Faysal's tools); None where not configured."""
     display: ProductDisplayWords | None = None
     looks: StockedLooks | None = None
     cross_sell_plans: CrossSellPlanCache | None = None

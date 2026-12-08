@@ -40,6 +40,7 @@ from app.integrations.salla_storefront import SallaStorefrontClient
 from app.integrations.speech_to_text import ElevenLabsTranscriber
 from app.integrations.store_knowledge import PineconeKnowledgeIndex
 from app.integrations.zory_finder import ZoryFinderClient
+from app.integrations.zory_orders import ZoryOrdersClient
 from app.orchestration.graph import NODE_ORDER, ChatGraphRunner
 from app.repositories.vocabulary_copy import VocabularyCopy
 from app.services.history_summary import HistorySummarizer
@@ -82,6 +83,9 @@ class AppResources:
     # None when Furniture Finder is not configured: the main platform's own
     # finder answers it, so one client is the whole capability.
     zory_finder: ZoryFinderClient | None = None
+    # None when orders are not configured: the main platform answers a
+    # shopper's order as that shopper, so one client is the whole capability.
+    zory_orders: ZoryOrdersClient | None = None
     # Salla's public storefront API, asked before a Salla store's cart takes
     # a product; None when that check is switched off (CLAUDE.md 36).
     salla: SallaStorefrontClient | None = None
@@ -213,6 +217,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     zory_finder: ZoryFinderClient | None = None
     if settings.furniture_finder is not None:
         zory_finder = ZoryFinderClient(settings.furniture_finder)
+    zory_orders: ZoryOrdersClient | None = None
+    if settings.store_orders is not None:
+        zory_orders = ZoryOrdersClient(settings.store_orders)
     salla = SallaStorefrontClient(settings.salla) if settings.salla.check_cart else None
     speech_to_text = (
         ElevenLabsTranscriber(settings.speech_to_text) if settings.speech_to_text else None
@@ -294,6 +301,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         upstream=settings.furniture_finder.zory_base_url if settings.furniture_finder else None,
     )
     logger.info(
+        "store_orders_configured",
+        enabled=zory_orders is not None,
+        upstream=settings.store_orders.zory_base_url if settings.store_orders else None,
+    )
+    logger.info(
         "visualization_configured",
         enabled=render_generator is not None,
         room_photos_enabled=room_checker is not None,
@@ -313,6 +325,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         chat_graph=chat_graph,
         **words.fields(),
         zory_finder=zory_finder,
+        zory_orders=zory_orders,
         salla=salla,
         render_generator=render_generator,
         render_photos=render_photos,
@@ -338,6 +351,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await knowledge_embedder.close()
         if zory_finder is not None:
             await zory_finder.close()
+        if zory_orders is not None:
+            await zory_orders.close()
         if salla is not None:
             await salla.close()
         if speech_to_text is not None:

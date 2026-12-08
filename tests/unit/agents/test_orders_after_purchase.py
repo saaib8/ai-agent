@@ -1,0 +1,751 @@
+"""A shopper's own order after purchase: the platform's answers become typed
+records, Faysal's tools keep every rule, and the brief says who the shopper is
+(CLAUDE.md 38)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import httpx
+import pytest
+from app.agents.context import ToolContext
+from app.agents.payloads import OrderShown, ProductShown
+from app.agents.tools.base import ToolOutcome, ZoryTool
+from app.agents.tools.orders import (
+    ChangeArgs,
+    CodeArgs,
+    LineArgs,
+    LineQuantity,
+    LookUpArgs,
+    PhoneArgs,
+    RequestArgs,
+    change_tool,
+    confirm_change_tool,
+    confirm_phone_tool,
+    look_up_tool,
+    my_orders_tool,
+    ordered_product_tool,
+    request_tool,
+    verify_phone_tool,
+)
+from app.agents.tools.shopping import NoArgs
+from app.agents.views import order_brief, session_brief
+from app.agents.work import ToolStatus, TurnWork
+from app.core.config import StoreOrdersSettings
+from app.core.exceptions import OrderRefusedError, OrdersUnavailableError
+from app.integrations.zory_orders import ZoryOrdersClient
+from app.schemas.agent_state import AgentStateV1
+from app.schemas.chat import ChatRequest
+from app.schemas.furniture_finder import ShopperCredentials
+from app.schemas.language import ReplyLanguage
+from app.schemas.orders import (
+    OrderChange,
+    OrderLine,
+    OrderRequest,
+    OrderSummary,
+    OrderSupportState,
+    PendingOrderChange,
+    PendingPhoneCheck,
+    ReadOrder,
+)
+from app.schemas.retailer import RetailerContext
+from app.services.agent_state import hold_order_change, hold_phone_check, remember_order
+from app.services.orders import OrderService, presentation
+from pydantic import BaseModel, SecretStr
+
+from tests.unit.agents.fakes import CONTEXT, FakeHydration, _state, agent_services, tool_context
+
+SHOPPER = ShopperCredentials(token=SecretStr("widget-token"), widget_key="ai-agent")
+SCHEMAS = cast(Any, None)
+
+SOFA_LINE = {
+    "title": "Oslo Sofa",
+    "variant": "Grey",
+    "variant_id": "4401",
+    "quantity": 1,
+    "image_url": "https://cdn/sofa.jpg",
+    "product": "0b6c-uuid",
+    "available": True,
+    "warranty_months": 12,
+    "warranty_until": "2027-01-31",
+}
+CUSHION_LINE = {
+    "title": "Cushion",
+    "variant": None,
+    "variant_id": None,
+    "quantity": 2,
+    "product": None,
+    "available": False,
+}
+PARCEL = {
+    "status": "in_transit",
+    "carrier": "Aramex",
+    "tracking_number": "123456",
+    "tracking_url": "https://aramex.test/123456",
+    "estimated_delivery_at": "2026-02-05T00:00:00+00:00",
+}
+PLATFORM_ORDER: dict[str, Any] = {
+    "order": {
+        "number": "#1052",
+        "placed_at": "2026-01-31T10:00:00+00:00",
+        "status": "shipped",
+        "payment_status": "paid",
+        "total": "1500.00",
+        "currency": "SAR",
+        "items": [SOFA_LINE, CUSHION_LINE],
+        "shipments": [PARCEL],
+        "refunds": [],
+    },
+    "can": {
+        "cancel": True,
+        "change_address": False,
+        "edit": False,
+        "return": True,
+        "exchange": False,
+    },
+    "support": ["delivery_date", "damaged", "missing"],
+}
+
+
+class FakeRepository:
+    def __init__(self, known: dict[str, int] | None = None) -> None:
+        self.known = known if known is not None else {"0b6c-uuid": 10}
+        self.asked: list[list[str]] = []
+
+    async def ids_for_public_ids(self, public_ids: Any, context: RetailerContext) -> dict[str, int]:
+        self.asked.append(list(public_ids))
+        return {k: v for k, v in self.known.items() if k in public_ids}
+
+
+class FakeClient:
+    """The platform as the service sees it: canned answers, or a refusal."""
+
+    def __init__(self, **answers: Any) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def _answer(self, step: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((step, body))
+        answer = self.answers.get(step)
+        if isinstance(answer, Exception):
+            raise answer
+        return cast(dict[str, Any], answer if answer is not None else {})
+
+    async def lookup(
+        self, shopper: Any, *, order_number: str, contact: str | None
+    ) -> dict[str, Any]:
+        return await self._answer("lookup", {"order_number": order_number, "contact": contact})
+
+    async def mine(self, shopper: Any) -> dict[str, Any]:
+        return await self._answer("mine", {})
+
+    async def phone_challenge(self, shopper: Any, *, phone: str) -> dict[str, Any]:
+        return await self._answer("phone", {"phone": phone})
+
+    async def phone_verify(self, shopper: Any, *, challenge_id: str, code: str) -> dict[str, Any]:
+        return await self._answer("phone_verify", {"challenge_id": challenge_id, "code": code})
+
+    async def start_change(self, shopper: Any, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._answer("change", body)
+
+    async def confirm_change(self, shopper: Any, *, request_id: str, code: str) -> dict[str, Any]:
+        return await self._answer("confirm", {"request_id": request_id, "code": code})
+
+    async def ticket(self, shopper: Any, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._answer("ticket", body)
+
+
+def _service(client: FakeClient, repository: FakeRepository | None = None) -> OrderService:
+    return OrderService(cast(Any, client), cast(Any, repository or FakeRepository()))
+
+
+def refusal(code: str, detail: str = "No.", arabic: str = "لا.") -> OrderRefusedError:
+    return OrderRefusedError(refusal=code, detail=detail, detail_arabic=arabic, status=404)
+
+
+async def _record(client: FakeClient | None = None) -> OrderSupportState:
+    service = _service(client or FakeClient(lookup=PLATFORM_ORDER))
+    return await service.look_up(SHOPPER, CONTEXT, order_number="1052", contact="ali@example.com")
+
+
+def _dump(model: BaseModel) -> str:
+    return json.dumps(model.model_dump(mode="json"), ensure_ascii=False)
+
+
+# ── the service ─────────────────────────────────────────────────────────────
+
+
+async def test_the_platforms_order_becomes_a_record_tied_to_our_catalog() -> None:
+    repository = FakeRepository()
+    service = _service(FakeClient(lookup=PLATFORM_ORDER), repository)
+    record = await service.look_up(SHOPPER, CONTEXT, order_number="1052", contact="ali@example.com")
+
+    assert record.order is not None and record.order.number == "#1052"
+    sofa, cushion = record.order.items
+    assert (sofa.product_id, sofa.available, sofa.variant_id) == (10, True, "4401")
+    assert sofa.warranty_until == "2027-01-31"
+    # A line the catalog does not know is not "available" here whatever the platform said.
+    assert (cushion.product_id, cushion.available, cushion.variant_id) == (None, False, None)
+    assert repository.asked == [["0b6c-uuid"]]
+    assert record.can == {
+        "cancel": True,
+        "change_address": False,
+        "edit": False,
+        "return": True,
+        "exchange": False,
+    }
+    assert record.support == ("delivery_date", "damaged", "missing")
+    assert record.contact == "ali@example.com"
+    assert record.order.shipments[0].tracking_url == "https://aramex.test/123456"
+
+
+async def test_the_order_card_names_lines_by_position_and_nothing_by_id() -> None:
+    card = presentation(await _record())
+
+    assert card is not None
+    assert [(i.position, i.title, i.available) for i in card.items] == [
+        (1, "Oslo Sofa", True),
+        (2, "Cushion", False),
+    ]
+    assert card.changes_possible_here == ("cancel", "return")
+    assert card.requests_to_the_store == ("delivery_date", "damaged", "missing")
+    assert "4401" not in _dump(card) and "0b6c" not in _dump(card)
+    assert presentation(OrderSupportState()) is None
+
+
+async def test_a_change_is_sent_with_the_platforms_own_line_names() -> None:
+    client = FakeClient(
+        lookup=PLATFORM_ORDER,
+        change={
+            "request_id": "req-1",
+            "sent_to": "a***@example.com",
+            "expires_at": "2026-02-01T10:10:00+00:00",
+            "price": {"new_total": "1200.00", "currency": "SAR", "to_refund": "300.00"},
+        },
+    )
+    record = await _record(client)
+    pending = await _service(client).start_change(
+        SHOPPER,
+        record,
+        change=OrderChange.RETURN,
+        items=(("4401", 1),),
+        reason="too big",
+        reason_code="too_big",
+    )
+
+    assert client.calls[-1] == (
+        "change",
+        {
+            "order_number": "#1052",
+            "change": "return",
+            "contact": "ali@example.com",
+            "items": [{"variant_id": "4401", "quantity": 1}],
+            "reason": "too big",
+            "reason_code": "too_big",
+        },
+    )
+    assert (pending.request_id, pending.sent_to) == ("req-1", "a***@example.com")
+    assert pending.change is OrderChange.RETURN
+    assert pending.price is not None and pending.price.to_refund == "300.00"
+    assert pending.expires_at == datetime(2026, 2, 1, 10, 10, tzinfo=UTC)
+
+
+async def test_a_proved_shopper_sends_no_contact() -> None:
+    client = FakeClient(lookup=PLATFORM_ORDER, change={"request_id": "r"})
+    service = _service(client)
+    record = await service.look_up(SHOPPER, CONTEXT, order_number="1052", contact=None)
+    await service.start_change(SHOPPER, record, change=OrderChange.CANCEL)
+    assert "contact" not in client.calls[-1][1] and client.calls[0][1]["contact"] is None
+
+
+# ── the client ──────────────────────────────────────────────────────────────
+
+
+def _client(handler: Any) -> ZoryOrdersClient:
+    return ZoryOrdersClient(
+        StoreOrdersSettings(zory_base_url="https://zory.test"),
+        transport=httpx.MockTransport(handler),
+    )
+
+
+async def test_the_client_runs_as_the_shopper_and_leaves_an_empty_contact_out() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"order": {"number": "#1"}, "can": {}, "support": []})
+
+    answer = await _client(handler).lookup(SHOPPER, order_number="#1", contact=None)
+    assert answer["order"]["number"] == "#1"
+    (request,) = seen
+    assert request.url.path == "/ecommerce-stores/orders/lookup/"
+    assert request.headers["Authorization"] == "Bearer widget-token"
+    assert request.headers["X-Zory-Widget-Key"] == "ai-agent"
+    assert json.loads(request.content) == {"order_number": "#1"}
+
+
+async def test_a_platform_refusal_keeps_its_code_and_words() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "code": "identity_required",
+                "detail": "Sign in or verify.",
+                "detail_arabic": "سجّل.",
+            },
+        )
+
+    with pytest.raises(OrderRefusedError) as caught:
+        await _client(handler).lookup(SHOPPER, order_number="#1", contact=None)
+    assert caught.value.refusal == "identity_required"
+    assert (caught.value.detail, caught.value.detail_arabic) == ("Sign in or verify.", "سجّل.")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(502, text="<html>bad gateway</html>"),
+        httpx.Response(500, json={"detail": "crash"}),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, json=[1, 2]),
+    ],
+)
+async def test_anything_that_is_not_the_platforms_answer_is_an_outage(
+    answer: httpx.Response,
+) -> None:
+    with pytest.raises(OrdersUnavailableError):
+        await _client(lambda request: answer).mine(SHOPPER)
+
+
+async def test_an_unreachable_platform_is_an_outage() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    with pytest.raises(OrdersUnavailableError):
+        await _client(handler).mine(SHOPPER)
+
+
+# ── Faysal's tools ──────────────────────────────────────────────────────────
+
+
+def _tools_context(
+    client: FakeClient | None,
+    *,
+    shopper: Any = SHOPPER,
+    identity: str | None = "anonymous",
+    **extra: Any,
+) -> ToolContext:
+    services = agent_services(hydration=FakeHydration(available=(10,)))
+    orders = _service(client) if client is not None else None
+    return tool_context(
+        replace(services, orders=orders), shopper=shopper, shopper_identity=identity, **extra
+    )
+
+
+async def _run(
+    tool: ZoryTool[Any], args: BaseModel, context: ToolContext, work: TurnWork
+) -> ToolOutcome:
+    assert tool.handler is not None
+    return await tool.handler(args, context, work)
+
+
+def _calls(context: ToolContext) -> list[str]:
+    return [step for step, _ in cast(Any, context.services.orders)._client.calls]
+
+
+async def _looked_up(
+    client: FakeClient | None = None, **context_extra: Any
+) -> tuple[ToolContext, TurnWork]:
+    client = client or FakeClient(lookup=PLATFORM_ORDER)
+    context = _tools_context(client, **context_extra)
+    work = TurnWork.starting(_state())
+    outcome = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052", contact="ali@example.com"),
+        context,
+        work,
+    )
+    assert outcome.status is ToolStatus.OK, outcome
+    assert outcome.state is not None
+    work.staged = outcome.state
+    return context, work
+
+
+def _staged(outcome: ToolOutcome) -> AgentStateV1:
+    assert outcome.state is not None
+    return outcome.state
+
+
+async def test_without_the_platform_or_a_shopper_nothing_is_looked_up() -> None:
+    args = LookUpArgs(order_number="1052", contact="ali@example.com")
+    work = TurnWork.starting(_state())
+    off = await _run(look_up_tool(SCHEMAS), args, _tools_context(None), work)
+    assert (off.status, off.code) == (ToolStatus.REFUSED, "orders_not_available_here")
+    console = await _run(
+        look_up_tool(SCHEMAS), args, _tools_context(FakeClient(), shopper=None), work
+    )
+    assert (console.status, console.code) == (ToolStatus.REFUSED, "sign_in_required")
+
+
+async def test_a_looked_up_order_is_kept_shown_and_told_without_ids() -> None:
+    _, work = await _looked_up()
+    record = work.staged.order_support
+    assert record is not None and record.order is not None and record.order.number == "#1052"
+    brief = order_brief(work.staged)
+    assert brief is not None
+    assert [(line.position, line.still_sold_here) for line in brief.lines] == [
+        (1, True),
+        (2, False),
+    ]
+    assert brief.changes_possible_here == ("cancel", "return")
+    assert brief.only_the_store_can == ("change_address", "edit", "exchange")
+    assert "4401" not in _dump(brief) and "ali@example.com" not in _dump(brief)
+
+
+async def test_identity_required_names_the_two_ways_in() -> None:
+    client = FakeClient(lookup=refusal("identity_required", "Sign in or verify your phone."))
+    outcome = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052"),
+        _tools_context(client),
+        TurnWork.starting(_state()),
+    )
+    assert (outcome.status, outcome.code) == (ToolStatus.REFUSED, "identity_required")
+    # The two ways in are the brief's shopper_identity and the sign-in button code draws.
+    assert outcome.facts == {"store_says": "Sign in or verify your phone."}
+
+
+async def test_the_platforms_words_come_in_the_replys_language() -> None:
+    client = FakeClient(lookup=refusal("order_not_found", "No order.", "لا يوجد طلب."))
+    outcome = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052", contact="x@y.z"),
+        _tools_context(client, language=ReplyLanguage.AR),
+        TurnWork.starting(_state()),
+    )
+    assert outcome.code == "order_not_found" and outcome.facts == {"store_says": "لا يوجد طلب."}
+
+
+async def test_a_phone_is_proved_in_two_steps_and_one_order_is_shown_at_once() -> None:
+    client = FakeClient(
+        phone={
+            "challenge_id": "ch-1",
+            "sent_to": "+966*****4567",
+            "expires_at": "2026-02-01T10:05:00+00:00",
+        },
+        phone_verify={
+            "orders": [
+                {
+                    "number": "#1052",
+                    "status": "shipped",
+                    "items": [{"title": "Oslo Sofa", "quantity": 1}],
+                }
+            ],
+            "lookup": PLATFORM_ORDER,
+            "phone_verified": True,
+        },
+    )
+    context = _tools_context(client)
+    work = TurnWork.starting(_state())
+    sent = await _run(
+        verify_phone_tool(SCHEMAS), PhoneArgs(phone="+966 55 123 4567"), context, work
+    )
+    assert sent.status is ToolStatus.OK and sent.facts is not None
+    assert sent.facts["code_sent_to"] == "+966*****4567"
+    record = _staged(sent).order_support
+    assert record is not None and record.phone_check == PendingPhoneCheck(
+        challenge_id="ch-1",
+        sent_to="+966*****4567",
+        expires_at=datetime(2026, 2, 1, 10, 5, tzinfo=UTC),
+    )
+    # Nothing about the number itself reaches the model.
+    assert "551234567" not in json.dumps(dict(sent.facts))
+    work.staged = _staged(sent)
+
+    done = await _run(confirm_phone_tool(SCHEMAS), CodeArgs(code=" 123456 "), context, work)
+    assert done.status is ToolStatus.OK and done.facts is not None
+    assert client.calls[1] == ("phone_verify", {"challenge_id": "ch-1", "code": "123456"})
+    assert done.facts["phone_verified"] is True and done.facts["number"] == "#1052"
+    assert isinstance(done.payload, OrderShown)
+    record = _staged(done).order_support
+    assert record is not None and record.phone_check is None
+    assert [o.number for o in record.orders_listed] == ["#1052"]
+    # The one order came read whole with the verify: no second platform call.
+    assert [step for step, _ in client.calls] == ["phone", "phone_verify"]
+
+
+async def test_a_wrong_code_keeps_the_check_open_and_a_dead_one_closes_it() -> None:
+    state = hold_phone_check(
+        _state(), PendingPhoneCheck(challenge_id="ch-1", sent_to="+966*****4567")
+    )
+    wrong = _tools_context(FakeClient(phone_verify=refusal("code_incorrect")))
+    outcome = await _run(
+        confirm_phone_tool(SCHEMAS), CodeArgs(code="000000"), wrong, TurnWork.starting(state)
+    )
+    assert (outcome.status, outcome.code, outcome.state) == (
+        ToolStatus.REFUSED,
+        "code_incorrect",
+        None,
+    )
+
+    expired = _tools_context(FakeClient(phone_verify=refusal("code_expired")))
+    outcome = await _run(
+        confirm_phone_tool(SCHEMAS), CodeArgs(code="000000"), expired, TurnWork.starting(state)
+    )
+    assert outcome.code == "code_expired"
+    record = _staged(outcome).order_support
+    assert record is not None and record.phone_check is None
+
+    nothing = await _run(
+        confirm_phone_tool(SCHEMAS), CodeArgs(code="000000"), wrong, TurnWork.starting(_state())
+    )
+    assert nothing.code == "no_code_was_sent"
+
+
+async def test_my_orders_lists_what_was_proved_before() -> None:
+    listed = {
+        "orders": [
+            {"number": "#1052", "last_seen": "2026-02-01T00:00:00+00:00"},
+            {"number": "#1040"},
+        ]
+    }
+    context = _tools_context(FakeClient(mine=listed))
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    assert outcome.facts == {"orders_on_record": ["#1052", "#1040"]} and outcome.payload is None
+    brief = await session_brief(context.services, _staged(outcome), context)
+    assert brief.orders_on_record == ("#1052", "#1040") and brief.shopper_identity == "anonymous"
+
+    one = _tools_context(
+        FakeClient(mine={"orders": [{"number": "#1052"}], "lookup": PLATFORM_ORDER})
+    )
+    found = await _run(my_orders_tool(SCHEMAS), NoArgs(), one, TurnWork.starting(_state()))
+    assert isinstance(found.payload, OrderShown) and found.facts is not None
+    assert found.facts["number"] == "#1052" and found.facts["orders_on_record"] == ["#1052"]
+
+    empty = _tools_context(FakeClient(mine={"orders": []}))
+    none = await _run(my_orders_tool(SCHEMAS), NoArgs(), empty, TurnWork.starting(_state()))
+    assert none.code == "no_orders_on_record"
+
+
+async def test_a_change_needs_the_customers_yes_and_a_change_the_platform_allows() -> None:
+    context, work = await _looked_up()
+    not_yet = await _run(
+        change_tool(SCHEMAS),
+        ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=False),
+        context,
+        work,
+    )
+    assert (not_yet.status, not_yet.code) == (ToolStatus.REFUSED, "needs_customer_yes")
+    edit = ChangeArgs(
+        change=OrderChange.EDIT,
+        customer_confirmed=True,
+        lines=[LineQuantity(position=1, quantity=0)],
+    )
+    not_allowed = await _run(change_tool(SCHEMAS), edit, context, work)
+    assert not_allowed.code == "change_not_allowed"
+    assert not_allowed.facts == {
+        "changes_possible_here": ["cancel", "return"],
+        "only_the_store_can": True,
+    }
+    # Nothing reached the platform.
+    assert _calls(context) == ["lookup"]
+
+
+async def test_a_return_names_lines_by_position_and_waits_on_the_code() -> None:
+    client = FakeClient(
+        lookup=PLATFORM_ORDER, change={"request_id": "req-1", "sent_to": "a***@example.com"}
+    )
+    context, work = await _looked_up(client)
+    unnamed = ChangeArgs(
+        change=OrderChange.RETURN,
+        customer_confirmed=True,
+        reason="too big",
+        lines=[LineQuantity(position=2, quantity=1)],
+    )
+    assert (
+        await _run(change_tool(SCHEMAS), unnamed, context, work)
+    ).code == "line_cannot_be_named_to_the_store"
+    named = unnamed.model_copy(
+        update={"lines": [LineQuantity(position=1, quantity=1)], "reason_code": "too_big"}
+    )
+    outcome = await _run(change_tool(SCHEMAS), named, context, work)
+    assert outcome.status is ToolStatus.OK
+    assert outcome.facts == {"change": "return", "code_sent_to": "a***@example.com"}
+    assert client.calls[-1][1]["items"] == [{"variant_id": "4401", "quantity": 1}]
+    record = _staged(outcome).order_support
+    assert record is not None and record.pending_change == PendingOrderChange(
+        request_id="req-1", change=OrderChange.RETURN, sent_to="a***@example.com"
+    )
+    brief = await session_brief(context.services, _staged(outcome), context)
+    assert brief.pending is not None and brief.pending.order_change is not None
+    assert brief.pending.order_change.change == "return"
+
+
+async def test_the_code_makes_the_change_and_the_order_is_then_stale() -> None:
+    confirmed = {"change": "return", "order_number": "#1052", "done": True, "status": "requested"}
+    client = FakeClient(lookup=PLATFORM_ORDER, confirm=confirmed)
+    context, work = await _looked_up(client)
+    work.staged = hold_order_change(
+        work.staged,
+        PendingOrderChange(request_id="req-1", change=OrderChange.RETURN, sent_to="a***"),
+    )
+    outcome = await _run(confirm_change_tool(SCHEMAS), CodeArgs(code="123456"), context, work)
+    assert outcome.facts == {
+        "change": "return",
+        "done": True,
+        "status": "requested",
+        "look_up_again_before_stating_status": True,
+    }
+    assert client.calls[-1] == ("confirm", {"request_id": "req-1", "code": "123456"})
+    state = _staged(outcome)
+    record = state.order_support
+    assert record is not None and (record.pending_change, record.stale, record.can) == (
+        None,
+        True,
+        {},
+    )
+    brief = order_brief(state)
+    assert brief is not None and brief.changed_since_read and brief.changes_possible_here == ()
+    # Stale: another change waits for a fresh read.
+    again = await _run(
+        change_tool(SCHEMAS),
+        ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True),
+        context,
+        TurnWork.starting(state),
+    )
+    assert again.code == "order_changed_look_it_up_again"
+
+
+async def test_a_request_to_the_store_only_for_a_listed_kind_and_on_a_yes() -> None:
+    client = FakeClient(
+        lookup=PLATFORM_ORDER,
+        ticket={
+            "sent": True,
+            "message": "Sent on WhatsApp.",
+            "message_arabic": "أُرسل عبر واتساب.",
+            "channel": "whatsapp",
+        },
+    )
+    context, work = await _looked_up(client, language=ReplyLanguage.AR, session_id="chat-1")
+    base: dict[str, Any] = {
+        "note": "The leg arrived cracked",
+        "reply_channel": "whatsapp",
+        "reply_contact": "+966551234567",
+    }
+    not_listed = RequestArgs(kind=OrderRequest.INSTALLATION, customer_confirmed=True, **base)
+    assert (await _run(request_tool(SCHEMAS), not_listed, context, work)).code == (
+        "request_not_possible_for_this_order"
+    )
+    not_yet = RequestArgs(kind=OrderRequest.DAMAGED, customer_confirmed=False, **base)
+    assert (await _run(request_tool(SCHEMAS), not_yet, context, work)).code == "needs_customer_yes"
+    damaged = RequestArgs(
+        kind=OrderRequest.DAMAGED,
+        customer_confirmed=True,
+        lines=[LineQuantity(position=1, quantity=1)],
+        **base,
+    )
+    sent = await _run(request_tool(SCHEMAS), damaged, context, work)
+    assert sent.facts == {"sent": True, "kind": "damaged", "tell_them": "أُرسل عبر واتساب."}
+    assert client.calls[-1] == (
+        "ticket",
+        {
+            "order_number": "#1052",
+            "kind": "damaged",
+            "note": "The leg arrived cracked",
+            "reply_channel": "whatsapp",
+            "reply_contact": "+966551234567",
+            "contact": "ali@example.com",
+            "items": [{"variant_id": "4401", "quantity": 1}],
+            "session_id": "chat-1",
+        },
+    )
+
+
+async def test_a_line_still_sold_is_shown_and_put_in_focus() -> None:
+    context, work = await _looked_up()
+    shown = await _run(ordered_product_tool(SCHEMAS), LineArgs(position=1), context, work)
+    assert shown.status is ToolStatus.OK and isinstance(shown.payload, ProductShown)
+    assert shown.facts is not None
+    assert (shown.facts["ordered_quantity"], shown.facts["warranty_until"]) == (1, "2027-01-31")
+    assert _staged(shown).product_interaction.focused_product_id == 10
+
+    gone = await _run(ordered_product_tool(SCHEMAS), LineArgs(position=2), context, work)
+    assert (gone.status, gone.code) == (ToolStatus.REFUSED, "no_longer_sold_here")
+    assert gone.facts == {"line": "Cushion"}
+
+    none = await _run(ordered_product_tool(SCHEMAS), LineArgs(position=3), context, work)
+    assert none.code == "no_such_line" and none.facts == {"lines_on_order": 2}
+
+
+# ── the brief and the request ───────────────────────────────────────────────
+
+
+async def test_a_phone_check_alone_is_pending_not_an_order() -> None:
+    state = hold_phone_check(
+        _state(), PendingPhoneCheck(challenge_id="ch-1", sent_to="+966*****4567")
+    )
+    context = _tools_context(FakeClient(), identity="phone_verified")
+    brief = await session_brief(context.services, state, context)
+    assert brief.order is None and brief.shopper_identity == "phone_verified"
+    assert brief.pending is not None and brief.pending.phone_check is not None
+    assert brief.pending.phone_check.code_sent_to == "+966*****4567"
+    assert "ch-1" not in json.dumps(brief.context())
+
+
+def test_remembering_an_order_replaces_the_last_and_its_waiting_code() -> None:
+    order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
+    first = remember_order(_state(), OrderSupportState(order=order))
+    held = hold_order_change(
+        first, PendingOrderChange(request_id="r", change=OrderChange.CANCEL, sent_to="a***")
+    )
+    second = remember_order(
+        held, OrderSupportState(order=order.model_copy(update={"number": "#2"}))
+    )
+    record = second.order_support
+    assert record is not None and record.order is not None
+    assert record.order.number == "#2" and record.pending_change is None
+
+
+def test_the_gateway_may_say_who_the_shopper_is() -> None:
+    request = ChatRequest(
+        session_id="s1",
+        store_id=50,
+        message="where is my order?",
+        shopper_identity="phone_verified",
+    )
+    assert request.shopper_identity == "phone_verified"
+    with pytest.raises(ValueError):
+        ChatRequest(session_id="s1", store_id=50, message="hi", shopper_identity="admin")
+    assert OrderSummary(number="#1", items=("1 x Sofa",)).items == ("1 x Sofa",)
+
+
+async def test_a_verified_phone_whose_store_cannot_be_read_spends_the_code() -> None:
+    client = FakeClient(
+        phone_verify={
+            "orders": [],
+            "orders_unavailable": "store_unreachable",
+            "phone_verified": True,
+        }
+    )
+    state = hold_phone_check(
+        _state(), PendingPhoneCheck(challenge_id="ch-1", sent_to="+966*****4567")
+    )
+    outcome = await _run(
+        confirm_phone_tool(SCHEMAS),
+        CodeArgs(code="167166"),
+        _tools_context(client),
+        TurnWork.starting(state),
+    )
+    assert (
+        outcome.status is ToolStatus.OK and outcome.code == "phone_verified_but_store_unreachable"
+    )
+    assert outcome.facts == {
+        "phone_verified": True,
+        "orders_placed_with_it": [],
+        "store_answer": "store_unreachable",
+    }
+    record = _staged(outcome).order_support
+    assert record is not None and record.phone_check is None and record.orders_listed == ()

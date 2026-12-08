@@ -16,6 +16,7 @@ from app.agents.payloads import (
     GridChip,
     KnowledgeShown,
     OptionsShown,
+    OrderShown,
     PhotoPiecesShown,
     ProductShown,
     RenderShown,
@@ -30,6 +31,7 @@ from app.agents.work import ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import ORDER_TOOLS
 from app.schemas.product_action import CompanionAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.text_choice import TextReplyChoice
@@ -38,7 +40,7 @@ from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
 from app.services.room_cart import room_in_cart
 from app.services.seating_presentation import present_seating_solution
-from app.services.support_channels import channels_for
+from app.services.support_channels import channels_for, sign_in_for
 
 _REVIEWED_BEFORE_SHOWN = frozenset({"design_room"})
 """Tools whose result is checked by the agent before the customer sees it."""
@@ -52,6 +54,7 @@ _SHOWN_AS: dict[str, tuple[type, ...]] = {
     "cart": (SelectionShown,),
     "liked": (SelectionShown,),
     "render": (RenderShown,),
+    "order": (OrderShown,),
     "unchanged": (),
 }
 
@@ -91,6 +94,7 @@ def presentation(
     choices: Sequence[TextReplyChoice],
     language: ReplyLanguage,
     show: str | None = None,
+    shopper_identity: str | None = None,
 ) -> ChatPresentation | None:
     """`choices` are the reply's chips as the customer receives them - only
     those that answer a question the reply asks. `show` is what the replying
@@ -173,6 +177,8 @@ def presentation(
             fields.update(seating_bundles=present_seating_solution(solution))
         case RenderShown(render=render):
             fields.update(render=render)
+        case OrderShown(order=order):
+            fields.update(order=order)
         case _:
             pass
     if form is not None:
@@ -183,6 +189,10 @@ def presentation(
     if support is not None:
         offered = support.support
         fields["support"] = channels_for(offered.contacts, language, handover=offered.handover)
+    if shopper_identity == "anonymous" and any(r.tool in ORDER_TOOLS for r in work.records):
+        # A turn about an order from a shopper the store does not know: the
+        # way in is the store's own sign-in, drawn by code, never by a model.
+        fields["sign_in"] = sign_in_for(language)
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the
