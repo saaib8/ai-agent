@@ -5,7 +5,7 @@ Status (2026-12-07): **backend built, uncommitted** in `~/mesaky/backend`
 `app/schemas/orders.py`, `app/integrations/zory_orders.py`,
 `app/services/orders.py`, `app/agents/tools/orders.py` (nine Faysal tools),
 `shopper_identity` from the request into the tool context and the brief, the
-sign-in button (`presentation.sign_in`), the console `OrderCard`, and
+order-access card (`presentation.order_access`), the console `OrderCard`, and
 `tests/unit/agents/test_orders_after_purchase.py`. Ruff, the order tests and the
 tool-rule tests pass; mypy reports nothing in the files touched (older test
 files carry pre-existing errors). Walked end to end on 2026-12-07 against a
@@ -100,7 +100,10 @@ the orders they proved by number before. One order comes read whole in the
 same answer (`lookup`), several are offered by number, and only when none is
 found does Faysal ask for the order number and the email or phone the order
 was placed with. The "Sign in to the store" button is drawn by code
-(`presentation.sign_in`) when an anonymous shopper's turn ran an order tool.
+(`presentation.order_access`: sign in, or verify a phone) when an anonymous
+shopper's turn ran an order tool. The widget does both itself - the store's
+sign-in, or the platform's phone endpoints called directly - so the number and
+the code never pass through the chat (widget contract 6.3).
 
 ### Logged in to the store but not to the widget
 

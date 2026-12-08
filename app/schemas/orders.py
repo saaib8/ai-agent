@@ -245,10 +245,14 @@ class OrderPresentation(_Frozen):
     requests_to_the_store: tuple[str, ...] = ()
 
 
-class SignInPresentation(_Frozen):
-    """A "Sign in to the store" button beneath the reply: the agent signs nobody
-    in, the widget opens its own store sign-in (Continue with Salla) and sends
-    the next turn with the new session (docs/widget-display-contract.md 6.3)."""
+class OrderAccessPresentation(_Frozen):
+    """The two ways in for an anonymous shopper asking about an order, drawn as
+    a card beneath the reply: the store's own sign-in, or a phone verified by
+    code. The agent signs nobody in and never sees the code: the widget opens
+    the store sign-in, or calls the platform's phone endpoints itself, and the
+    next turn comes as a signed-in or phone-verified shopper
+    (docs/widget-display-contract.md 6.3)."""
 
     reason: Literal["orders"] = "orders"
-    label: str = Field(min_length=1, max_length=60)
+    sign_in_label: str = Field(min_length=1, max_length=60)
+    phone_label: str = Field(min_length=1, max_length=60)

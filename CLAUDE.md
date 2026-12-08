@@ -3071,11 +3071,13 @@ the email or phone it was placed with. Plan and decisions:
   shown at once, several are offered by number, and only when none is found
   does Faysal ask for the order number and the email or phone it was placed
   with. An anonymous shopper is first offered two ways in - sign in to the
-  store (a button code draws beneath the reply, `presentation.sign_in`; the
-  agent signs nobody in) or verify a phone: the platform sends a code to it
-  (`orders/phone/challenge`) and, once given back (`orders/phone/verify`),
-  keeps the phone on their visitor record and answers the orders placed with
-  it. Every order shown is remembered for them (`orders/mine`), so the next
+  store, or verify a phone - a card code draws beneath the reply
+  (`presentation.order_access`); the widget does both itself: it opens the
+  store's sign-in, or calls the platform's `orders/phone/challenge` and
+  `orders/phone/verify` directly, so the number and the code never pass
+  through the chat or the agent, and the next turn comes as a signed-in or
+  phone-verified shopper. The agent's own `verify_phone_for_orders` and
+  `confirm_phone_code` remain for a client with no card. Every order shown is remembered for them (`orders/mine`), so the next
   question about it needs no contact at all. An anonymous shopper with nothing
   proved who gives no contact is the platform's `identity_required`; typing the
   number with the contact still works for anyone.

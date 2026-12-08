@@ -34,7 +34,7 @@ from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import OrderPresentation, SignInPresentation
+from app.schemas.orders import OrderAccessPresentation, OrderPresentation
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
@@ -385,10 +385,10 @@ class ChatPresentation(BaseModel):
     store (CLAUDE.md 38). Drawn as an order card; a client without one shows the
     reply alone, which already says what matters."""
 
-    sign_in: SignInPresentation | None = None
-    """A "Sign in to the store" button beneath the reply, for an anonymous
-    shopper who wants their orders: the widget opens its own store sign-in and
-    sends the next turn with the new session (CLAUDE.md 38)."""
+    order_access: OrderAccessPresentation | None = None
+    """For an anonymous shopper who wants their orders: a card with the two ways
+    in, the store's sign-in and a phone verified by code - both the widget's own
+    calls, never the chat's (CLAUDE.md 38, widget contract 6.3)."""
 
     support: SupportPresentation | None = None
     """The store's own support channels beneath the reply - WhatsApp, email -

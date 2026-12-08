@@ -480,92 +480,63 @@ The agent reads orders only as the shopper, so the widget must be signed in and
 the gateway must forward the three `X-Zory-Widget-*` headers on every chat turn
 (it already does for chat, section 5). The console cannot look orders up.
 
-## 6.3 Who the shopper is, and a sign-in button (new, 2026-12-07)
+## 6.3 Who the shopper is, and the two ways in (2026-12-08)
 
 The gateway tells the agent who the shopper is on every chat turn
-(`shopper_identity`: `anonymous`, `signed_in` or `phone_verified`, from the
-widget token - the widget sends nothing for it). An anonymous shopper who asks
-about an order is offered two ways in, in one reply: a chip to verify their
-phone (typed into the chat, code and all - nothing for the widget to do) and
-`presentation.sign_in` (`SignInPresentation`: `reason: "orders"`, `label` in
-the reply's language). Draw `sign_in` as a button beneath the reply that opens
-the widget's own store sign-in (Continue with Salla); once signed in, send the
-customer's next message with the new session as usual - the agent then needs
-only the order number. A client that does not draw it loses only that shortcut.
+(`shopper_identity`: `anonymous`, `signed_in` or `phone_verified`, read from
+the widget token - the widget sends nothing for it). A signed-in or
+phone-verified shopper is asked nothing: the agent finds their orders by the
+contacts the store knows for them.
 
-## 6.4 Order access cards: sign in, phone, code (contract, 2026-12-07)
-
-The phone number and the one-time code must not be typed into the chat, so
-they never appear as the shopper's bubbles or in the conversation history.
-They travel as a typed action, like the room form (6.1), and the server tells
-the widget which card to draw. Server side to be built against this contract.
-
-**What the server sends.** `presentation.order_access`, one of three steps,
-every label already in the reply's language:
+An anonymous shopper who asks about an order gets `presentation.order_access`
+beneath the reply (`OrderAccessPresentation`, labels in the reply's language):
 
 ```json
-{"step": "choose",
- "sign_in": {"label": "Sign in to the store"},
- "phone":   {"label": "Verify the phone number used for my order"}}
-
-{"step": "phone",
- "label": "Phone number used for the order",
- "placeholder": "+966 5x xxx xxxx",
- "submit_label": "Send me a code",
- "back_label": "Cancel"}
-
-{"step": "code",
- "code_sent_to": "+966*****4567",
- "expires_at": "2026-12-07T14:10:00+00:00",
- "label": "Enter the code we sent",
- "submit_label": "Verify",
- "resend_label": "Send a new code",
- "resend_after": "2026-12-07T14:06:00+00:00"}
+{"reason": "orders",
+ "sign_in_label": "Sign in to the store",
+ "phone_label": "Verify the phone number used for my order"}
 ```
 
-`choose` comes when an anonymous shopper asks about an order; `phone` after
-they choose the phone; `code` while a code is pending on the session, on
-every reply until it is verified, expired or given up. A signed-in or
-phone-verified shopper never gets one: the gateway tells the agent who they
-are. The field replaces `presentation.sign_in` of 6.3.
+Draw it as a card with those two buttons. Both are the widget's own work; the
+chat and the agent are not involved, so the phone number and the code never
+appear in the conversation and cost no model call:
 
-**What the widget sends back.** `order_action` on `POST /api/widgets/ai-agent/chat/`,
-beside `session_id` and a `message` the widget writes itself (never the
-number or the code):
+- **Sign in to the store**: open the widget's own store sign-in (Continue with
+  Salla, `POST /api/widgets/auth/salla/`). The backend keeps the customer's
+  mobile and email as proved contacts. Send the shopper's next message with
+  the new token; the gateway then says `signed_in` and the agent finds the
+  orders placed with those contacts.
+- **Verify my phone**: show a phone input, then a code input, and call the
+  platform directly with the widget's bearer token and the usual
+  `X-Zory-*` headers (section 5):
 
-```json
-{"session_id": "...", "message": "Verify my phone", "order_action": {"kind": "phone", "phone": "+966551234567"}}
-{"session_id": "...", "message": "Code entered",     "order_action": {"kind": "code", "code": "167166"}}
-{"session_id": "...", "message": "Send a new code",  "order_action": {"kind": "resend"}}
-{"session_id": "...", "message": "Cancel",           "order_action": {"kind": "cancel"}}
+```text
+POST /ecommerce-stores/orders/phone/challenge/   {"phone": "+966 55 123 4567"}
+  -> {"challenge_id", "sent_to": "+966*****4567", "expires_at"}
+POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "lookup"?: {...the one order whole...},
+      "orders_unavailable"?: "store_unreachable", "phone_verified": true}
 ```
 
-The `message` is what the transcript shows for the tap; the agent reads only
-the action. `sign_in` is not an action: the widget opens its own store
-sign-in (Continue with Salla), then sends the shopper's next message with the
-new token, and the server sees `signed_in` from the gateway.
+  The code goes to the number on WhatsApp. Refusals are the platform's
+  `{code, detail, detail_arabic}`: `invalid_phone`, `code_recently_sent`
+  (60 s before a resend; call `challenge` again for a new code),
+  `code_not_sent`, `code_incorrect` (let them retry), `code_expired` and
+  `too_many_code_attempts` (offer a new code), `verification_not_found`.
+  Once `phone_verified` is true, send the shopper's next chat message as
+  usual: the gateway says `phone_verified`, and the agent lists or shows the
+  orders. The widget may ignore the `orders` in the verify answer; the chat
+  reply will show them.
+
+A client with no card can still let the shopper type the number and the code
+into the chat: the agent's `verify_phone_for_orders` and `confirm_phone_code`
+handle that, with the code then visible in the transcript.
 
 **Where in the widget** (branch `ai-agent-widget`, `frontend/src/widget/`):
-
-- `types.ts`: add `OrderAccess` (the three steps above) to the presentation
-  type and `OrderAction` to the request type.
-- `useAgent.ts` `send(...)`: accept an `order` option and put it on the body
-  as `order_action`, exactly as `product_action` is added today (line ~146).
-- `components/AssistantTurn.tsx`: beneath the reply, where the support
-  buttons and the room form are drawn, render `presentation.order_access`:
-  `choose` as two buttons; `phone` as one phone input with submit and cancel;
-  `code` as a 6-digit input with submit, a disabled "Send a new code" until
-  `resend_after`, and a countdown to `expires_at`. The card belongs to the
-  latest reply only; an older turn's card is not interactive.
-- `components/Composer.tsx`: while a `phone` or `code` card is shown, the
-  composer stays usable - a typed message still works - but the card is the
-  expected way in.
-- Keep drawing `presentation.order` (6.2) as the order card.
-
-**Errors.** A refusal comes back as an ordinary reply (the agent words it) with
-the same `order_access` step repeated, so the card stays: wrong code -> the
-`code` card again; expired -> the `code` card with resend enabled; an invalid
-phone -> the `phone` card again. No new error shapes.
+`types.ts` for `OrderAccessPresentation`; `components/AssistantTurn.tsx` to
+draw the card beneath the reply, beside the support buttons; a small
+`orderPhone.ts` for the two direct calls; `useAgent.ts` unchanged. Keep
+drawing `presentation.order` (6.2) as the order card.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 

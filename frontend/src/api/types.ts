@@ -492,13 +492,14 @@ export interface ChatPresentation {
   support?: SupportPresentation | null
   /** The shopper's own order, once they proved it is theirs; drawn as an order card. */
   order?: OrderPresentation | null
-  /** A "Sign in to the store" button for an anonymous shopper who wants their orders. */
-  sign_in?: SignInPresentation | null
+  /** For an anonymous shopper who wants their orders: sign in to the store, or verify a phone. */
+  order_access?: OrderAccessPresentation | null
 }
 
-export interface SignInPresentation {
+export interface OrderAccessPresentation {
   reason: 'orders'
-  label: string
+  sign_in_label: string
+  phone_label: string
 }
 
 export type SupportChannel = 'whatsapp' | 'email'

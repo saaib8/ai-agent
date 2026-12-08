@@ -40,7 +40,7 @@ from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
 from app.services.room_cart import room_in_cart
 from app.services.seating_presentation import present_seating_solution
-from app.services.support_channels import channels_for, sign_in_for
+from app.services.support_channels import channels_for, order_access_for
 
 _REVIEWED_BEFORE_SHOWN = frozenset({"design_room"})
 """Tools whose result is checked by the agent before the customer sees it."""
@@ -192,7 +192,7 @@ def presentation(
     if shopper_identity == "anonymous" and any(r.tool in ORDER_TOOLS for r in work.records):
         # A turn about an order from a shopper the store does not know: the
         # way in is the store's own sign-in, drawn by code, never by a model.
-        fields["sign_in"] = sign_in_for(language)
+        fields["order_access"] = order_access_for(language)
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the
