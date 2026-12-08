@@ -37,8 +37,6 @@ ORDER_TOOLS = frozenset(
     {
         "look_up_order",
         "my_orders",
-        "verify_phone_for_orders",
-        "confirm_phone_code",
         "ordered_product_details",
         "change_order",
         "confirm_order_change",
@@ -177,16 +175,6 @@ class PendingOrderChange(_Frozen):
     price: EditQuote | None = None
 
 
-class PendingPhoneCheck(_Frozen):
-    """A code sent to a phone the shopper says their orders were placed with."""
-
-    challenge_id: str
-    """The platform's challenge, for `verify`. Shown to no model."""
-    sent_to: str
-    """The phone, masked by the platform."""
-    expires_at: datetime | None = None
-
-
 class OrderSupportState(_Frozen):
     """What this chat knows of the shopper's orders after purchase.
 
@@ -208,7 +196,6 @@ class OrderSupportState(_Frozen):
     """A change was made here since the order was read: it is read again before
     its status is stated, and `can` is emptied until then."""
     pending_change: PendingOrderChange | None = None
-    phone_check: PendingPhoneCheck | None = None
     orders_listed: tuple[OrderSummary, ...] = ()
 
     @property
@@ -218,10 +205,10 @@ class OrderSupportState(_Frozen):
 
 
 class OrdersFound(_Frozen):
-    """A list of the shopper's orders (their own contacts, or a phone just
-    proved): the summaries, the one order read whole when it was the only one,
-    and `store_unavailable` - the platform's code when the store could not be
-    read for them (the phone is verified all the same)."""
+    """A list of the shopper's orders found by their own contacts: the
+    summaries, the one order read whole when it was the only one, and
+    `store_unavailable` - the platform's code when the store could not be read
+    for them."""
 
     orders: tuple[OrderSummary, ...] = ()
     order: OrderSupportState | None = None

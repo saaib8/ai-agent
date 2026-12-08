@@ -39,11 +39,9 @@ from app.schemas.orders import (
 )
 from app.services.agent_state import (
     hold_order_change,
-    hold_phone_check,
     list_orders,
     remember_order,
     settle_order_change,
-    settle_phone_check,
 )
 from app.services.orders import OrderService, presentation
 
@@ -89,9 +87,8 @@ def _record(state: AgentStateV1) -> OrderSupportState:
 def _show_order(
     state: AgentStateV1, record: OrderSupportState, listed: tuple[OrderSummary, ...]
 ) -> tuple[dict[str, Any], AgentStateV1, OrderShown | None]:
-    """An order just read: kept, told as the brief says it, drawn as a card.
-    A phone check still waiting stays; a change waiting on its code stays
-    while it is the same order's."""
+    """An order just read: kept, told as the brief says it, drawn as a card. A
+    change waiting on its code stays while it is the same order's."""
     before = _record(state)
     same = (
         before.order is not None
@@ -99,11 +96,7 @@ def _show_order(
         and before.order.number == record.order.number
     )
     record = record.model_copy(
-        update={
-            "orders_listed": listed,
-            "phone_check": before.phone_check,
-            "pending_change": before.pending_change if same else None,
-        }
+        update={"orders_listed": listed, "pending_change": before.pending_change if same else None}
     )
     state = remember_order(state, record)
     brief = order_brief(state)
@@ -192,8 +185,8 @@ def look_up_tool(schemas: ToolSchemas) -> ZoryTool[LookUpArgs]:
             "Read the customer's order live from the store: status, parcels and tracking, "
             "refunds, lines, what may be changed here and what the store's team can be asked. "
             "An anonymous shopper with nothing verified must give the email or phone the order "
-            "was placed with; identity_required means they must sign in to the store (the "
-            "button is drawn for them) or verify_phone_for_orders first. order_not_found: no "
+            "was placed with; identity_required means a card with the ways in - sign in to the "
+            "store, or verify their phone - is drawn beneath your reply. order_not_found: no "
             "order matched - never say which of the two was wrong."
         ),
         args=LookUpArgs,
@@ -238,108 +231,8 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
     )
 
 
-# ── proving a phone ───────────────────────────────────────────────────────────
-
-
-class PhoneArgs(ToolArgs):
-    phone: str = Field(
-        min_length=7,
-        max_length=32,
-        description="The phone with its country code, as the customer typed it (+966 5x xxx xxxx).",
-    )
-
-
-def verify_phone_tool(schemas: ToolSchemas) -> ZoryTool[PhoneArgs]:
-    async def verify_phone(args: PhoneArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
-        ready = _ready(context)
-        if isinstance(ready, ToolOutcome):
-            return ready
-        service, shopper = ready
-        try:
-            pending = await service.start_phone_check(shopper, phone=args.phone)
-        except OrderRefusedError as exc:
-            return _refused(exc, context)
-        except OrdersUnavailableError:
-            return UNAVAILABLE_ORDERS
-        facts: dict[str, Any] = {"code_sent_to": pending.sent_to}
-        if pending.expires_at is not None:
-            facts["expires_at"] = pending.expires_at.isoformat()
-        return ToolOutcome(facts=facts, state=hold_phone_check(work.staged, pending))
-
-    return ZoryTool(
-        name="verify_phone_for_orders",
-        description=(
-            "Send a one-time code to the phone the customer says their orders were placed "
-            "with, so an anonymous shopper can see them without signing in. Then ask for the "
-            "code and call confirm_phone_code. Never type a code yourself."
-        ),
-        args=PhoneArgs,
-        owners=FAYSAL,
-        handler=verify_phone,
-    )
-
-
 class CodeArgs(ToolArgs):
     code: str = Field(min_length=4, max_length=12, description="The code as the customer typed it.")
-
-
-def confirm_phone_tool(schemas: ToolSchemas) -> ZoryTool[CodeArgs]:
-    async def confirm_phone(args: CodeArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
-        ready = _ready(context)
-        if isinstance(ready, ToolOutcome):
-            return ready
-        service, shopper = ready
-        pending = _record(work.staged).phone_check
-        if pending is None:
-            return ToolOutcome(status=ToolStatus.REFUSED, code="no_code_was_sent")
-        try:
-            verified = await service.verify_phone(
-                shopper, context.retailer, challenge_id=pending.challenge_id, code=args.code
-            )
-        except OrderRefusedError as exc:
-            # A wrong code keeps the check open for another try; a dead one does not.
-            dead = exc.refusal != "code_incorrect"
-            return _refused(exc, context, state=settle_phone_check(work.staged) if dead else None)
-        except OrdersUnavailableError:
-            return UNAVAILABLE_ORDERS
-        state = list_orders(settle_phone_check(work.staged), verified.orders)
-        facts: dict[str, Any] = {
-            "phone_verified": True,
-            "orders_placed_with_it": [
-                o.model_dump(mode="json", exclude_none=True) for o in verified.orders
-            ],
-        }
-        if verified.store_unavailable is not None:
-            # Verified, but the store could not be read for the orders: the
-            # code is spent, so never "try the code again" - a lookup by
-            # number will work once the store answers.
-            return ToolOutcome(
-                code="phone_verified_but_store_unreachable",
-                facts={**facts, "store_answer": verified.store_unavailable},
-                state=state,
-            )
-        if verified.order is not None:
-            # One order: it is the one they mean, read with the same call.
-            shown, state, payload = _show_order(state, verified.order, verified.orders)
-            return ToolOutcome(facts={**facts, **shown}, state=state, payload=payload)
-        return ToolOutcome(
-            code=None if verified.orders else "no_orders_with_this_phone", facts=facts, state=state
-        )
-
-    return ZoryTool(
-        name="confirm_phone_code",
-        description=(
-            "Check the code the customer typed. Right, the phone is theirs: the orders placed "
-            "with it come back (one order is shown at once; several: ask which). "
-            "code_incorrect: ask again; code_expired or too_many_code_attempts: offer a new code. "
-            "phone_verified_but_store_unreachable: the phone is verified and the code is spent - "
-            "never ask for it again; say the store could not be reached for the orders and offer "
-            "to look one up by its number shortly."
-        ),
-        args=CodeArgs,
-        owners=FAYSAL,
-        handler=confirm_phone,
-    )
 
 
 # ── a line's product ──────────────────────────────────────────────────────────
@@ -658,8 +551,6 @@ def order_tools(schemas: ToolSchemas) -> list[ZoryTool[Any]]:
     return [
         look_up_tool(schemas),
         my_orders_tool(schemas),
-        verify_phone_tool(schemas),
-        confirm_phone_tool(schemas),
         ordered_product_tool(schemas),
         change_tool(schemas),
         confirm_change_tool(schemas),

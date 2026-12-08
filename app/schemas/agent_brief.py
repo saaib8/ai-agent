@@ -420,19 +420,11 @@ class OrderChangeBrief(_Brief):
     expires_at: str | None = None
 
 
-class PhoneCheckBrief(_Brief):
-    """A code sent to a phone, waiting on the code (confirm_phone_code)."""
-
-    code_sent_to: str
-    expires_at: str | None = None
-
-
 class PendingBrief(_Brief):
     seating: SeatingBrief | None = None
     over_budget_offer: OverBudgetOffer | None = None
     options_on_screen_for_room_piece: int | None = None
     order_change: OrderChangeBrief | None = None
-    phone_check: PhoneCheckBrief | None = None
 
 
 class RoomInDoubt(_Brief):

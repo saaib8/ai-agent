@@ -313,6 +313,16 @@ export interface CardLabels {
   room_form_budget_needed: string
   room_form_sent: string
   room_form_no_preference: string
+  /** The order card (widget contract 6.2). */
+  order?: string
+  order_shipment?: string
+  order_delivered_on?: string
+  order_expected_on?: string
+  order_shipped_on?: string
+  order_refunded?: string
+  order_warranty_until?: string
+  order_no_longer_sold?: string
+  order_quantity?: string
 }
 
 export interface GroundedProduct {

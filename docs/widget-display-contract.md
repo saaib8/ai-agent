@@ -537,9 +537,8 @@ the card only when a reply carries `order_access`: the server sends it only
 where the store's orders can be read, so it is never offered where it cannot
 help.
 
-A client with no card can still let the shopper type the number and the code
-into the chat: the agent's `verify_phone_for_orders` and `confirm_phone_code`
-handle that, with the code then visible in the transcript.
+A number or a code typed into the chat is not handled: the agent points at
+the card. There is no chat path for them.
 
 **Where in the widget** (branch `ai-agent-widget`, `frontend/src/widget/`):
 `types.ts` for `OrderAccessPresentation`; `components/AssistantTurn.tsx` to

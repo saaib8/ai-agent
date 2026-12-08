@@ -34,7 +34,6 @@ from app.schemas.orders import (
     OrderSummary,
     OrderSupportState,
     PendingOrderChange,
-    PendingPhoneCheck,
     ReadOrder,
 )
 from app.schemas.retailer import RetailerContext
@@ -96,34 +95,6 @@ class OrderService:
         contacts they proved, then those proved by number before; one order
         comes read whole (`OrdersFound`)."""
         return await self._listed(await self._client.mine(shopper), retailer)
-
-    # ── proving a phone ────────────────────────────────────────────────────
-
-    async def start_phone_check(
-        self, shopper: ShopperCredentials, *, phone: str
-    ) -> PendingPhoneCheck:
-        answer = await self._client.phone_challenge(shopper, phone=phone)
-        return PendingPhoneCheck(
-            challenge_id=str(answer.get("challenge_id") or ""),
-            sent_to=str(answer.get("sent_to") or ""),
-            expires_at=_when(answer.get("expires_at")),
-        )
-
-    async def verify_phone(
-        self,
-        shopper: ShopperCredentials,
-        retailer: RetailerContext,
-        *,
-        challenge_id: str,
-        code: str,
-    ) -> OrdersFound:
-        """What a right code brings back. The phone is verified whatever the
-        store answered; one order comes read whole (`lookup`), so no second
-        call is needed to show it."""
-        answer = await self._client.phone_verify(
-            shopper, challenge_id=challenge_id, code=code.strip()
-        )
-        return await self._listed(answer, retailer)
 
     async def _listed(self, answer: Mapping[str, Any], retailer: RetailerContext) -> OrdersFound:
         """A `{orders, lookup?, orders_unavailable?}` answer as typed."""

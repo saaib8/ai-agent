@@ -39,7 +39,6 @@ from app.schemas.agent_brief import (
     OrderShipmentBrief,
     OverBudgetOffer,
     PendingBrief,
-    PhoneCheckBrief,
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
@@ -796,7 +795,6 @@ def _pending(
         )
     swap = state.room_swap
     change = state.order_support.pending_change if state.order_support is not None else None
-    phone = state.order_support.phone_check if state.order_support is not None else None
     pending = PendingBrief(
         seating=seating,
         over_budget_offer=over_budget,
@@ -808,14 +806,6 @@ def _pending(
                 expires_at=change.expires_at.isoformat() if change.expires_at else None,
             )
             if change is not None
-            else None
-        ),
-        phone_check=(
-            PhoneCheckBrief(
-                code_sent_to=phone.sent_to,
-                expires_at=phone.expires_at.isoformat() if phone.expires_at else None,
-            )
-            if phone is not None
             else None
         ),
     )

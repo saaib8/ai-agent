@@ -28,8 +28,6 @@ logger = get_logger(__name__)
 
 LOOKUP_PATH = "/ecommerce-stores/orders/lookup/"
 MINE_PATH = "/ecommerce-stores/orders/mine/"
-PHONE_CHALLENGE_PATH = "/ecommerce-stores/orders/phone/challenge/"
-PHONE_VERIFY_PATH = "/ecommerce-stores/orders/phone/verify/"
 CHANGE_PATH = "/ecommerce-stores/orders/changes/"
 CHANGE_CONFIRM_PATH = "/ecommerce-stores/orders/changes/confirm/"
 TICKET_PATH = "/ecommerce-stores/orders/tickets/"
@@ -68,21 +66,6 @@ class ZoryOrdersClient:
     async def mine(self, shopper: ShopperCredentials) -> JsonObject:
         """`{orders: [{number, last_seen}]}`: the orders they proved before."""
         return await self._post(MINE_PATH, shopper, {}, step="mine")
-
-    async def phone_challenge(self, shopper: ShopperCredentials, *, phone: str) -> JsonObject:
-        """`{challenge_id, sent_to, expires_at}`: a code sent to the phone."""
-        return await self._post(PHONE_CHALLENGE_PATH, shopper, {"phone": phone}, step="phone")
-
-    async def phone_verify(
-        self, shopper: ShopperCredentials, *, challenge_id: str, code: str
-    ) -> JsonObject:
-        """`{orders, phone_verified}`: the orders placed with the proved phone."""
-        return await self._post(
-            PHONE_VERIFY_PATH,
-            shopper,
-            {"challenge_id": challenge_id, "code": code},
-            step="phone_verify",
-        )
 
     async def start_change(self, shopper: ShopperCredentials, body: JsonObject) -> JsonObject:
         """`{request_id, change, order_number, sent_to, expires_at, price?}`."""

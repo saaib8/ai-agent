@@ -307,7 +307,7 @@ export function AssistantBubble({
           </div>
         )}
 
-        {presentation?.order && <OrderCard order={presentation.order} />}
+        {presentation?.order && <OrderCard order={presentation.order} labels={data.labels} />}
 
         <SupportChannels support={presentation?.support} />
 

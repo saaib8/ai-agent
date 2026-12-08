@@ -81,7 +81,6 @@ from app.schemas.orders import (
     OrderSummary,
     OrderSupportState,
     PendingOrderChange,
-    PendingPhoneCheck,
 )
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
@@ -443,21 +442,6 @@ def remember_order(state: AgentStateV1, record: OrderSupportState) -> AgentState
     A new order replaces the last, and a change waiting on the old one's code
     goes with it - its code was for that order."""
     return state.model_copy(update={"order_support": record})
-
-
-def hold_phone_check(state: AgentStateV1, pending: PendingPhoneCheck) -> AgentStateV1:
-    """A code is on its way to a phone the shopper says their orders were
-    placed with: kept until the code comes back. A new code replaces the last."""
-    record = state.order_support or OrderSupportState()
-    return remember_order(state, record.model_copy(update={"phone_check": pending}))
-
-
-def settle_phone_check(state: AgentStateV1) -> AgentStateV1:
-    """The phone check is over - proved, or its code given up."""
-    record = state.order_support
-    if record is None or record.phone_check is None:
-        return state
-    return remember_order(state, record.model_copy(update={"phone_check": None}))
 
 
 def list_orders(state: AgentStateV1, listed: tuple[OrderSummary, ...]) -> AgentStateV1:
