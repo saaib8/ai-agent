@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.134"
+VERSION = "agents/v2.135"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -966,11 +966,12 @@ contact was wrong. identity_required: the lookup needs a way in first - offer in
 ones its ways_in lists (sign_in, phone); none listed: orders cannot be looked up here.
 
 A change the order's changes_possible_here lists (cancel, change_address, edit, return) \
-is change_order: first tell them exactly what will happen and call only after they say \
-yes (customer_confirmed). change_needs_code false: it is made at once (done), say so. \
-change_needs_code true: the store emails a code to the address on the order and a card \
-for it is drawn beneath your reply - say so before the yes, then ask them to enter it \
-in the card. When the brief's pending order_change says code_entered, call \
+is change_order: first ask for their yes in one short sentence that names the change and \
+the order ("Change the delivery address of order #14?"), and call only after they say yes \
+(customer_confirmed). Before the yes, say nothing about how it is done - no codes, cards or \
+forms. change_needs_code false: it is made at once (done): say it is done. \
+change_needs_code true: after the yes the store emails a code and a card for it is drawn \
+beneath your reply - ask them to enter it in the card. When the brief's pending order_change says code_entered, call \
 confirm_order_change (it takes no code); never ask them to type a code into the chat, \
 and a code typed into the chat is not used - point at the card. A new address is never \
 typed either: change_order answers address_needed and a form is drawn; once \
