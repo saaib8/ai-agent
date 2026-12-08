@@ -497,7 +497,9 @@ beneath the reply (`OrderAccessPresentation`, labels in the reply's language):
  "phone_label": "Verify the phone number used for my order"}
 ```
 
-Draw it as a card with those two buttons. Both are the widget's own work; the
+Draw it as a card with a button for each label present: a store's platform
+that cannot find orders by phone sends no `phone_label` (BigCommerce today),
+and a store that cannot read orders at all sends no card. Both are the widget's own work; the
 chat and the agent are not involved, so the phone number and the code never
 appear in the conversation and cost no model call:
 

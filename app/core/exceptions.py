@@ -211,10 +211,14 @@ class OrderRefusedError(ZoryError):
         detail: str | None = None,
         detail_arabic: str | None = None,
         status: int | None = None,
+        ways_in: tuple[str, ...] | None = None,
     ) -> None:
         self.refusal = refusal
         self.detail = detail
         self.detail_arabic = detail_arabic
+        self.ways_in = ways_in
+        """With `identity_required`: how this store lets a guest prove who
+        they are ("sign_in", "phone") - None when the platform did not say."""
         super().__init__(refusal=refusal, status=status)
 
 

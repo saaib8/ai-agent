@@ -3071,7 +3071,9 @@ the email or phone it was placed with. Plan and decisions:
   does Faysal ask for the order number and the email or phone it was placed
   with. An anonymous shopper is first offered two ways in - sign in to the
   store, or verify a phone - a card code draws beneath the reply
-  (`presentation.order_access`); the widget does both itself: it opens the
+  (`presentation.order_access`), with only the ways the store's platform can
+  find orders by (the platform's `ways_in`: no phone on BigCommerce, no card
+  where orders cannot be read); the widget does both itself: it opens the
   store's sign-in, or calls the platform's `orders/phone/challenge` and
   `orders/phone/verify` directly, so the number and the code never pass
   through the chat or the agent, and the next turn comes as a signed-in or

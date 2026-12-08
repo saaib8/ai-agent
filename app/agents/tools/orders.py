@@ -77,6 +77,9 @@ def _refused(
     """The platform's refusal, in its own words for the shopper."""
     words = exc.detail_arabic if context.language is ReplyLanguage.AR else exc.detail
     facts = {**more, **({"store_says": words} if words else {})}
+    if exc.ways_in is not None:
+        # What this store's platform supports, so the reply offers only those.
+        facts["ways_in"] = list(exc.ways_in)
     return ToolOutcome(status=ToolStatus.REFUSED, code=exc.refusal, facts=facts, state=state)
 
 

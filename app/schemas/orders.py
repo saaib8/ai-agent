@@ -255,5 +255,7 @@ class OrderAccessPresentation(_Frozen):
     (docs/widget-display-contract.md 6.3)."""
 
     reason: Literal["orders"] = "orders"
-    sign_in_label: str = Field(min_length=1, max_length=60)
-    phone_label: str = Field(min_length=1, max_length=60)
+    sign_in_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """Absent where the store's platform cannot find orders by email."""
+    phone_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """Absent where the store's platform cannot find orders by phone."""

@@ -756,3 +756,68 @@ async def test_the_order_access_card_is_drawn_only_where_the_platform_asked_who_
     assert card(work_with("identity_required"), "signed_in") is None
     assert card(work_with("orders_unavailable"), "anonymous") is None
     assert card(work_with(None, "store_policy"), "anonymous") is None
+
+
+# ── the ways in follow the store's platform ─────────────────────────────────
+
+
+async def test_the_platforms_ways_in_reach_the_facts_and_the_client() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "code": "identity_required",
+                "detail": "Sign in.",
+                "detail_arabic": "سجّل.",
+                "ways_in": ["sign_in", "teleport"],
+            },
+        )
+
+    with pytest.raises(OrderRefusedError) as caught:
+        await _client(handler).mine(SHOPPER)
+    assert caught.value.ways_in == ("sign_in",)
+
+    refused = refusal("identity_required", "Sign in.")
+    refused.ways_in = ("sign_in",)
+    outcome = await _run(
+        my_orders_tool(SCHEMAS),
+        NoArgs(),
+        _tools_context(FakeClient(mine=refused)),
+        TurnWork.starting(_state()),
+    )
+    assert outcome.facts == {"store_says": "Sign in.", "ways_in": ["sign_in"]}
+
+
+@pytest.mark.parametrize(
+    "ways, sign_in, phone, card",
+    [
+        (["sign_in", "phone"], True, True, True),
+        (["sign_in"], True, False, True),
+        ([], False, False, False),
+        (None, True, True, True),
+    ],
+)
+def test_the_card_offers_only_the_ways_the_store_supports(
+    ways: list[str] | None, sign_in: bool, phone: bool, card: bool
+) -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    work = TurnWork.starting(_state())
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="my_orders",
+            status=ToolStatus.REFUSED,
+            code="identity_required",
+            facts={"ways_in": ways} if ways is not None else {},
+        )
+    )
+    built = screen(work, _state(), (), ReplyLanguage.EN, None, shopper_identity="anonymous")
+    access = built.order_access if built is not None else None
+    assert (access is not None) is card
+    if access is not None:
+        assert (access.sign_in_label is not None, access.phone_label is not None) == (
+            sign_in,
+            phone,
+        )

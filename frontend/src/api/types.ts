@@ -508,8 +508,10 @@ export interface ChatPresentation {
 
 export interface OrderAccessPresentation {
   reason: 'orders'
-  sign_in_label: string
-  phone_label: string
+  /** Absent where the store's platform cannot find orders by email. */
+  sign_in_label?: string | null
+  /** Absent where the store's platform cannot find orders by phone. */
+  phone_label?: string | null
 }
 
 export type SupportChannel = 'whatsapp' | 'email'

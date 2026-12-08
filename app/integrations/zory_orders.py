@@ -34,6 +34,9 @@ TICKET_PATH = "/ecommerce-stores/orders/tickets/"
 
 JsonObject = dict[str, Any]
 
+WAYS_IN = ("sign_in", "phone")
+"""How a guest may prove who they are, as the platform names them."""
+
 
 class ZoryOrdersClient:
     """Adapter over the platform's order endpoints. One HTTP client per process."""
@@ -103,10 +106,14 @@ class ZoryOrdersClient:
         if refusal is None:
             logger.warning("zory_orders_failed", step=step, status=response.status_code)
             raise OrdersUnavailableError(step=step, reason=f"status_{response.status_code}")
-        code, detail, detail_arabic = refusal
+        code, detail, detail_arabic, ways_in = refusal
         logger.info("zory_orders_refused", step=step, status=response.status_code, zory_code=code)
         raise OrderRefusedError(
-            refusal=code, detail=detail, detail_arabic=detail_arabic, status=response.status_code
+            refusal=code,
+            detail=detail,
+            detail_arabic=detail_arabic,
+            status=response.status_code,
+            ways_in=ways_in,
         )
 
 
@@ -117,9 +124,11 @@ def _json(response: httpx.Response, *, step: str) -> Any:
         raise OrdersUnavailableError(step=step, reason="not_json") from exc
 
 
-def _refusal(response: httpx.Response) -> tuple[str, str | None, str | None] | None:
-    """The platform's `{code, detail, detail_arabic}`, or None for an answer
-    that is not one of its refusals (a proxy's page, a crash)."""
+def _refusal(
+    response: httpx.Response,
+) -> tuple[str, str | None, str | None, tuple[str, ...] | None] | None:
+    """The platform's `{code, detail, detail_arabic, ways_in?}`, or None for an
+    answer that is not one of its refusals (a proxy's page, a crash)."""
     try:
         body = response.json()
     except ValueError:
@@ -131,8 +140,10 @@ def _refusal(response: httpx.Response) -> tuple[str, str | None, str | None] | N
         return None
     detail = body.get("detail")
     detail_arabic = body.get("detail_arabic")
+    ways = body.get("ways_in")
     return (
         code[:64],
         detail if isinstance(detail, str) else None,
         detail_arabic if isinstance(detail_arabic, str) else None,
+        tuple(w for w in ways if w in WAYS_IN) if isinstance(ways, list) else None,
     )

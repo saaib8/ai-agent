@@ -10,7 +10,7 @@ changes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from urllib.parse import quote
 
@@ -45,12 +45,23 @@ ORDER_ACCESS_LABELS: Mapping[ReplyLanguage, tuple[str, str]] = MappingProxyType(
 )
 
 
-def order_access_for(language: ReplyLanguage = ReplyLanguage.EN) -> OrderAccessPresentation:
+def order_access_for(
+    language: ReplyLanguage = ReplyLanguage.EN,
+    ways_in: Sequence[str] | None = None,
+) -> OrderAccessPresentation | None:
     """The card beneath a reply about an order for an anonymous shopper: sign in
-    to the store, or verify a phone (CLAUDE.md 38). Built by the application,
-    never by a model; the widget handles both ways in itself."""
+    to the store, or verify a phone (CLAUDE.md 38) - only the ways this store's
+    platform supports (`ways_in`, from the platform; None, both). None when
+    there is none. Built by the application, never by a model; the widget
+    handles the ways in itself."""
     sign_in, phone = ORDER_ACCESS_LABELS[language]
-    return OrderAccessPresentation(sign_in_label=sign_in, phone_label=phone)
+    ways = ("sign_in", "phone") if ways_in is None else tuple(ways_in)
+    if not ways:
+        return None
+    return OrderAccessPresentation(
+        sign_in_label=sign_in if "sign_in" in ways else None,
+        phone_label=phone if "phone" in ways else None,
+    )
 
 
 def channels_for(
