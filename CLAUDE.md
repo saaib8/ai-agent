@@ -3077,7 +3077,10 @@ the email or phone it was placed with. Plan and decisions:
   through the chat or the agent, and the next turn comes as a signed-in or
   phone-verified shopper; a number or code typed into the chat is answered
   by pointing at the card. Every order shown is remembered for them (`orders/mine`), so the next
-  question about it needs no contact at all. An anonymous shopper with nothing
+  question about it needs no contact at all. Being verified lasts a week, as
+  long as the widget keeps their cart and preferences - a phone verified by
+  code, and an order proved by its contact - counted from the proof, not
+  from its use (`ORDER_SHOPPER_VERIFIED_DAYS` on the platform). An anonymous shopper with nothing
   proved who gives no contact is the platform's `identity_required`; typing the
   number with the contact still works for anyone.
 - **The order is proved first.** `look_up_order` takes the number and, for a
