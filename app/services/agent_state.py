@@ -463,8 +463,9 @@ def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> Agent
 def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
     """What the widget's order cards sent with this turn, kept on the session
     and shown to no model: the code for the change waiting on it, a new
-    address, where the store should reply - or the card dismissed, which drops
-    the change waiting on its code."""
+    address, where the store should reply - or a card dismissed: a form's
+    Cancel forgets only that form's value, the code card's drops the change
+    waiting on its code."""
     record = state.order_support or OrderSupportState()
     match action.kind:
         case "code" if record.pending_change is not None and action.code is not None:
@@ -473,6 +474,10 @@ def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
             update = {"address_on_file": action.address}
         case "reply_contact":
             update = {"reply_on_file": action.reply}
+        case "cancel" if action.card == "address":
+            update = {"address_on_file": None}
+        case "cancel" if action.card == "reply_contact":
+            update = {"reply_on_file": None}
         case "cancel":
             update = {"pending_change": None, "code_entered": None, "address_on_file": None}
         case _:
@@ -489,11 +494,20 @@ def forget_entered_code(state: AgentStateV1) -> AgentStateV1:
 
 
 def forget_reply_contact(state: AgentStateV1) -> AgentStateV1:
-    """The request went to the store: where to reply is not kept beyond it."""
+    """The request went to the store, or the store refused the contact: it is
+    not kept beyond it (refused, the form is drawn again)."""
     record = state.order_support
     if record is None or record.reply_on_file is None:
         return state
     return remember_order(state, record.model_copy(update={"reply_on_file": None}))
+
+
+def forget_address(state: AgentStateV1) -> AgentStateV1:
+    """The store refused the new address: the form is drawn again for another."""
+    record = state.order_support
+    if record is None or record.address_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"address_on_file": None}))
 
 
 def settle_order_change(state: AgentStateV1, *, made: bool) -> AgentStateV1:
@@ -1366,6 +1380,16 @@ def remember_placements(state: AgentStateV1, placements: Sequence[Placement]) ->
     kept = [p for p in room.placements if p.piece.casefold() not in named]
     merged = (*kept, *named.values())[-MAX_PLACEMENTS:]
     return state.model_copy(update={"room_project": room.model_copy(update={"placements": merged})})
+
+
+def record_seen(state: AgentStateV1, product_id: int) -> AgentStateV1:
+    """A product shown on its own card outside a list - a line of their order -
+    counted as seen, so it can be kept in focus like any card."""
+    interaction = state.product_interaction
+    seen = _newest((*interaction.seen_product_ids, product_id), MAX_SEEN)
+    return state.model_copy(
+        update={"product_interaction": interaction.model_copy(update={"seen_product_ids": seen})}
+    )
 
 
 def record_render(state: AgentStateV1, record: RenderRecord | None) -> AgentStateV1:

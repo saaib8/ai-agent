@@ -424,6 +424,8 @@ class OrderChangeBrief(_Brief):
     expires_at: str | None = None
     code_entered: bool = False
     """The shopper entered the code in the card: confirm_order_change sends it."""
+    code_expired: bool = False
+    """Its code can no longer be used and its card is gone: offer to send a new one."""
 
 
 class PendingBrief(_Brief):

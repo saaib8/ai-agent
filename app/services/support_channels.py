@@ -83,6 +83,7 @@ def channels_for(
                 channel=SupportChannel.WHATSAPP,
                 label=labels[SupportChannel.WHATSAPP],
                 url=f"https://wa.me/{contacts.whatsapp}",
+                shows=f"+{contacts.whatsapp}",
                 handover=handover,
             )
         )
@@ -92,6 +93,7 @@ def channels_for(
                 channel=SupportChannel.EMAIL,
                 label=labels[SupportChannel.EMAIL],
                 url=f"mailto:{quote(contacts.email, safe='@.+-_')}",
+                shows=contacts.email,
                 handover=handover,
             )
         )

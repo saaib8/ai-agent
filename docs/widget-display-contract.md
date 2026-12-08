@@ -561,7 +561,8 @@ agent is told only that it arrived.
 
 **What the server sends**
 
-- `presentation.order_code` - on every reply while a change waits on its code:
+- `presentation.order_code` - on every reply while a change waits on its code
+  and the code can still be used (an expired one's card is gone):
 
 ```json
 {"sent_to": "a***@example.com", "expires_at": "2026-12-08T10:10:00+00:00",
@@ -600,12 +601,14 @@ gateway passes `order_action` through unchanged):
  "order_action": {"kind": "address", "address": {"address1": "...", "city": "...", "country_code": "SA"}}}
 {"session_id": "...", "message": "Contact details submitted",
  "order_action": {"kind": "reply_contact", "reply": {"channel": "whatsapp", "contact": "+966551234567"}}}
-{"session_id": "...", "message": "Cancel", "order_action": {"kind": "cancel"}}
+{"session_id": "...", "message": "Cancel", "order_action": {"kind": "cancel", "card": "code"}}
 ```
 
-The code is 4 to 8 digits; `cancel` drops the change waiting on its code. A
-refused value (a wrong code, an address the platform refuses) comes back as an
-ordinary reply with the same card again.
+The code is 4 to 8 digits, sent as 0-9 (convert an Arabic keyboard's ٠-٩).
+`cancel` names its card: the code card's drops the change waiting on its code;
+a form's (`"card": "address"` or `"reply_contact"`) closes only that form. A
+refused value (a wrong code, an address or contact the store refuses) comes
+back as an ordinary reply with the same card again.
 
 **Where in the widget** (`frontend/src/widget/`): `types.ts` for
 `OrderCodePresentation`, `OrderFormPresentation` and `OrderAction`;

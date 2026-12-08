@@ -9,6 +9,7 @@ store's support channels are drawn from its contacts.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from app.agents.operations.rooms import open_room_options
 from app.agents.payloads import (
@@ -58,6 +59,9 @@ _SHOWN_AS: dict[str, tuple[type, ...]] = {
     "order": (OrderShown,),
     "unchanged": (),
 }
+
+# The order form each refusal asks for.
+FORM_FOR = {"address_needed": "address", "reply_contact_needed": "reply_contact"}
 
 
 def _chip_key(label: str) -> str:
@@ -126,7 +130,16 @@ def presentation(
     # "unchanged": the agent judged this turn's results wrong to show - they
     # were drafts, and the screen stays as the customer last saw it.
     screen = candidates[-1] if candidates and show != "unchanged" else None
-    support = next((p for p in reversed(shown) if isinstance(p, SupportShown)), None)
+    # The store's contacts: asked for, or beside an order change the agent
+    # could not make here.
+    support = next(
+        (
+            p
+            for p in reversed([*shown, *(r.beside for r in work.records if r.tool in ORDER_TOOLS)])
+            if isinstance(p, SupportShown)
+        ),
+        None,
+    )
     form = next((p for p in reversed(shown) if isinstance(p, RoomFormShown)), None)
     pieces = next(
         (
@@ -206,21 +219,27 @@ def presentation(
             language, [str(w) for w in ways] if isinstance(ways, list) else None
         )
     record = state.order_support
-    if record is not None and record.pending_change is not None and record.code_entered is None:
-        # A change waits on the code emailed for it: the card stays until it comes.
+    if (
+        record is not None
+        and record.pending_change is not None
+        and record.code_entered is None
+        and not record.pending_change.expired(datetime.now(UTC))
+    ):
+        # A change waits on the code emailed for it: the card stays until it
+        # comes, or until the code can no longer be used.
         fields["order_code"] = code_card(record.pending_change, language)
+    # A form when one is needed, or again when the store refused what was entered.
     needs = next(
         (
-            r.code
+            FORM_FOR.get(r.code or "") or r.facts.get("enter_again")
             for r in reversed(work.records)
-            if r.tool in ORDER_TOOLS and r.code in ("address_needed", "reply_contact_needed")
+            if r.tool in ORDER_TOOLS
+            and (r.code in FORM_FOR or r.facts.get("enter_again") in FORM_FOR.values())
         ),
         None,
     )
-    if needs is not None:
-        fields["order_form"] = order_form(
-            "address" if needs == "address_needed" else "reply_contact", language
-        )
+    if isinstance(needs, str):
+        fields["order_form"] = order_form(needs, language)
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the

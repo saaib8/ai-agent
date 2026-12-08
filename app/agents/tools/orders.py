@@ -10,13 +10,14 @@ will happen.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from pydantic import Field
 
 from app.agents.context import ToolContext
-from app.agents.payloads import OrderShown, ProductShown
-from app.agents.tools.base import ToolArgs, ToolOutcome, ZoryTool
+from app.agents.payloads import OrderShown, ProductShown, SupportShown
+from app.agents.tools.base import Handler, ToolArgs, ToolOutcome, ZoryTool
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shopping import UNAVAILABLE, NoArgs, closer_look, focused
 from app.agents.views import order_brief
@@ -38,16 +39,21 @@ from app.schemas.orders import (
     ReturnReason,
 )
 from app.services.agent_state import (
+    forget_address,
     forget_entered_code,
     forget_reply_contact,
     hold_order_change,
     list_orders,
+    record_seen,
     remember_order,
     settle_order_change,
 )
 from app.services.orders import OrderService, presentation
 
 FAYSAL = frozenset({AgentPersona.FAYSAL})
+
+# The store refused the new address itself: it is entered again in the form.
+ADDRESS_REFUSED = frozenset({"invalid_address", "change_failed"})
 
 MAX_LINES = 20
 MAX_QUANTITY = 99
@@ -72,6 +78,41 @@ def _ready(context: ToolContext) -> tuple[OrderService, Any] | ToolOutcome:
     if context.shopper is None:
         return ToolOutcome(status=ToolStatus.REFUSED, code="sign_in_required")
     return context.services.orders, context.shopper
+
+
+# What the agent cannot do for this order here - the platform or the store does
+# not allow it, or the store could not be reached: the store's own contacts are
+# drawn beneath the reply, so the shopper can take it up with the store.
+STORE_TAKES_OVER = frozenset(
+    {
+        "change_not_allowed",
+        "change_failed",
+        "request_not_possible_for_this_order",
+        "ticket_not_allowed",
+        "store_unreachable",
+    }
+)
+
+
+def _store_takes_over[A: ToolArgs](handler: Handler[A]) -> Handler[A]:
+    """The handler, with the store's contacts drawn when it cannot help."""
+
+    async def run(args: A, context: ToolContext, work: TurnWork) -> ToolOutcome:
+        outcome = await handler(args, context, work)
+        support = context.services.support
+        if (
+            outcome.status is not ToolStatus.REFUSED
+            or outcome.code not in STORE_TAKES_OVER
+            or support is None
+        ):
+            return outcome
+        offer = await support.offer(context.retailer, requested=True)
+        if not offer.contacts.any:
+            return outcome
+        facts = {**(outcome.facts or {}), "store_contacts_shown_beneath": True}
+        return replace(outcome, facts=facts, beside=SupportShown(support=offer))
+
+    return run
 
 
 def _refused(
@@ -289,7 +330,7 @@ def ordered_product_tool(schemas: ToolSchemas) -> ZoryTool[LineArgs]:
         facts, product = look
         return ToolOutcome(
             facts={**facts, "ordered_quantity": line.quantity, **warranty},
-            state=focused(work.staged, line.product_id),
+            state=focused(record_seen(work.staged, line.product_id), line.product_id),
             payload=ProductShown(product=product),
         )
 
@@ -390,6 +431,15 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
                 ),
             )
         except OrderRefusedError as exc:
+            if args.change is OrderChange.CHANGE_ADDRESS and exc.refusal in ADDRESS_REFUSED:
+                # Forgotten, and the form drawn again, so they can correct it.
+                return _refused(
+                    exc,
+                    context,
+                    state=forget_address(work.staged),
+                    changes_possible_here=possible,
+                    enter_again="address",
+                )
             return _refused(exc, context, changes_possible_here=possible)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
@@ -422,7 +472,7 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
         ),
         args=ChangeArgs,
         owners=FAYSAL,
-        handler=change,
+        handler=_store_takes_over(change),
     )
 
 
@@ -471,7 +521,7 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         ),
         args=NoArgs,
         owners=FAYSAL,
-        handler=confirm,
+        handler=_store_takes_over(confirm),
     )
 
 
@@ -538,6 +588,15 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
                 session_id=context.session_id,
             )
         except OrderRefusedError as exc:
+            if exc.refusal == "invalid_contact":
+                # Forgotten, and the form drawn again, so they can correct it.
+                return _refused(
+                    exc,
+                    context,
+                    state=forget_reply_contact(work.staged),
+                    requests_to_the_store=list(record.support),
+                    enter_again="reply_contact",
+                )
             return _refused(exc, context, requests_to_the_store=list(record.support))
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
@@ -565,7 +624,7 @@ def request_tool(schemas: ToolSchemas) -> ZoryTool[RequestArgs]:
         ),
         args=RequestArgs,
         owners=FAYSAL,
-        handler=request,
+        handler=_store_takes_over(request),
     )
 
 

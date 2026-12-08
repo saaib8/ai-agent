@@ -194,6 +194,9 @@ class OrderAction(_Frozen):
     code: str | None = Field(default=None, pattern=r"^\s*\d{4,8}\s*$")
     address: NewAddress | None = None
     reply: ReplyContact | None = None
+    card: Literal["code", "address", "reply_contact"] | None = None
+    """Whose Cancel it was: a form's closes only that form; the code card's (or
+    none named) drops the change waiting on its code."""
 
     @model_validator(mode="after")
     def _carries_what_its_kind_needs(self) -> OrderAction:
@@ -213,6 +216,10 @@ class PendingOrderChange(_Frozen):
     """The order's email, masked by the platform."""
     expires_at: datetime | None = None
     price: EditQuote | None = None
+
+    def expired(self, now: datetime) -> bool:
+        """Whether its code can no longer be used."""
+        return self.expires_at is not None and self.expires_at <= now
 
 
 class OrderSupportState(_Frozen):

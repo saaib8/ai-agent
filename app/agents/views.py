@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -808,6 +809,7 @@ def _pending(
                 code_entered=state.order_support is not None
                 and state.order_support.code_entered is not None,
                 expires_at=change.expires_at.isoformat() if change.expires_at else None,
+                code_expired=change.expired(datetime.now(UTC)),
             )
             if change is not None
             else None

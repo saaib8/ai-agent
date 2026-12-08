@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import httpx
@@ -601,6 +601,8 @@ async def test_a_line_still_sold_is_shown_and_put_in_focus() -> None:
     assert shown.facts is not None
     assert (shown.facts["ordered_quantity"], shown.facts["warranty_until"]) == (1, "2027-01-31")
     assert _staged(shown).product_interaction.focused_product_id == 10
+    # Shown on its own card, so focus holds in a chat where it is on no list.
+    assert 10 in _staged(shown).product_interaction.seen_product_ids
 
     gone = await _run(ordered_product_tool(SCHEMAS), LineArgs(position=2), context, work)
     assert (gone.status, gone.code) == (ToolStatus.REFUSED, "no_longer_sold_here")
@@ -934,3 +936,105 @@ async def test_the_order_card_words_its_statuses() -> None:
     )
     odd_card = presentation(odd)
     assert odd_card is not None and odd_card.status_label is None
+
+
+async def test_an_address_the_store_refuses_is_forgotten_and_its_form_drawn_again() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    allows_address = {**PLATFORM_ORDER, "can": {**PLATFORM_ORDER["can"], "change_address": True}}
+    client = FakeClient(lookup=allows_address, change=refusal("invalid_address"))
+    context, work = await _looked_up(client)
+    address = NewAddress(address1="Nowhere 1", city="Riyadh", country_code="SA")
+    work.staged = file_order_action(work.staged, OrderAction(kind="address", address=address))
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=True)
+    refused = await _run(change_tool(SCHEMAS), args, context, work)
+    assert refused.code == "invalid_address" and refused.facts is not None
+    assert refused.facts["enter_again"] == "address"
+    record = _staged(refused).order_support
+    assert record is not None and record.address_on_file is None
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="change_order",
+            status=ToolStatus.REFUSED,
+            code=refused.code,
+            facts=refused.facts,
+        )
+    )
+    built = screen(work, _staged(refused), (), ReplyLanguage.EN, None, shopper_identity="signed_in")
+    assert built is not None and built.order_form is not None and built.order_form.kind == "address"
+
+
+def test_a_forms_cancel_leaves_the_change_waiting_on_its_code() -> None:
+    order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
+    state = hold_order_change(
+        remember_order(_state(), OrderSupportState(order=order)),
+        PendingOrderChange(request_id="r", change=OrderChange.CANCEL, sent_to="a***@example.com"),
+    )
+    closed = file_order_action(state, OrderAction(kind="cancel", card="address"))
+    assert closed.order_support is not None and closed.order_support.pending_change is not None
+    dropped = file_order_action(state, OrderAction(kind="cancel", card="code"))
+    assert dropped.order_support is not None and dropped.order_support.pending_change is None
+
+
+def test_an_expired_codes_card_is_gone_and_the_brief_says_so() -> None:
+    from app.agents.screen import presentation as screen
+
+    order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
+    state = hold_order_change(
+        remember_order(_state(), OrderSupportState(order=order)),
+        PendingOrderChange(
+            request_id="r",
+            change=OrderChange.CANCEL,
+            sent_to="a***@example.com",
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        ),
+    )
+    built = screen(
+        TurnWork.starting(state), state, (), ReplyLanguage.EN, None, shopper_identity="signed_in"
+    )
+    assert built is None or built.order_code is None
+    from app.agents.views import _pending
+
+    pending = _pending(state, {}, None)
+    assert pending is not None and pending.order_change is not None
+    assert pending.order_change.code_expired is True
+
+
+def test_a_code_typed_on_an_arabic_keyboard_is_accepted() -> None:
+    assert OrderAction(kind="code", code="١٢٣٤٥٦").code == "١٢٣٤٥٦"
+
+
+async def test_a_change_the_store_does_not_allow_here_shows_its_contacts() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+    from app.schemas.support import SupportContacts
+    from app.services.support import SupportService
+
+    class Contacts:
+        async def for_store(self, context: Any) -> SupportContacts:
+            return SupportContacts(email="help@example.test", whatsapp="966500000001")
+
+    client = FakeClient(lookup=PLATFORM_ORDER, change=refusal("change_not_allowed"))
+    context, work = await _looked_up(client)
+    context = replace(
+        context,
+        services=replace(context.services, support=SupportService(cast(Any, Contacts()))),
+    )
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    refused = await _run(change_tool(SCHEMAS), args, context, work)
+    assert refused.code == "change_not_allowed" and refused.facts is not None
+    assert refused.facts["store_contacts_shown_beneath"] is True
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="change_order",
+            status=refused.status,
+            code=refused.code,
+            beside=refused.beside,
+        )
+    )
+    built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
+    assert built is not None and built.support is not None
+    assert [c.shows for c in built.support.channels] == ["+966500000001", "help@example.test"]
