@@ -529,15 +529,15 @@ POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "16716
 ```
 
 The email code comes by email, the phone code on WhatsApp. Refusals are the
-platform's `{code, detail, detail_arabic}`: `invalid_email`, `invalid_phone`,
+platform's `{code, detail, detail_arabic}`: `no_orders_for_contact`, `invalid_email`, `invalid_phone`,
 `email_not_supported`, `phone_not_supported`, `code_recently_sent` (60 s
 before a resend), `code_not_sent`, `code_incorrect` (let them retry),
 `code_expired` and `too_many_code_attempts` (offer a new code),
 `verification_not_found`, `too_many_order_lookups`. A verified email or phone
 is a proved contact for a week. A code is sent only where the store has
-orders placed with that email or phone, but the answer is the same either way,
-so word the code step as "If this email or phone has orders here, we sent it a
-code" - never "code sent".
+orders placed with that email or phone; with none, the challenge answers
+`no_orders_for_contact` (404) and no code is sent - show its words under the
+input, and let them try another.
 
 **Nothing found again.** From the second search in a chat that finds no
 orders, the card also carries `try_again_label` ("Try again") and
