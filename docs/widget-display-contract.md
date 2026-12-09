@@ -534,7 +534,10 @@ platform's `{code, detail, detail_arabic}`: `invalid_email`, `invalid_phone`,
 before a resend), `code_not_sent`, `code_incorrect` (let them retry),
 `code_expired` and `too_many_code_attempts` (offer a new code),
 `verification_not_found`, `too_many_order_lookups`. A verified email or phone
-is a proved contact for a week.
+is a proved contact for a week. A code is sent only where the store has
+orders placed with that email or phone, but the answer is the same either way,
+so word the code step as "If this email or phone has orders here, we sent it a
+code" - never "code sent".
 
 **Nothing found again.** From the second search in a chat that finds no
 orders, the card also carries `try_again_label` ("Try again") and
