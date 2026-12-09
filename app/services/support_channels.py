@@ -53,9 +53,20 @@ ORDER_ACCESS_LABELS: Mapping[ReplyLanguage, tuple[str, str, str]] = MappingProxy
 )
 
 
+# "Try again" and "Contact the store", offered first once searches found nothing.
+NOTHING_FOUND_LABELS: Mapping[ReplyLanguage, tuple[str, str]] = MappingProxyType(
+    {
+        ReplyLanguage.EN: ("Try again", "Contact the store"),
+        ReplyLanguage.AR: ("حاول مرة أخرى", "تواصل مع المتجر"),
+    }
+)
+
+
 def order_access_for(
     language: ReplyLanguage = ReplyLanguage.EN,
     ways_in: Sequence[str] | None = None,
+    *,
+    then_store: bool = False,
 ) -> OrderAccessPresentation | None:
     """The card beneath a reply about an order with nothing proved (CLAUDE.md
     38): sign in to the store (`"sign_in"` in `ways_in` - the caller adds it
@@ -69,10 +80,13 @@ def order_access_for(
     ways = ("email", "phone") if ways_in is None else tuple(ways_in)
     if not ways:
         return None
+    try_again, contact_store = NOTHING_FOUND_LABELS[language] if then_store else (None, None)
     return OrderAccessPresentation(
         sign_in_label=sign_in if "sign_in" in ways else None,
         email_label=email if "email" in ways else None,
         phone_label=phone if "phone" in ways else None,
+        try_again_label=try_again,
+        contact_store_label=contact_store,
     )
 
 

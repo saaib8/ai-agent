@@ -367,3 +367,8 @@ class OrderAccessPresentation(_Frozen):
     """Absent where the store's platform cannot find orders by email."""
     phone_label: str | None = Field(default=None, min_length=1, max_length=60)
     """Absent where the store's platform cannot find orders by phone."""
+    try_again_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """With `contact_store_label`, after searches that found nothing: the card
+    first offers these two, "Try again" opening the ways above and "Contact the
+    store" opening the store's buttons (`ChatPresentation.support`)."""
+    contact_store_label: str | None = Field(default=None, min_length=1, max_length=60)

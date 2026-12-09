@@ -230,7 +230,10 @@ def presentation(
             if shopper_identity == "anonymous"
             else platform_ways
         )
-        fields["order_access"] = order_access_for(language, combined)
+        # Nothing found again, with the store's buttons beside: the card offers
+        # "Try again" or "Contact the store" first.
+        then_store = asked.facts.get("store_contacts_shown_beneath") is True and support is not None
+        fields["order_access"] = order_access_for(language, combined, then_store=then_store)
     record = state.order_support
     if (
         record is not None

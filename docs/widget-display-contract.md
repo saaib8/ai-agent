@@ -536,6 +536,14 @@ before a resend), `code_not_sent`, `code_incorrect` (let them retry),
 `verification_not_found`, `too_many_order_lookups`. A verified email or phone
 is a proved contact for a week.
 
+**Nothing found again.** From the second search in a chat that finds no
+orders, the card also carries `try_again_label` ("Try again") and
+`contact_store_label` ("Contact the store"), and the reply carries
+`presentation.support`. Show those two first: "Try again" opens the card's
+usual buttons (email, phone), "Contact the store" opens the store's WhatsApp
+and Email buttons from `support`, drawn as everywhere else. Don't draw
+`support` separately under that reply.
+
 Once verified, do not wait for the shopper to type again: send one chat
 message on their behalf, worded by the widget ("Show my orders"), so the
 agent lists or shows the orders at once. Draw the card only when a reply

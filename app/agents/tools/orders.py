@@ -345,9 +345,9 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "silent about what was checked. Without it, reply in one short sentence naming what "
             "the card below offers. Never ask for the order number - it proves nobody. Empty "
             "ways_in: orders cannot be found here; offer contact_store. "
-            "store_contacts_shown_beneath true (nothing found again): one short sentence - "
-            "try another email or phone in the card, or reach the store with the buttons "
-            "below; no chips."
+            "store_contacts_shown_beneath true (nothing found again): the card offers 'Try "
+            "again' or 'Contact the store' - one short sentence saying nothing was found and "
+            "they can try again or contact the store below; no chips."
         ),
         args=NoArgs,
         owners=FAYSAL,

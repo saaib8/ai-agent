@@ -1172,3 +1172,7 @@ async def test_nothing_found_twice_offers_the_store_beside_the_card() -> None:
     )
     built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="phone_verified")
     assert built is not None and built.order_access is not None and built.support is not None
+    assert (built.order_access.try_again_label, built.order_access.contact_store_label) == (
+        "Try again",
+        "Contact the store",
+    )
