@@ -536,8 +536,10 @@ before a resend), `code_not_sent`, `code_incorrect` (let them retry),
 `verification_not_found`, `too_many_order_lookups`. A verified email or phone
 is a proved contact for a week. A code is sent only where the store has
 orders placed with that email or phone; with none, the challenge answers
-`no_orders_for_contact` (404) and no code is sent - show its words under the
-input, and let them try another.
+`no_orders_for_contact` (404) and no code is sent. Close the card and send a
+chat turn in the shopper's words ("That phone number has no orders here")
+with `{"order_action": {"kind": "contact_not_found"}}`: Faysal answers that no
+orders were found, and his card offers "Try again" or "Contact the store".
 
 **Nothing found again.** From the second search in a chat that finds no
 orders, the card also carries `try_again_label` ("Try again") and

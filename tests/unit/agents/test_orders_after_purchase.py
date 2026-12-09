@@ -1176,3 +1176,23 @@ async def test_nothing_found_twice_offers_the_store_beside_the_card() -> None:
         "Try again",
         "Contact the store",
     )
+
+
+async def test_a_contact_the_card_found_no_orders_for_brings_try_again_or_the_store() -> None:
+    from app.schemas.support import SupportContacts
+    from app.services.support import SupportService
+
+    class Contacts:
+        async def for_store(self, context: Any) -> SupportContacts:
+            return SupportContacts(email="help@example.test", whatsapp="966500000001")
+
+    state = file_order_action(_state(), OrderAction(kind="contact_not_found"))
+    assert state.order_support is not None and state.order_support.empty_searches == 1
+    client = FakeClient(mine={"orders": [], "ways_in": ["email", "phone"]})
+    context = _tools_context(client)
+    context = replace(
+        context,
+        services=replace(context.services, support=SupportService(cast(Any, Contacts()))),
+    )
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(state))
+    assert outcome.facts is not None and outcome.facts["store_contacts_shown_beneath"] is True

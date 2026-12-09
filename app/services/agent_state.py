@@ -468,7 +468,8 @@ def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
     and shown to no model: the code for the change waiting on it, a new
     address, where the store should reply - or a card dismissed: a form's
     Cancel forgets only that form's value, the code card's drops the change
-    waiting on its code."""
+    waiting on its code. A contact the card found no orders for counts as a
+    search that found nothing."""
     record = state.order_support or OrderSupportState()
     match action.kind:
         case "code" if record.pending_change is not None and action.code is not None:
@@ -483,6 +484,10 @@ def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
             update = {"reply_on_file": None}
         case "cancel":
             update = {"pending_change": None, "code_entered": None, "address_on_file": None}
+        case "contact_not_found":
+            # A search of theirs already found nothing: the next one, empty
+            # too, brings "Try again" and "Contact the store".
+            update = {"empty_searches": max(record.empty_searches, 1)}
         case _:
             return state
     return remember_order(state, record.model_copy(update=update))

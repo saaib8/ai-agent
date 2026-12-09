@@ -188,9 +188,11 @@ class ReplyContact(_Frozen):
 class OrderAction(_Frozen):
     """What the widget's order cards send back with a turn, never as chat text
     (docs/widget-display-contract.md 6.4): the code emailed for a change, a new
-    address, where the store should reply, or the card dismissed."""
+    address, where the store should reply, the card dismissed - or
+    `contact_not_found`: the email or phone they typed in the ways-in card has
+    no orders here, so the reply offers to try again or contact the store."""
 
-    kind: Literal["code", "address", "reply_contact", "cancel"]
+    kind: Literal["code", "address", "reply_contact", "cancel", "contact_not_found"]
     code: str | None = Field(default=None, pattern=r"^\s*\d{4,8}\s*$")
     address: NewAddress | None = None
     reply: ReplyContact | None = None
