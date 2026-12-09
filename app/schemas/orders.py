@@ -244,6 +244,9 @@ class OrderSupportState(_Frozen):
     its status is stated, and `can` is emptied until then."""
     pending_change: PendingOrderChange | None = None
     orders_listed: tuple[OrderSummary, ...] = ()
+    empty_searches: int = 0
+    """How many times in a row a search for their orders found none: from the
+    second, the store's contacts are offered beside the card to try again."""
     code_entered: str | None = None
     """The code the shopper typed into the code card for the change waiting on
     it - shown to no model; `confirm_order_change` sends it."""

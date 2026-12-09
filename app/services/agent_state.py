@@ -449,7 +449,10 @@ def list_orders(state: AgentStateV1, listed: tuple[OrderSummary, ...]) -> AgentS
     """The orders the platform listed for this shopper, by number, so one can be
     looked up without a contact; the order in hand stays."""
     record = state.order_support or OrderSupportState()
-    return remember_order(state, record.model_copy(update={"orders_listed": listed}))
+    empty = 0 if listed else record.empty_searches + 1
+    return remember_order(
+        state, record.model_copy(update={"orders_listed": listed, "empty_searches": empty})
+    )
 
 
 def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> AgentStateV1:

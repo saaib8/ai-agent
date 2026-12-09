@@ -55,6 +55,9 @@ FAYSAL = frozenset({AgentPersona.FAYSAL})
 # The store refused the new address itself: it is entered again in the form.
 ADDRESS_REFUSED = frozenset({"invalid_address", "change_failed"})
 
+# After this many searches in a row that found none, the store's contacts are offered.
+EMPTY_SEARCHES_BEFORE_THE_STORE = 2
+
 # The gateway's identities for a shopper who already proved who they are.
 SIGNED_IN = frozenset({"signed_in", "phone_verified"})
 
@@ -102,20 +105,33 @@ def _store_takes_over[A: ToolArgs](handler: Handler[A]) -> Handler[A]:
 
     async def run(args: A, context: ToolContext, work: TurnWork) -> ToolOutcome:
         outcome = await handler(args, context, work)
-        support = context.services.support
-        if (
-            outcome.status is not ToolStatus.REFUSED
-            or outcome.code not in STORE_TAKES_OVER
-            or support is None
-        ):
+        if outcome.status is not ToolStatus.REFUSED or outcome.code not in STORE_TAKES_OVER:
             return outcome
-        offer = await support.offer(context.retailer, requested=True)
-        if not offer.contacts.any:
-            return outcome
-        facts = {**(outcome.facts or {}), "store_contacts_shown_beneath": True}
-        return replace(outcome, facts=facts, beside=SupportShown(support=offer))
+        return await _with_store_contacts(outcome, context)
 
     return run
+
+
+async def _nothing_found(outcome: ToolOutcome, context: ToolContext) -> ToolOutcome:
+    """A search for their orders that found none: the second time in a row, the
+    store's contacts are drawn beside the card to try again."""
+    record = outcome.state.order_support if outcome.state is not None else None
+    if record is None or record.empty_searches < EMPTY_SEARCHES_BEFORE_THE_STORE:
+        return outcome
+    return await _with_store_contacts(outcome, context)
+
+
+async def _with_store_contacts(outcome: ToolOutcome, context: ToolContext) -> ToolOutcome:
+    """The outcome with the store's WhatsApp and email buttons drawn beside the
+    reply, where the store set any."""
+    support = context.services.support
+    if support is None:
+        return outcome
+    offer = await support.offer(context.retailer, requested=True)
+    if not offer.contacts.any:
+        return outcome
+    facts = {**(outcome.facts or {}), "store_contacts_shown_beneath": True}
+    return replace(outcome, facts=facts, beside=SupportShown(support=offer))
 
 
 def _refused(
@@ -278,13 +294,17 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                 # Signed in, but their account proves no contact an order could be
                 # found by - never "sign in" again. The card to verify the email
                 # or phone it was placed with is drawn.
-                return ToolOutcome(
-                    code="no_orders_on_record",
-                    facts={
-                        "orders_on_record": [],
-                        "nothing_on_what_they_proved": True,
-                        "ways_in": [w for w in exc.ways_in or () if w in ("email", "phone")],
-                    },
+                return await _nothing_found(
+                    ToolOutcome(
+                        code="no_orders_on_record",
+                        facts={
+                            "orders_on_record": [],
+                            "nothing_on_what_they_proved": True,
+                            "ways_in": [w for w in exc.ways_in or () if w in ("email", "phone")],
+                        },
+                        state=list_orders(work.staged, ()),
+                    ),
+                    context,
                 )
             return _refused(exc, context)
         except OrdersUnavailableError:
@@ -298,8 +318,14 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             # Nothing placed with what they proved: the card to verify another
             # email or phone is drawn beneath the reply.
             facts["ways_in"] = list(mine.ways_in)
-        return ToolOutcome(
-            code=None if mine.orders else "no_orders_on_record", facts=facts, state=state
+            if context.shopper_identity in SIGNED_IN:
+                # Signed in or phone-verified, so a known contact of theirs was
+                # actually searched - the reply says so before asking for another.
+                facts["nothing_on_what_they_proved"] = True
+        if mine.orders:
+            return ToolOutcome(facts=facts, state=state)
+        return await _nothing_found(
+            ToolOutcome(code="no_orders_on_record", facts=facts, state=state), context
         )
 
     return ZoryTool(
@@ -313,9 +339,15 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "card beneath your reply offers to sign in to the store or to verify the email or "
             "phone the order was placed with. no_orders_on_record, already signed in or "
             "phone-verified: the same card without sign-in - never ask a signed-in shopper to "
-            "sign in - only to verify the email or phone. Either way reply in one short "
-            "sentence naming what the card below offers. Never ask for the order number - it "
-            "proves nobody. Empty ways_in: orders cannot be found here; offer contact_store."
+            "sign in - only to verify the email or phone. nothing_on_what_they_proved true: say "
+            "plainly, in that same short reply, that no orders were found for the email or "
+            "phone already on record, before asking them to verify a different one - never "
+            "silent about what was checked. Without it, reply in one short sentence naming what "
+            "the card below offers. Never ask for the order number - it proves nobody. Empty "
+            "ways_in: orders cannot be found here; offer contact_store. "
+            "store_contacts_shown_beneath true (nothing found again): one short sentence - "
+            "try another email or phone in the card, or reach the store with the buttons "
+            "below; no chips."
         ),
         args=NoArgs,
         owners=FAYSAL,

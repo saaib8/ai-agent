@@ -1118,6 +1118,9 @@ async def test_nothing_on_what_they_proved_brings_the_card_back_with_no_order_nu
     outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
     assert outcome.code == "no_orders_on_record" and outcome.facts is not None
     assert outcome.facts["ways_in"] == ["email", "phone"]
+    # Signed in (here, phone-verified), so a known contact was actually
+    # searched: the reply must say plainly that it found nothing.
+    assert outcome.facts["nothing_on_what_they_proved"] is True
     work.record(
         ToolRecord(
             agent=AgentPersona.FAYSAL,
@@ -1131,3 +1134,41 @@ async def test_nothing_on_what_they_proved_brings_the_card_back_with_no_order_nu
     assert built is not None and built.order_access is not None
     assert built.order_access.email_label and built.order_access.phone_label
     assert built.order_access.sign_in_label is None
+
+
+async def test_nothing_found_twice_offers_the_store_beside_the_card() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+    from app.schemas.support import SupportContacts
+    from app.services.support import SupportService
+
+    class Contacts:
+        async def for_store(self, context: Any) -> SupportContacts:
+            return SupportContacts(email="help@example.test", whatsapp="966500000001")
+
+    client = FakeClient(mine={"orders": [], "ways_in": ["email", "phone"]})
+    context = _tools_context(client, identity="phone_verified")
+    context = replace(
+        context,
+        services=replace(context.services, support=SupportService(cast(Any, Contacts()))),
+    )
+    work = TurnWork.starting(_state())
+    first = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
+    assert first.beside is None and first.facts is not None
+    assert "store_contacts_shown_beneath" not in first.facts
+    assert first.state is not None
+    work.staged = first.state
+    second = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
+    assert second.facts is not None and second.facts["store_contacts_shown_beneath"] is True
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="my_orders",
+            status=second.status,
+            code=second.code,
+            facts=dict(second.facts),
+            beside=second.beside,
+        )
+    )
+    built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="phone_verified")
+    assert built is not None and built.order_access is not None and built.support is not None
