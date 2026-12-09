@@ -347,14 +347,19 @@ class OrderFormPresentation(_Frozen):
 
 
 class OrderAccessPresentation(_Frozen):
-    """The ways a shopper proves the orders are theirs, drawn as a card beneath
-    the reply: the email or the phone the order was placed with, verified by a
-    code - never the order number, which proves nobody. The agent never sees
-    the contact or the code: the widget calls the platform's endpoints itself,
-    and the next turn comes with that contact proved
-    (docs/widget-display-contract.md 6.3)."""
+    """How a shopper gets to their orders, drawn as a card beneath the reply:
+    sign in to the store (only for one who has proved nothing yet), or verify
+    the email or the phone the order was placed with by a code - never the
+    order number, which proves nobody. The agent signs nobody in and never
+    sees the contact or the code: the widget opens the store's own sign-in, or
+    calls the platform's endpoints itself, and the next turn comes already
+    signed in or with that contact proved (docs/widget-display-contract.md
+    6.3)."""
 
     reason: Literal["orders"] = "orders"
+    sign_in_label: str | None = Field(default=None, min_length=1, max_length=60)
+    """Only for a shopper who has proved nothing yet; never for one already
+    signed in or phone-verified - they are never asked to sign in again."""
     email_label: str | None = Field(default=None, min_length=1, max_length=60)
     """Absent where the store's platform cannot find orders by email."""
     phone_label: str | None = Field(default=None, min_length=1, max_length=60)

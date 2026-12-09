@@ -37,13 +37,15 @@ LABELS: Mapping[ReplyLanguage, Mapping[SupportChannel, str]] = MappingProxyType(
 (docs/arabic-replies-plan.md 3.4)."""
 
 
-ORDER_ACCESS_LABELS: Mapping[ReplyLanguage, tuple[str, str]] = MappingProxyType(
+ORDER_ACCESS_LABELS: Mapping[ReplyLanguage, tuple[str, str, str]] = MappingProxyType(
     {
         ReplyLanguage.EN: (
+            "Sign in to the store",
             "Verify the email used for my order",
             "Verify the phone number used for my order",
         ),
         ReplyLanguage.AR: (
+            "تسجيل الدخول إلى المتجر",
             "التحقق من البريد الإلكتروني المستخدم في طلبي",
             "التحقق من رقم الجوال المستخدم في طلبي",
         ),
@@ -55,16 +57,20 @@ def order_access_for(
     language: ReplyLanguage = ReplyLanguage.EN,
     ways_in: Sequence[str] | None = None,
 ) -> OrderAccessPresentation | None:
-    """The card beneath a reply about an order with nothing proved: verify the
-    email or the phone the order was placed with (CLAUDE.md 38) - only the ways
-    this store's platform finds orders by (`ways_in`, from the platform; None,
-    both). None when there is none. Built by the application, never by a
-    model; the widget handles the verifying itself."""
-    email, phone = ORDER_ACCESS_LABELS[language]
+    """The card beneath a reply about an order with nothing proved (CLAUDE.md
+    38): sign in to the store (`"sign_in"` in `ways_in` - the caller adds it
+    only for a shopper who has proved nothing yet, never for one already
+    signed in or phone-verified), or verify the email or the phone the order
+    was placed with - only the ways this store's platform finds orders by
+    (`ways_in`; None, email and phone both). None when there is none. Built by
+    the application, never by a model; the widget handles signing in and
+    verifying itself."""
+    sign_in, email, phone = ORDER_ACCESS_LABELS[language]
     ways = ("email", "phone") if ways_in is None else tuple(ways_in)
     if not ways:
         return None
     return OrderAccessPresentation(
+        sign_in_label=sign_in if "sign_in" in ways else None,
         email_label=email if "email" in ways else None,
         phone_label=phone if "phone" in ways else None,
     )

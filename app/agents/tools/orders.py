@@ -254,8 +254,10 @@ def look_up_tool(schemas: ToolSchemas) -> ZoryTool[LookUpArgs]:
             "refunds, lines, what may be changed here and what the store's team can be asked. "
             "Only for an order number the customer gave themselves, with the email or phone it "
             "was placed with - never ask for a number (use my_orders). identity_required means "
-            "the card to verify their email or phone is drawn beneath your reply. "
-            "order_not_found: no order matched - never say which of the two was wrong."
+            "the card to sign in to the store (a guest) or to verify their email or phone is "
+            "drawn beneath your reply - never sign-in for one already signed in or "
+            "phone-verified. order_not_found: no order matched - never say which of the two was "
+            "wrong."
         ),
         args=LookUpArgs,
         owners=FAYSAL,
@@ -274,13 +276,13 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         except OrderRefusedError as exc:
             if exc.refusal == "identity_required" and context.shopper_identity in SIGNED_IN:
                 # Signed in, but their account proves no contact an order could be
-                # found by: no order is linked to it - never "sign in" again. The
-                # card to verify the email or phone it was placed with is drawn.
+                # found by - never "sign in" again. The card to verify the email
+                # or phone it was placed with is drawn.
                 return ToolOutcome(
                     code="no_orders_on_record",
                     facts={
                         "orders_on_record": [],
-                        "no_order_linked_to_their_account": True,
+                        "nothing_on_what_they_proved": True,
                         "ways_in": [w for w in exc.ways_in or () if w in ("email", "phone")],
                     },
                 )
@@ -307,13 +309,13 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "email or phone they proved (their account's, or verified with a code), plus the "
             "orders they proved here before. Call it first for ANY order question, a guest's "
             "included, and when they type an email, a phone number or a code. One order is "
-            "shown at once; several: offer them by number. identity_required (a guest) or "
-            "no_orders_on_record: a card to verify the email or phone the order was placed with "
-            "is drawn beneath your reply for each way in ways_in - say no order is linked to "
-            "what they have proved yet and ask them to verify in the card the email or phone "
-            "they ordered with. Never ask for the order number - it proves nobody - and never "
-            "ask a signed-in shopper to sign in. Empty ways_in: orders cannot be found here; "
-            "offer contact_store."
+            "shown at once; several: offer them by number. identity_required, as a guest: the "
+            "card beneath your reply offers to sign in to the store or to verify the email or "
+            "phone the order was placed with. no_orders_on_record, already signed in or "
+            "phone-verified: the same card without sign-in - never ask a signed-in shopper to "
+            "sign in - only to verify the email or phone. Either way reply in one short "
+            "sentence naming what the card below offers. Never ask for the order number - it "
+            "proves nobody. Empty ways_in: orders cannot be found here; offer contact_store."
         ),
         args=NoArgs,
         owners=FAYSAL,

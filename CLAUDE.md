@@ -3069,14 +3069,18 @@ the email or phone it was placed with. Plan and decisions:
   Salla) - and list the orders they proved by number before; one order comes
   shown at once, several are offered by number. The order number is never
   asked for - it proves nobody: with nothing proved, or nothing placed with
-  what is proved, a card code draws beneath the reply
-  (`presentation.order_access`) offers to verify the email or the phone the
-  order was placed with, only the ways the store's platform finds orders by
-  (the platform's `ways_in`: no phone on BigCommerce, no card where orders
-  cannot be read); the widget calls the platform's `orders/email/*` or
-  `orders/phone/*` challenge and verify directly, so the contact and the code
-  never pass through the chat or the agent; an email, number or code typed
-  into the chat is answered by pointing at the card. Every order shown is remembered for them (`orders/mine`), so the next
+  what is proved, a card draws beneath the reply (`presentation.order_access`)
+  offering to verify the email or the phone the order was placed with, only
+  the ways the store's platform finds orders by (the platform's `ways_in`: no
+  phone on BigCommerce, no card where orders cannot be read) - and, only for a
+  shopper who has proved nothing yet, to sign in to the store instead
+  (`sign_in_label`), never offered to one already signed in or phone-verified
+  (never ask a signed-in shopper to sign in). The widget opens its own sign-in
+  for that button, or calls the platform's `orders/email/*` or `orders/phone/*`
+  challenge and verify directly for the other two, so neither the sign-in, the
+  contact nor the code ever pass through the chat or the agent; a sign-in, an
+  email, a number or a code typed into the chat is answered by pointing at the
+  card. Every order shown is remembered for them (`orders/mine`), so the next
   question about it needs no contact at all. Being verified lasts a week, as
   long as the widget keeps their cart and preferences - a phone verified by
   code, and an order proved by its contact - counted from the proof, not

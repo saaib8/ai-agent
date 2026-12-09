@@ -81,7 +81,7 @@ Missing (the branch does not import without them):
 - Tests: unit (service mapping, tool refusals, reducers, brief), the client
   against a fake transport, an eval conversation.
 
-## 1a. A signed-in shopper (decided 2026-12-08)
+## 1a. A signed-in shopper (decided 2026-12-08; the card's shape settled twice more the same day)
 
 A signed-in or phone-verified shopper is asked nothing first. `my_orders`
 (`POST /ecommerce-stores/orders/mine/`) has the platform search the store by
@@ -91,11 +91,26 @@ email, the phone they verified with a code, or the mobile Salla holds for them
 the orders they proved by number before. One order comes read whole in the
 same answer (`lookup`), several are offered by number, and only when none is
 found does Faysal ask for the order number and the email or phone the order
-was placed with. The "Sign in to the store" button is drawn by code
-(`presentation.order_access`: sign in, or verify a phone) when an anonymous
-shopper's turn ran an order tool. The widget does both itself - the store's
-sign-in, or the platform's phone endpoints called directly - so the number and
-the code never pass through the chat (widget contract 6.3).
+was placed with.
+
+**The card, as it stands (2026-12-09):** `presentation.order_access` offers
+`sign_in_label`, `email_label` and `phone_label` - whichever `ways_in` applies.
+`sign_in_label` is added only for a shopper who has proved nothing yet
+(`shopper_identity: anonymous`), alongside email/phone verification, never
+replacing it: an anonymous shopper can sign in to the store **or** prove the
+order by email/phone without signing in. A signed-in/phone-verified shopper
+with nothing on record gets email/phone only - never a sign-in prompt, since a
+shopper already signed in is never asked to sign in again. This restores the
+sign-in option commit `206b5a5` had dropped for every case that same day (an
+over-correction - the point of that commit was only to add email as a second
+way in, not to drop sign-in), while keeping that commit's win: `ways_in`
+decides which of email/phone the store's platform actually supports. The
+widget opens its own store sign-in for `sign_in_label` (Continue with Salla,
+or that platform's equivalent), or calls the platform's `orders/email/*` /
+`orders/phone/*` challenge and verify endpoints directly for the other two, so
+nothing but the sign-in redirect and the verification inputs ever leaves the
+widget - the contact and the code never pass through the chat or the agent
+(widget contract 6.3; CLAUDE.md 38).
 
 ### Logged in to the store but not to the widget
 
@@ -250,11 +265,13 @@ without these changes too.
   worded from the platform's codes.
 - `my_orders` (Faysal): the saved list, so "where's my order?" from a
   returning shopper needs no number; several orders → ask which, by place.
-- A fixed sign-in button: the agent cannot sign anyone in to the store. The
-  reply offers a `support_action`-style button `sign_in_to_store` the widget
-  handles itself (Continue with Salla), beside a chip "Use my phone number".
-  After the sign-in the widget sends the next turn with the new token and
-  `shopper_identity: signed_in`.
+- **A fixed sign-in button, alongside email/phone (section 1a):** the agent
+  cannot sign anyone in to the store. For an anonymous shopper only,
+  `presentation.order_access` carries `sign_in_label` beside `email_label` /
+  `phone_label`; the widget opens its own sign-in for the first and calls the
+  platform's endpoints directly for the other two, then sends the next turn
+  with the new token or proved contact (`shopper_identity: signed_in` or
+  `phone_verified`).
 - `look_up_order` keeps taking `contact` optionally: a verified shopper
   (phone or signed in) gives only the number; an anonymous one who declines
   both choices may still prove one order the old way (number + contact) - the
@@ -271,9 +288,11 @@ by the backend from `core/widget/widget_assets/`):
    links, refunds, lines with image and warranty date). Optional - the reply
    says what matters - but the checklist's "Show order status / tracking"
    reads much better as a card.
-2. Handle the `sign_in_to_store` button: open the widget's own Continue-with-
-   Salla flow (already exists for the widget), then resend the pending turn
-   with the new token. Needs a wording in `labels`.
+2. Draw `order_access`'s `sign_in_label` button (anonymous shoppers only) -
+   open the widget's own Continue-with-Salla flow, then resend the pending
+   turn with the new token - beside `email_label` / `phone_label`, each
+   starting that contact's verification directly against the platform
+   (section 1a). Needs wording in `labels`.
 3. Nothing for the phone OTP: the number and the code are typed into the chat.
    Mask nothing client-side; the agent never echoes the number back.
 4. Keep forwarding the three `X-Zory-Widget-*` headers on every chat turn

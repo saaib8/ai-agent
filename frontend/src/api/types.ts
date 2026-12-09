@@ -502,14 +502,16 @@ export interface ChatPresentation {
   support?: SupportPresentation | null
   /** The shopper's own order, once they proved it is theirs; drawn as an order card. */
   order?: OrderPresentation | null
-  /** For an anonymous shopper who wants their orders: sign in to the store, or verify a phone. */
+  /** How to get to the shopper's orders: sign in to the store, or verify the email/phone it was placed with. */
   order_access?: OrderAccessPresentation | null
 }
 
 export interface OrderAccessPresentation {
   reason: 'orders'
-  /** Absent where the store's platform cannot find orders by email. */
+  /** Only for a shopper who has proved nothing yet; never for one already signed in or phone-verified. */
   sign_in_label?: string | null
+  /** Absent where the store's platform cannot find orders by email. */
+  email_label?: string | null
   /** Absent where the store's platform cannot find orders by phone. */
   phone_label?: string | null
 }

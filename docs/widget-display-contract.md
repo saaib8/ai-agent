@@ -490,21 +490,32 @@ is never asked for: it proves nobody.
 
 When nothing is proved yet, or nothing was placed with what is proved, a reply
 carries `presentation.order_access` (`OrderAccessPresentation`, labels in the
-reply's language), for any shopper:
+reply's language):
 
 ```json
 {"reason": "orders",
+ "sign_in_label": "Sign in to the store",
  "email_label": "Verify the email used for my order",
  "phone_label": "Verify the phone number used for my order"}
 ```
 
-Draw it as a card with a button for each label present: each appears only
-where the store's platform finds orders by it (BigCommerce: no phone), and a
-store that cannot read orders at all sends no card. Both are the widget's own
-work; the chat and the agent are not involved, so the email, the phone number
-and the code never appear in the conversation and cost no model call. Show an
-input, then a code input, and call the platform directly with the widget's
-bearer token and the usual `X-Zory-*` headers (section 5):
+Draw it as a card with a button for each label present. `sign_in_label` is
+only for a shopper who has proved nothing yet (`shopper_identity: anonymous`):
+one already signed in or phone-verified is never asked to sign in again, so a
+reply about their own missing orders carries only `email_label` /
+`phone_label`. Each of those appears only where the store's platform finds
+orders by it (BigCommerce: no phone), and a store that cannot read orders at
+all sends no card at all. All three are the widget's own work; the chat and
+the agent are not involved, so the email, the phone number and the code never
+appear in the conversation and cost no model call.
+
+`sign_in_label` opens the widget's own store sign-in (Continue with Salla, or
+that platform's equivalent) - the same flow "Logged in to the store but not to
+the widget" describes - and resends the pending turn once it returns with the
+new token; the agent sees the next turn as `shopper_identity: signed_in`. For
+`email_label` / `phone_label`, show an input, then a code input, and call the
+platform directly with the widget's bearer token and the usual `X-Zory-*`
+headers (section 5):
 
 ```text
 POST /ecommerce-stores/orders/email/challenge/   {"email": "ali@example.com"}

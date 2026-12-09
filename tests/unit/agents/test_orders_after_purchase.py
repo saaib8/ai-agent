@@ -768,6 +768,7 @@ async def test_the_order_access_card_is_drawn_only_where_the_platform_asked_who_
     asked = card(work_with("identity_required"), "anonymous")
     assert (
         asked is not None
+        and asked.sign_in_label == "تسجيل الدخول إلى المتجر"
         and asked.email_label == "التحقق من البريد الإلكتروني المستخدم في طلبي"
         and asked.phone_label
     )
@@ -807,18 +808,21 @@ async def test_the_platforms_ways_in_reach_the_facts_and_the_client() -> None:
 
 
 @pytest.mark.parametrize(
-    "ways, email, phone, card",
+    "ways, email, phone",
     [
-        (["email", "phone"], True, True, True),
-        (["email"], True, False, True),
-        (["phone"], False, True, True),
-        ([], False, False, False),
-        (None, True, True, True),
+        (["email", "phone"], True, True),
+        (["email"], True, False),
+        (["phone"], False, True),
+        ([], False, False),
+        (None, True, True),
     ],
 )
 def test_the_card_offers_only_the_ways_the_store_supports(
-    ways: list[str] | None, email: bool, phone: bool, card: bool
+    ways: list[str] | None, email: bool, phone: bool
 ) -> None:
+    """An anonymous shopper always gets sign-in beside whatever email/phone the
+    platform's ways_in supports - even an empty ways_in, since signing in does
+    not depend on the platform finding orders by contact."""
     from app.agents.screen import presentation as screen
     from app.agents.work import ToolRecord
 
@@ -834,12 +838,36 @@ def test_the_card_offers_only_the_ways_the_store_supports(
     )
     built = screen(work, _state(), (), ReplyLanguage.EN, None, shopper_identity="anonymous")
     access = built.order_access if built is not None else None
-    assert (access is not None) is card
-    if access is not None:
-        assert (access.email_label is not None, access.phone_label is not None) == (
-            email,
-            phone,
+    assert access is not None and access.sign_in_label is not None
+    assert (access.email_label is not None, access.phone_label is not None) == (email, phone)
+
+
+def test_a_signed_in_shopper_is_never_offered_sign_in_even_with_no_ways_in() -> None:
+    """The mirror of the test above: without the anonymous gate, an empty
+    ways_in draws no card at all, and sign-in is never added for a shopper
+    already signed in or phone-verified."""
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    def built_for(ways: list[str]) -> Any:
+        work = TurnWork.starting(_state())
+        work.record(
+            ToolRecord(
+                agent=AgentPersona.FAYSAL,
+                tool="my_orders",
+                status=ToolStatus.OK,
+                code="no_orders_on_record",
+                facts={"ways_in": ways},
+            )
         )
+        built = screen(work, _state(), (), ReplyLanguage.EN, None, shopper_identity="signed_in")
+        return built.order_access if built is not None else None
+
+    access = built_for(["email", "phone"])
+    assert access is not None
+    assert access.sign_in_label is None
+    assert access.email_label is not None and access.phone_label is not None
+    assert built_for([]) is None
 
 
 # ── what the shopper hands over through the cards, never the chat ───────────
@@ -1059,8 +1087,8 @@ async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None
     work = TurnWork.starting(_state())
     outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
     assert (outcome.status, outcome.code) == (ToolStatus.OK, "no_orders_on_record")
-    assert outcome.facts is not None and outcome.facts["no_order_linked_to_their_account"] is True
-    # Only the phone card: they are signed in already.
+    assert outcome.facts is not None and outcome.facts["nothing_on_what_they_proved"] is True
+    # Email and phone, never sign-in: they are signed in already.
     work.record(
         ToolRecord(
             agent=AgentPersona.FAYSAL,
@@ -1073,6 +1101,7 @@ async def test_signed_in_with_no_linked_orders_is_asked_for_the_number() -> None
     built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
     assert built is not None and built.order_access is not None
     assert built.order_access.phone_label and built.order_access.email_label
+    assert built.order_access.sign_in_label is None
     guest = await _run(
         my_orders_tool(SCHEMAS), NoArgs(), _tools_context(client), TurnWork.starting(_state())
     )
@@ -1101,3 +1130,4 @@ async def test_nothing_on_what_they_proved_brings_the_card_back_with_no_order_nu
     built = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="phone_verified")
     assert built is not None and built.order_access is not None
     assert built.order_access.email_label and built.order_access.phone_label
+    assert built.order_access.sign_in_label is None

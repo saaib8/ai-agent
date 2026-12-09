@@ -220,10 +220,17 @@ def presentation(
     if asked is not None:
         # The platform asked who they are: the ways in its platform supports
         # are drawn by code, never by a model, and none where it supports none.
+        # A shopper who has proved nothing yet is also offered the store's own
+        # sign-in; one already signed in or phone-verified is never asked to
+        # sign in again.
         ways = asked.facts.get("ways_in")
-        fields["order_access"] = order_access_for(
-            language, [str(w) for w in ways] if isinstance(ways, list) else None
+        platform_ways = [str(w) for w in ways] if isinstance(ways, list) else None
+        combined = (
+            ["sign_in", *(platform_ways if platform_ways is not None else ["email", "phone"])]
+            if shopper_identity == "anonymous"
+            else platform_ways
         )
+        fields["order_access"] = order_access_for(language, combined)
     record = state.order_support
     if (
         record is not None
