@@ -450,6 +450,42 @@ async def test_my_orders_lists_what_was_proved_before() -> None:
     assert none.code == "no_orders_on_record"
 
 
+async def test_an_order_shown_has_what_may_be_done_with_it_as_buttons() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    delivered = {
+        **PLATFORM_ORDER,
+        "can": {"cancel": False, "return": True},
+        "support": ["damaged", "missing"],
+    }
+    context = _tools_context(FakeClient(lookup=delivered))
+    work = TurnWork.starting(_state())
+    args = LookUpArgs(order_number="1052", contact="ali@example.com")
+    outcome = await _run(look_up_tool(SCHEMAS), args, context, work)
+
+    def record(tool: str, payload: Any = None) -> ToolRecord:
+        return ToolRecord(
+            agent=AgentPersona.FAYSAL, tool=tool, status=ToolStatus.OK, payload=payload
+        )
+
+    work.records.append(record("look_up_order", outcome.payload))
+    state = _staged(outcome)
+    built = screen(work, state, (), ReplyLanguage.EN)
+    assert built is not None
+    assert [c.label for c in built.choices] == ["Return items", "Item damaged", "Item missing"]
+    assert built.choices[0].value == "I want to return items from order #1052"
+    arabic = screen(work, state, (), ReplyLanguage.AR)
+    assert arabic is not None and arabic.choices[0].label == "إرجاع منتجات"
+
+    # A question of the reply's own, or a change made this turn, stands alone.
+    asking = screen(work, state, (), ReplyLanguage.EN, asks=True)
+    assert asking is not None and asking.choices == ()
+    work.records.append(record("change_order"))
+    changed = screen(work, state, (), ReplyLanguage.EN)
+    assert changed is not None and changed.choices == ()
+
+
 async def test_a_change_needs_the_customers_yes_and_a_change_the_platform_allows() -> None:
     context, work = await _looked_up()
     not_yet = await _run(

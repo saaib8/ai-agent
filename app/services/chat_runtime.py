@@ -56,6 +56,7 @@ from app.schemas.language import ReplyLanguage
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product import ProductCandidate
 from app.schemas.retailer import RetailerContext
+from app.schemas.text_choice import asks_a_question
 from app.schemas.visualization import (
     VISUALIZATION_ALLOWED,
     VISUALIZATION_UNRECOGNISED,
@@ -328,6 +329,7 @@ class ChatRuntime:
             language,
             reply.show,
             shopper_identity=request.shopper_identity,
+            asks=asks_a_question(reply.message, reply.follow_up_question),
         )
         return await self._finished(
             pre_turn, state, reply, screen, result.owner, result.handoffs, language, context

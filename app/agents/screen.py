@@ -39,7 +39,7 @@ from app.schemas.text_choice import TextReplyChoice
 from app.services.agent_state import room_key
 from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
-from app.services.order_words import code_card, order_form
+from app.services.order_words import code_card, order_action_chips, order_form
 from app.services.room_cart import room_in_cart
 from app.services.seating_presentation import present_seating_solution
 from app.services.support_channels import channels_for, order_access_for
@@ -59,6 +59,9 @@ _SHOWN_AS: dict[str, tuple[type, ...]] = {
     "order": (OrderShown,),
     "unchanged": (),
 }
+
+_CHANGES_AN_ORDER = frozenset({"change_order", "confirm_order_change", "ask_store_about_order"})
+"""A turn in which one ran is about that change: no other is offered beside it."""
 
 # The order form each refusal asks for.
 FORM_FOR = {"address_needed": "address", "reply_contact_needed": "reply_contact"}
@@ -100,11 +103,13 @@ def presentation(
     language: ReplyLanguage,
     show: str | None = None,
     shopper_identity: str | None = None,
+    asks: bool = False,
 ) -> ChatPresentation | None:
     """`choices` are the reply's chips as the customer receives them - only
     those that answer a question the reply asks. `show` is what the replying
     agent chose to put on screen, from what this turn's tools produced; the
-    last thing a tool showed when it chose nothing this turn produced."""
+    last thing a tool showed when it chose nothing this turn produced. `asks`:
+    the reply asks the customer something, so no buttons answer anything else."""
     shown = [r.payload for r in work.records if r.status is ToolStatus.OK and r.payload is not None]
     screens = [p for p in shown if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown)]
     # A room just designed is a draft until Nora has read it: it is drawn only
@@ -265,6 +270,19 @@ def presentation(
         fields["choices"] = _grid_choices(beside_grid, language)
         built = ChatPresentation.model_validate(fields)
         return None if built.is_empty() else built
+    if (
+        isinstance(screen, OrderShown)
+        and not (choices or asks)
+        and not fields.keys() & {"order_form", "order_code"}
+        and not any(r.tool in _CHANGES_AN_ORDER for r in work.records)
+    ):
+        # An order just shown: what may be done with it, from the platform's
+        # own answer, never from the reply's words.
+        fields["choices"] = tuple(
+            ReplyChoice(label=label, value=value)
+            for label, value in order_action_chips(screen.order, language)
+        )
+        return ChatPresentation.model_validate(fields)
     fields["choices"] = tuple(
         ReplyChoice(label=c.label, value=c.value, product_action=kinds.get(_chip_key(c.label)))
         for c in choices

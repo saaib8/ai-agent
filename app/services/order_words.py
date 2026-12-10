@@ -18,9 +18,12 @@ from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     AddressField,
     NewAddress,
+    OrderChange,
     OrderCodePresentation,
     OrderFormField,
     OrderFormPresentation,
+    OrderPresentation,
+    OrderRequest,
     PendingOrderChange,
 )
 
@@ -116,6 +119,69 @@ SHIPMENT_STATUS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
         ),
     }
 )
+
+_ACTIONS: Mapping[ReplyLanguage, Mapping[str, tuple[str, str]]] = MappingProxyType(
+    {
+        _EN: MappingProxyType(
+            {
+                OrderChange.CANCEL: ("Cancel order", "I want to cancel order {number}"),
+                OrderChange.CHANGE_ADDRESS: (
+                    "Change address",
+                    "I want to change the delivery address of order {number}",
+                ),
+                OrderChange.EDIT: (
+                    "Change quantities",
+                    "I want to change the quantities in order {number}",
+                ),
+                OrderChange.RETURN: ("Return items", "I want to return items from order {number}"),
+                OrderRequest.DELIVERY_DATE: (
+                    "Change delivery date",
+                    "I want a different delivery date for order {number}",
+                ),
+                OrderRequest.DAMAGED: ("Item damaged", "Something in order {number} is damaged"),
+                OrderRequest.MISSING: ("Item missing", "Something is missing from order {number}"),
+                OrderRequest.WARRANTY_CLAIM: (
+                    "Warranty claim",
+                    "I want to make a warranty claim on order {number}",
+                ),
+                OrderRequest.REPLACEMENT_PARTS: (
+                    "Spare parts",
+                    "I need spare parts for order {number}",
+                ),
+                OrderRequest.INSTALLATION: (
+                    "Book installation",
+                    "I want to book installation for order {number}",
+                ),
+            }
+        ),
+        _AR: MappingProxyType(
+            {
+                OrderChange.CANCEL: ("إلغاء الطلب", "أريد إلغاء الطلب {number}"),
+                OrderChange.CHANGE_ADDRESS: (
+                    "تغيير العنوان",
+                    "أريد تغيير عنوان توصيل الطلب {number}",
+                ),
+                OrderChange.EDIT: ("تعديل الكميات", "أريد تعديل الكميات في الطلب {number}"),
+                OrderChange.RETURN: ("إرجاع منتجات", "أريد إرجاع منتجات من الطلب {number}"),
+                OrderRequest.DELIVERY_DATE: (
+                    "تغيير موعد التوصيل",
+                    "أريد موعد توصيل آخر للطلب {number}",
+                ),
+                OrderRequest.DAMAGED: ("منتج تالف", "يوجد منتج تالف في الطلب {number}"),
+                OrderRequest.MISSING: ("منتج ناقص", "يوجد منتج ناقص في الطلب {number}"),
+                OrderRequest.WARRANTY_CLAIM: (
+                    "مطالبة بالضمان",
+                    "أريد تقديم مطالبة بالضمان للطلب {number}",
+                ),
+                OrderRequest.REPLACEMENT_PARTS: ("قطع غيار", "أحتاج قطع غيار للطلب {number}"),
+                OrderRequest.INSTALLATION: ("حجز التركيب", "أريد حجز تركيب للطلب {number}"),
+            }
+        ),
+    }
+)
+"""What may be done with an order, as a button and the words a tap sends."""
+
+MAX_ACTION_CHIPS = 6
 
 _NEW_ADDRESS = MappingProxyType(
     {
@@ -273,6 +339,20 @@ def status_label(
 ) -> str | None:
     """A platform status in the reply's language; None for one it does not name."""
     return words[_language(language)].get(value) if value else None
+
+
+def order_action_chips(
+    order: OrderPresentation, language: ReplyLanguage | None
+) -> tuple[tuple[str, str], ...]:
+    """What the platform allows on this order, then the requests its store
+    takes: each a label and the words a tap sends."""
+    words = _ACTIONS[_language(language)]
+    offered = (*order.changes_possible_here, *order.requests_to_the_store)
+    return tuple(
+        (words[action][0], words[action][1].replace("{number}", order.number))
+        for action in offered
+        if action in words
+    )[:MAX_ACTION_CHIPS]
 
 
 def new_address_label(*, made: bool, language: ReplyLanguage | None) -> str:

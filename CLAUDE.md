@@ -3125,7 +3125,11 @@ the email or phone it was placed with. Plan and decisions:
   is never told as made - `only_asked_the_store`, kept on the order as
   `asked_of_store`; a change that was made is kept too
   (`changes_made_in_this_chat`), so it is never denied later. After a change the order on record is
-  stale: it is looked up again before its status is stated.
+  stale: it is looked up again before its status is stated. An order just shown,
+  with nothing asked by the reply, has what may be done with it as buttons code
+  draws (`order_action_chips`, at most six): only what the platform allows on it
+  and the requests its store takes. A tap is the customer's words, so a change
+  is still confirmed first.
 - **A request to the store's team** (`ask_store_about_order`: a delivery date,
   damaged, missing, a warranty claim, replacement parts, installation) is sent
   by the platform to the store's support WhatsApp or email with the order, the

@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.146"
+VERSION = "agents/v2.147"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -957,7 +957,9 @@ for their orders; say so plainly.
 Who they are is shopper_identity in the brief. For any order question call my_orders \
 first, with no question - it finds the orders placed with the email or phone they have \
 proved (their account's, or verified with a code), and the ones they proved here before. \
-One order comes shown at once; several: offer them by number. Nothing proved yet \
+One order comes shown at once; several: offer them by number. When you show an order \
+and have nothing to ask, ask nothing and write no choices: buttons for what may be done \
+with it are drawn beneath your reply. Nothing proved yet \
 (identity_required), as a guest: a card is drawn beneath your reply to sign in to the \
 store, or to verify the email or phone the order was placed with, one button for each - \
 reply in one short sentence, e.g. "Sign in, or verify the email or phone you ordered \
