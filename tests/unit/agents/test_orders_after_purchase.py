@@ -517,8 +517,9 @@ async def test_the_code_makes_the_change_and_the_order_is_then_stale() -> None:
     outcome = await _run(confirm_change_tool(SCHEMAS), NoArgs(), context, work)
     assert outcome.facts == {
         "change": "return",
-        "done": True,
-        "status": "requested",
+        "done": False,
+        "only_asked_the_store": True,
+        "nothing_changed_yet": True,
         "look_up_again_before_stating_status": True,
     }
     assert client.calls[-1] == ("confirm", {"request_id": "req-1", "code": "123456"})
@@ -1211,3 +1212,28 @@ async def test_an_address_change_opens_its_form_with_no_yes_and_a_cancel_still_a
 
     cancel = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=False)
     assert (await _run(change_tool(SCHEMAS), cancel, context, work)).code == "needs_customer_yes"
+
+
+async def test_an_address_the_store_was_only_asked_for_is_never_told_as_changed() -> None:
+    """Salla: the new address goes to the store as a note it applies itself."""
+    allows = {**PLATFORM_ORDER, "can": {**PLATFORM_ORDER["can"], "change_address": True}}
+    asked = {"change": "change_address", "done": True, "status": "requested"}
+    client = FakeClient(lookup=allows, change=asked)
+    context, work = await _looked_up(client)
+    address = NewAddress(address1="King Fahd Rd 12", city="Riyadh", country_code="SA")
+    work.staged = file_order_action(work.staged, OrderAction(kind="address", address=address))
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=False)
+    told = await _run(change_tool(SCHEMAS), args, context, work)
+    assert told.facts is not None
+    assert (told.facts["done"], told.facts["only_asked_the_store"]) == (False, True)
+    work.staged = _staged(told)
+
+    # Read again, the order still says the store was only asked.
+    again = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052", contact="ali@example.com"),
+        context,
+        work,
+    )
+    brief = order_brief(_staged(again))
+    assert brief is not None and brief.only_asked_the_store_for == ("change_address",)

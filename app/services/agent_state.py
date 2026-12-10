@@ -79,6 +79,7 @@ from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
 from app.schemas.orders import (
     OrderAction,
+    OrderChange,
     OrderSummary,
     OrderSupportState,
     PendingOrderChange,
@@ -518,16 +519,21 @@ def forget_address(state: AgentStateV1) -> AgentStateV1:
     return remember_order(state, record.model_copy(update={"address_on_file": None}))
 
 
-def settle_order_change(state: AgentStateV1, *, made: bool) -> AgentStateV1:
+def settle_order_change(
+    state: AgentStateV1, *, made: bool, asked_only: OrderChange | None = None
+) -> AgentStateV1:
     """The held change is over - made, or its code given up. Made, the order as
     read no longer holds (`stale`) and nothing may change until it is read
-    again, so `can` is emptied."""
+    again, so `can` is emptied. `asked_only`: the store was only asked for it,
+    kept so it is never told as done later."""
     record = state.order_support
     if record is None:
         return state
     update: dict[str, object] = {"pending_change": None, "code_entered": None}
     if made:
         update.update(stale=True, can={}, address_on_file=None)
+    if asked_only is not None and asked_only not in record.asked_of_store:
+        update["asked_of_store"] = (*record.asked_of_store, asked_only)
     return remember_order(state, record.model_copy(update=update))
 
 

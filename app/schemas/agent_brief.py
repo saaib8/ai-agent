@@ -414,6 +414,9 @@ class OrderBrief(_Brief):
     """What ask_store_about_order may send about it."""
     changed_since_read: bool = False
     """A change was made here since: look it up again before saying its status."""
+    only_asked_the_store_for: tuple[str, ...] = ()
+    """Changes the store was asked for in this chat and makes itself: never said
+    to be done."""
 
 
 class OrderChangeBrief(_Brief):

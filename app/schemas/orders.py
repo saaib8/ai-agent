@@ -154,9 +154,10 @@ class EditQuote(_Frozen):
 
 
 class ChangeMade(_Frozen):
-    """A change the platform made at once - the shopper had proved the order by
-    a contact of their own, so no code was needed (`status` "requested" for a
-    return the store still approves)."""
+    """What the platform did at once - the shopper had proved the order by a
+    contact of their own, so no code was needed. `status` "requested": it only
+    asked the store, which has changed nothing yet - a return it still
+    approves, or on Salla a new address it still applies itself."""
 
     change: OrderChange
     status: str | None = None
@@ -246,6 +247,9 @@ class OrderSupportState(_Frozen):
     its status is stated, and `can` is emptied until then."""
     pending_change: PendingOrderChange | None = None
     orders_listed: tuple[OrderSummary, ...] = ()
+    asked_of_store: tuple[OrderChange, ...] = ()
+    """Changes the store was only asked for on this order: not made until the
+    store makes them, whatever is read of the order meanwhile."""
     empty_searches: int = 0
     """How many times in a row a search for their orders found none: from the
     second, the store's contacts are offered beside the card to try again."""

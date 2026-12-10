@@ -10,6 +10,7 @@ will happen.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -154,6 +155,22 @@ def _record(state: AgentStateV1) -> OrderSupportState:
     return state.order_support or OrderSupportState()
 
 
+def _settled(
+    facts: Mapping[str, Any], status: object, change: OrderChange, work: TurnWork
+) -> ToolOutcome:
+    """A change the platform accepted: made, or - `status` "requested" - only
+    asked of the store, which is never told as done."""
+    told = {k: v for k, v in facts.items() if k not in ("done", "status")}
+    if status == "requested":
+        told.update(done=False, only_asked_the_store=True, nothing_changed_yet=True)
+        state = settle_order_change(work.staged, made=True, asked_only=change)
+    else:
+        told["done"] = bool(facts.get("done", True))
+        state = settle_order_change(work.staged, made=True)
+    told["look_up_again_before_stating_status"] = True
+    return ToolOutcome(facts=told, state=state)
+
+
 def _show_order(
     state: AgentStateV1,
     record: OrderSupportState,
@@ -173,6 +190,7 @@ def _show_order(
             "pending_change": before.pending_change,
             "code_entered": before.code_entered,
             "address_on_file": before.address_on_file,
+            "asked_of_store": before.asked_of_store,
         }
         if same
         else {}
@@ -507,10 +525,7 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             facts["price"] = pending.price.model_dump(exclude_none=True)
         if isinstance(pending, ChangeMade):
             # Proved by a contact of their own: made now, no code.
-            facts.update(done=True, look_up_again_before_stating_status=True)
-            if pending.status is not None:
-                facts["status"] = pending.status
-            return ToolOutcome(facts=facts, state=settle_order_change(work.staged, made=True))
+            return _settled(facts, pending.status, pending.change, work)
         facts["code_sent_to"] = pending.sent_to
         if pending.expires_at is not None:
             facts["expires_at"] = pending.expires_at.isoformat()
@@ -524,7 +539,9 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             "said yes (customer_confirmed). change_address needs no yes: call it as soon as they "
             "ask, and again once address_on_file - submitting the form is their yes. done: it is "
             "made (a signed-in or phone-verified shopper whose contact is the order's needs no "
-            "code). Otherwise the store emails a code to the address on the order (code_sent_to) "
+            "code). only_asked_the_store: nothing is changed yet - say the request was sent to "
+            "the store, which makes the change itself; never that it is changed. Otherwise the "
+            "store emails a code to the address on the order (code_sent_to) "
             "and a card for it is drawn beneath your reply: tell them to enter it there. "
             "address_needed: a form for the new address is drawn beneath your reply; ask them in "
             "one short sentence to fill it in, never to type it. A return is "
@@ -566,17 +583,15 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             return _refused(exc, context, state=state)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
-        return ToolOutcome(
-            facts={**facts, "look_up_again_before_stating_status": True},
-            state=settle_order_change(work.staged, made=True),
-        )
+        return _settled(facts, facts.get("status"), pending.change, work)
 
     return ZoryTool(
         name="confirm_order_change",
         description=(
             "Give the store the code the customer entered in the code card for the change "
             "waiting on it (the brief's pending order_change says code_entered). done: the "
-            "change is made (a return: status requested, the store approves or declines). "
+            "change is made. only_asked_the_store: it was only sent to the store as a request, "
+            "nothing is changed yet - never say it is. "
             "code_incorrect: ask them to enter it again in the card; code_expired: start the "
             "change again. Look the order up again before stating its status."
         ),

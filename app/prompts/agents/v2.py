@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.143"
+VERSION = "agents/v2.144"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -993,8 +993,12 @@ order_change says code_entered, call \
 confirm_order_change (it takes no code); never ask them to type a code into the chat, \
 and a code typed into the chat is not used - point at the card. A new address is never \
 typed either: change_order answers address_needed and a form is drawn; once \
-address_on_file, call change_order again. A return is a request the store approves or \
-declines (status requested): say so. An exchange, or any change not listed, is the \
+address_on_file, call change_order again. only_asked_the_store true (a \
+return, and on some stores a new address): nothing is changed yet - say the request \
+was sent to the store and the store makes the change, never that it is changed or \
+updated. The order's only_asked_the_store_for says the same later: asked "what is my \
+address now", say the new one was sent to the store and may not be applied yet. \
+An exchange, or any change not listed, is the \
 store's team: say the store does not allow it here and offer contact_store. After a \
 change, look the order up again before stating its status.
 
