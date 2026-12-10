@@ -604,6 +604,39 @@ agent is told only that it arrived.
  "submit_label": "Send", "cancel_label": "Cancel"}
 ```
 
+**A Saudi National Address** (2026-12-10). Where the store's platform takes a
+new address only whole (Salla, once its app may read `metadata.read`, for an
+order going to Saudi Arabia), the same `kind: "address"` form has these fields
+instead:
+
+```json
+[{"name": "short_address", "format": "code", "length": 8, "required": true},
+ {"name": "city", "format": "city"}, {"name": "district", "format": "district"},
+ {"name": "street", "format": "text"},
+ {"name": "building_number", "format": "digits", "length": 4},
+ {"name": "additional_number", "format": "digits", "length": 4},
+ {"name": "zip", "format": "digits", "length": 5},
+ {"name": "address2", "format": "text", "required": false},
+ {"name": "location", "format": "location"}]
+```
+
+`city` and `district` are pickers filled from
+`POST /ecommerce-stores/orders/address-places/` (`{}` for the cities,
+`{"city_id": 10}` for one city's districts; it answers
+`{"places": [{"id": 10, "name": "Riyadh", "name_ar": "الرياض"}]}`), called by
+the widget with its own session headers. `location` is a pin on a map. The
+answer is
+
+```json
+{"kind": "address", "address": {
+  "address1": "<street>", "city": "<city name>", "country_code": "SA", "zip": "12222", "address2": "...",
+  "national": {"city_id": 10, "district_id": 20, "district": "<its Arabic name>", "short_address": "RHOA6045",
+               "building_number": "6045", "additional_number": "2334", "latitude": 24.69, "longitude": 46.687}}}
+```
+
+A wrong value comes back as the same form again, so check before sending: the
+short address is four letters and four digits and ends in the building number.
+
 Draw the fields in the order given; `format` is a hint (`country`: a two-letter
 code picker; `phone`: with country code; `choice`: radio buttons from
 `choices`). A card belongs to the latest reply only.

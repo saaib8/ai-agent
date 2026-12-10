@@ -255,7 +255,9 @@ def presentation(
         None,
     )
     if isinstance(needs, str):
-        fields["order_form"] = order_form(needs, language)
+        fields["order_form"] = order_form(
+            needs, language, national=record is not None and record.address_form == "national"
+        )
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the

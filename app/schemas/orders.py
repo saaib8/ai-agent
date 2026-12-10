@@ -164,6 +164,22 @@ class ChangeMade(_Frozen):
     price: EditQuote | None = None
 
 
+class NationalAddress(_Frozen):
+    """The rest of a Saudi National Address, where the store takes one whole:
+    its city and district by the store platform's own ids, the codes on it and
+    the pin. The platform checks each and refuses a wrong one, so the form
+    comes back; these are only bounds."""
+
+    city_id: int
+    district_id: int
+    district: str = Field(min_length=1, max_length=255)
+    short_address: str = Field(max_length=20)
+    building_number: str = Field(max_length=10)
+    additional_number: str = Field(max_length=10)
+    latitude: float
+    longitude: float
+
+
 class NewAddress(_Frozen):
     """A new delivery address, as the widget's form sent it - never typed into
     the chat, never shown to a model."""
@@ -177,6 +193,7 @@ class NewAddress(_Frozen):
     first_name: str | None = Field(default=None, max_length=255)
     last_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=30)
+    national: NationalAddress | None = None
 
 
 class ReplyContact(_Frozen):
@@ -239,6 +256,8 @@ class OrderSupportState(_Frozen):
     contact: str | None = None
     can: dict[str, bool] = Field(default_factory=dict)
     support: tuple[str, ...] = ()
+    address_form: Literal["plain", "national"] = "plain"
+    """What a new address for this order must hold, as the platform said."""
     proved: bool = False
     """The shopper proved this order by a contact of their own (the platform's
     `proved`): a change is made at once, with no emailed code."""
@@ -338,9 +357,15 @@ class OrderFormField(_Frozen):
     name: str
     label: str
     required: bool = False
-    format: Literal["text", "country", "phone", "choice"] = "text"
+    format: Literal[
+        "text", "country", "phone", "choice", "city", "district", "location", "digits", "code"
+    ] = "text"
+    """`city` and `district` are chosen from the store platform's own lists,
+    which the widget reads itself; `location` is a pin on a map; `digits` takes
+    exactly `length` digits, `code` exactly `length` letters and digits."""
     choices: tuple[tuple[str, str], ...] = ()
     """For `choice`: (value, label) pairs."""
+    length: int | None = None
 
 
 class OrderFormPresentation(_Frozen):

@@ -93,6 +93,7 @@ class OrderService:
                 for k in (support if isinstance(support, list) else ())
                 if str(k) in {r.value for r in OrderRequest}
             ),
+            address_form="national" if answer.get("address_form") == "national" else "plain",
             proved=bool(answer.get("proved")),
         )
 
@@ -134,7 +135,7 @@ class OrderService:
         items: tuple[tuple[str, int], ...] = (),
         reason: str | None = None,
         reason_code: str | None = None,
-        address: Mapping[str, str] | None = None,
+        address: Mapping[str, Any] | None = None,
     ) -> PendingOrderChange | ChangeMade:
         """Ask the platform for `change`: made at once for a shopper who proved the
         order by a contact of their own (`ChangeMade`), else a code goes to the

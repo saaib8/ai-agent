@@ -3107,7 +3107,9 @@ the email or phone it was placed with. Plan and decisions:
   the session (`pending_change`, shown as `pending.order_change`) until
   `confirm_order_change` makes the change. The code, a new address and where
   the store should reply are entered in cards code draws (`order_code`,
-  `order_form`) and come back as `ChatRequest.order_action`, staged on the
+  `order_form`; where the platform says `address_form: "national"`, the address
+  form is a whole Saudi National Address, its city and district chosen from the
+  platform's own lists) and come back as `ChatRequest.order_action`, staged on the
   session before any model runs (`code_entered`, `address_on_file`,
   `reply_on_file`, shown to no model); a code, address or contact typed into
   the chat is never used. Code decides what may start: the
@@ -3116,7 +3118,10 @@ the email or phone it was placed with. Plan and decisions:
   (`customer_confirmed`), which the agent asks for after saying what will
   happen - except a new address, whose form opens as soon as they ask:
   submitting it is their yes. An exchange needs replacement variants nothing here can name: it is
-  the store's team (`contact_store`). After a change the order on record is
+  the store's team (`contact_store`). A change the store was only asked
+  for (the platform's `requested`: a return, or an address Salla did not take)
+  is never told as made - `only_asked_the_store`, kept on the order as
+  `asked_of_store`. After a change the order on record is
   stale: it is looked up again before its status is stated.
 - **A request to the store's team** (`ask_store_about_order`: a delivery date,
   damaged, missing, a warranty claim, replacement parts, installation) is sent

@@ -134,6 +134,22 @@ _ADDRESS_FIELDS: tuple[tuple[str, bool, Literal["text", "country", "phone"]], ..
     ("phone", False, "phone"),
 )
 
+_NATIONAL_FIELDS: tuple[
+    tuple[str, bool, Literal["text", "city", "district", "location", "digits", "code"], int | None],
+    ...,
+] = (
+    ("short_address", True, "code", 8),
+    ("city", True, "city", None),
+    ("district", True, "district", None),
+    ("street", True, "text", None),
+    ("building_number", True, "digits", 4),
+    ("additional_number", True, "digits", 4),
+    ("zip", True, "digits", 5),
+    ("address2", False, "text", None),
+    ("location", True, "location", None),
+)
+"""A Saudi National Address, the short code first: the rest is written beside it."""
+
 _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
     {
         _EN: MappingProxyType(
@@ -142,6 +158,12 @@ _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
                 "first_name": "First name",
                 "last_name": "Last name",
                 "address1": "Street and number",
+                "short_address": "Short address (like RHOA6045)",
+                "district": "District",
+                "street": "Street name",
+                "building_number": "Building number",
+                "additional_number": "Additional number",
+                "location": "Location on the map",
                 "address2": "Apartment, floor",
                 "city": "City",
                 "province_code": "Region code",
@@ -164,6 +186,12 @@ _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
                 "first_name": "الاسم الأول",
                 "last_name": "اسم العائلة",
                 "address1": "الشارع ورقم المبنى",
+                "short_address": "العنوان المختصر (مثل RHOA6045)",
+                "district": "الحي",
+                "street": "اسم الشارع",
+                "building_number": "رقم المبنى",
+                "additional_number": "الرقم الإضافي",
+                "location": "الموقع على الخريطة",
                 "address2": "الشقة أو الطابق",
                 "city": "المدينة",
                 "province_code": "رمز المنطقة",
@@ -209,9 +237,25 @@ def code_card(pending: PendingOrderChange, language: ReplyLanguage | None) -> Or
     )
 
 
-def order_form(kind: str, language: ReplyLanguage | None) -> OrderFormPresentation:
-    """The address form or the reply-contact form, its every word in the reply's language."""
+def order_form(
+    kind: str, language: ReplyLanguage | None, *, national: bool = False
+) -> OrderFormPresentation:
+    """The address form - a Saudi National Address where the store takes one
+    whole - or the reply-contact form, its every word in the reply's language."""
     words = _FORM_WORDS[_language(language)]
+    if kind == "address" and national:
+        return OrderFormPresentation(
+            kind="address",
+            title=words["address_title"],
+            fields=tuple(
+                OrderFormField(
+                    name=name, label=words[name], required=required, format=fmt, length=length
+                )
+                for name, required, fmt, length in _NATIONAL_FIELDS
+            ),
+            submit_label=words["address_submit"],
+            cancel_label=words["cancel"],
+        )
     if kind == "address":
         return OrderFormPresentation(
             kind="address",

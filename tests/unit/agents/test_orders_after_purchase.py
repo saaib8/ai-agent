@@ -998,6 +998,54 @@ async def test_an_address_the_store_refuses_is_forgotten_and_its_form_drawn_agai
     assert built is not None and built.order_form is not None and built.order_form.kind == "address"
 
 
+async def test_a_store_that_takes_a_national_address_gets_its_whole_form_and_answer() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    can = {**PLATFORM_ORDER["can"], "change_address": True}
+    allows = {**PLATFORM_ORDER, "can": can, "address_form": "national"}
+    changed = {"change": "change_address", "done": True}
+    client = FakeClient(lookup=allows, change=changed)
+    context, work = await _looked_up(client)
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=False)
+    needed = await _run(change_tool(SCHEMAS), args, context, work)
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="change_order",
+            status=ToolStatus.REFUSED,
+            code=needed.code,
+            facts={},
+        )
+    )
+    built = screen(work, work.staged, (), ReplyLanguage.AR, None, shopper_identity="signed_in")
+    assert built is not None and built.order_form is not None
+    fields = {f.name: f for f in built.order_form.fields}
+    assert fields["city"].format == "city" and fields["district"].format == "district"
+    assert fields["zip"].length == 5 and fields["short_address"].length == 8
+    assert "country_code" not in fields and fields["district"].label == "الحي"
+
+    national = {
+        "city_id": 10,
+        "district_id": 20,
+        "district": "العليا",
+        "short_address": "RHOA6045",
+        "building_number": "6045",
+        "additional_number": "2334",
+        "latitude": 24.69,
+        "longitude": 46.687,
+    }
+    address = {"address1": "King Fahd Rd", "city": "Riyadh", "country_code": "SA", "zip": "12222"}
+    action = OrderAction.model_validate(
+        {"kind": "address", "address": {**address, "national": national}}
+    )
+    work.staged = file_order_action(work.staged, action)
+    done = await _run(change_tool(SCHEMAS), args, context, work)
+    assert client.calls[-1][1]["address"] == {**address, "national": national}
+    assert done.facts is not None and done.facts["done"] is True
+    assert "only_asked_the_store" not in done.facts
+
+
 def test_a_forms_cancel_leaves_the_change_waiting_on_its_code() -> None:
     order = ReadOrder(number="#1", items=(OrderLine(title="Sofa", quantity=1),))
     state = hold_order_change(
