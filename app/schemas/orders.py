@@ -274,6 +274,9 @@ class OrderSupportState(_Frozen):
     support: tuple[str, ...] = ()
     address_fields: tuple[AddressField, ...] = ()
     """What the form for a new address asks, as the store's platform takes one."""
+    delivery_address: str | None = None
+    """Where the order goes now, on one line, for its card only - shown to no
+    model. Only for a shopper who `proved` the order by their own contact."""
     proved: bool = False
     """The shopper proved this order by a contact of their own (the platform's
     `proved`): a change is made at once, with no emailed code."""
@@ -358,6 +361,10 @@ class OrderPresentation(_Frozen):
     items: tuple[OrderItemView, ...] = ()
     shipments: tuple[OrderShipmentView, ...] = ()
     refunds: tuple[OrderRefund, ...] = ()
+    delivery_address: str | None = None
+    """Where the store has the order going now, on one line; only for a shopper
+    signed in or verified with the order's own email or phone."""
+    delivery_address_label: str | None = None
     new_address: str | None = None
     """The delivery address the shopper entered here for this order, on one line."""
     new_address_label: str | None = None

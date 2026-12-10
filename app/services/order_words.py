@@ -183,6 +183,8 @@ _ACTIONS: Mapping[ReplyLanguage, Mapping[str, tuple[str, str]]] = MappingProxyTy
 
 MAX_ACTION_CHIPS = 6
 
+_DELIVERY_ADDRESS = MappingProxyType({_EN: "Delivery address", _AR: "عنوان التوصيل"})
+
 _NEW_ADDRESS = MappingProxyType(
     {
         _EN: ("New delivery address", "New address sent to the store"),
@@ -353,6 +355,10 @@ def order_action_chips(
         for action in offered
         if action in words
     )[:MAX_ACTION_CHIPS]
+
+
+def delivery_address_label(language: ReplyLanguage | None) -> str:
+    return _DELIVERY_ADDRESS[_language(language)]
 
 
 def new_address_label(*, made: bool, language: ReplyLanguage | None) -> str:

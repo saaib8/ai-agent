@@ -757,6 +757,8 @@ def order_brief(state: AgentStateV1) -> OrderBrief | None:
         changes_made_in_this_chat=tuple(str(c) for c in record.changes_made),
         only_asked_the_store_for=tuple(str(c) for c in record.asked_of_store),
         new_address_on_the_card=record.address_sent is not None,
+        delivery_address_on_the_card=record.delivery_address is not None and not record.stale,
+        delivery_address_needs_their_own_contact=not record.proved,
     )
 
 

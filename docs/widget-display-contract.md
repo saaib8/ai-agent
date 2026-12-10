@@ -476,6 +476,12 @@ does not draw it loses nothing. Status words are the store's own and are not
 in `labels`. Nothing in it is an id of the store's, and no request ever names
 one: a line is always its `position`.
 
+**The delivery address** (2026-12-10). For a shopper signed in, or verified,
+with the order's own email or phone, the card carries `delivery_address` (one
+line, where the store has the order going now) and `delivery_address_label`,
+in the reply's language. Absent for anyone else, and where the store gives
+none. Draw it above the new address; no agent is shown it.
+
 **The new address** (2026-12-10). After a shopper changed the delivery address
 in this chat, the card also carries `new_address` (one line, as they entered
 it) and `new_address_label` ("New delivery address", or "New address sent to

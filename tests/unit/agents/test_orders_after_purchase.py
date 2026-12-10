@@ -40,6 +40,7 @@ from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     AddressField,
+    AddressSent,
     NationalAddress,
     NewAddress,
     OrderAction,
@@ -1419,3 +1420,38 @@ async def test_a_changed_address_is_remembered_and_shown_on_the_card_not_to_the_
     card = presentation(state.order_support, ReplyLanguage.EN)
     assert card is not None and card.new_address_label == "New delivery address"
     assert card.new_address == "2929 Raihanah Bint Zaid, Flat 5, Riyadh 13337, RRRD2929, SA"
+
+
+async def test_the_delivery_address_is_on_the_card_of_a_shopper_who_proved_the_order() -> None:
+    answer = {**PLATFORM_ORDER, "proved": True, "delivery_address": "12 Olaya St, Riyadh, SA"}
+    _, work = await _looked_up(FakeClient(lookup=answer))
+    record = work.staged.order_support
+    brief = order_brief(work.staged)
+    assert record is not None and brief is not None
+    card = presentation(record, ReplyLanguage.EN)
+    assert card is not None and card.delivery_address == "12 Olaya St, Riyadh, SA"
+    assert card.delivery_address_label == "Delivery address"
+    assert brief.delivery_address_on_the_card is True
+    assert "Olaya" not in _dump(brief)
+
+    # Changed since it was read: the old one is not said to be the current one.
+    changed = record.model_copy(
+        update={"stale": True, "address_sent": AddressSent(text="1 New Rd", made=True)}
+    )
+    stale = presentation(changed, ReplyLanguage.EN)
+    assert stale is not None and (stale.delivery_address, stale.new_address) == (None, "1 New Rd")
+    # Read again, the store's own is the new one: drawn once.
+    fresh = presentation(changed.model_copy(update={"stale": False}), ReplyLanguage.EN)
+    assert fresh is not None and fresh.delivery_address and fresh.new_address is None
+
+
+async def test_the_delivery_address_is_hidden_from_anyone_who_did_not_prove_the_order() -> None:
+    answer = {**PLATFORM_ORDER, "proved": False, "delivery_address": "12 Olaya St, Riyadh, SA"}
+    _, work = await _looked_up(FakeClient(lookup=answer))
+    record = work.staged.order_support
+    brief = order_brief(work.staged)
+    assert record is not None and record.delivery_address is None and brief is not None
+    card = presentation(record, ReplyLanguage.EN)
+    assert card is not None and card.delivery_address is None
+    assert brief.delivery_address_on_the_card is False
+    assert brief.delivery_address_needs_their_own_contact is True

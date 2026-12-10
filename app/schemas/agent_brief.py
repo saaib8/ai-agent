@@ -424,6 +424,11 @@ class OrderBrief(_Brief):
     new_address_on_the_card: bool = False
     """The order card beneath the reply shows the new address they entered; no
     agent is shown it."""
+    delivery_address_on_the_card: bool = False
+    """The order card shows where the order goes now; no agent is shown it."""
+    delivery_address_needs_their_own_contact: bool = False
+    """It is hidden: they opened the order without being signed in or verified
+    with its own email or phone."""
 
 
 class OrderChangeBrief(_Brief):

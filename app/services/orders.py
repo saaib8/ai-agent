@@ -44,6 +44,7 @@ from app.services.order_words import (
     ORDER_STATUS,
     PAYMENT_STATUS,
     SHIPMENT_STATUS,
+    delivery_address_label,
     new_address_label,
     status_label,
 )
@@ -101,6 +102,10 @@ class OrderService:
                 if isinstance(row, Mapping) and row.get("name")
             ),
             proved=bool(answer.get("proved")),
+            # The platform gives it only for an order they proved; held to here too.
+            delivery_address=_text(answer.get("delivery_address"))
+            if answer.get("proved")
+            else None,
         )
 
     async def my_orders(
@@ -278,6 +283,11 @@ def presentation(
     if order is None:
         return None
     sent = record.address_sent
+    # A change made here since it was read leaves it out of date.
+    goes_to = None if record.stale else record.delivery_address
+    if goes_to and sent and sent.made:
+        # The store's own is the new one now: said once.
+        sent = None
     return OrderPresentation(
         number=order.number,
         placed_at=order.placed_at,
@@ -306,6 +316,8 @@ def presentation(
             for s in order.shipments
         ),
         refunds=order.refunds,
+        delivery_address=goes_to,
+        delivery_address_label=delivery_address_label(language) if goes_to else None,
         new_address=sent.text if sent else None,
         new_address_label=new_address_label(made=sent.made, language=language) if sent else None,
         changes_possible_here=record.changes_possible,

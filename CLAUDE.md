@@ -3096,7 +3096,11 @@ the email or phone it was placed with. Plan and decisions:
   lists here) and shown in every brief as `order`; a client gets it as
   `ChatPresentation.order`. Never the address, email or phone - except the
   new address the shopper entered in this chat, drawn on their own card by code
-  (`new_address`) and shown to no agent (`new_address_on_the_card`). Forgotten with
+  (`new_address`) and shown to no agent (`new_address_on_the_card`) - and
+  where the order goes now (`delivery_address`), read live from the store's
+  platform and drawn the same way, only for a shopper signed in or verified with
+  the order's own email or phone: its number and a typed contact never show
+  where its buyer lives. Forgotten with
   everything else on `forget_me`.
 - **A status nobody can place is none.** Where the store's platform gives no
   order or payment status, or one of the store's own, the platform sends it
