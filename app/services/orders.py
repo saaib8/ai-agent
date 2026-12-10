@@ -102,6 +102,8 @@ class OrderService:
                 if isinstance(row, Mapping) and row.get("name")
             ),
             proved=bool(answer.get("proved")),
+            view_only=bool(answer.get("view_only")),
+            ways_in=tuple(w for w in answer.get("ways_in") or () if w in ("email", "phone")),
             # The platform gives it only for an order they proved; held to here too.
             delivery_address=_text(answer.get("delivery_address"))
             if answer.get("proved")

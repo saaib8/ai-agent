@@ -400,8 +400,14 @@ class OrderBrief(_Brief):
     lines: tuple[OrderLineBrief, ...] = ()
     shipments: tuple[OrderShipmentBrief, ...] = ()
     refunds: tuple[OrderRefundBrief, ...] = ()
-    changes_possible_here: tuple[str, ...] = ()
-    """What change_order may do now, as the platform said when it was read."""
+    view_only: bool = False
+    """Opened by its number alone: they may read it."""
+    if_they_want_more_than_to_read_it: str | None = None
+    """What to do then, on a `view_only` order: said here because an empty list
+    of changes reads as "cannot be changed", which nobody knows yet."""
+    changes_possible_here: tuple[str, ...] | None = ()
+    """What change_order may do now, as the platform said when it was read; None
+    on a `view_only` order, where it is not known until they prove it."""
     address_on_file: bool = False
     """The shopper filled in a new address on the form: change_order uses it."""
     reply_contact_on_file: str | None = None
@@ -412,8 +418,8 @@ class OrderBrief(_Brief):
     before their yes."""
     only_the_store_can: tuple[str, ...] = ()
     """Changes the platform knows but will not make here: the store's team."""
-    requests_to_the_store: tuple[str, ...] = ()
-    """What ask_store_about_order may send about it."""
+    requests_to_the_store: tuple[str, ...] | None = ()
+    """What ask_store_about_order may send about it; None as above."""
     changed_since_read: bool = False
     """A change was made here since: look it up again before saying its status."""
     changes_made_in_this_chat: tuple[str, ...] = ()

@@ -476,6 +476,12 @@ does not draw it loses nothing. Status words are the store's own and are not
 in `labels`. Nothing in it is an id of the store's, and no request ever names
 one: a line is always its `position`.
 
+**An order opened by its number alone** (2026-12-10). A guest who gives only an
+order number gets the same card to read: no address, no tracking number or
+link, and `changes_possible_here` and `requests_to_the_store` empty. Asking to
+change it brings `order_access` (sign in, or verify the email or phone).
+Nothing new to draw.
+
 **The delivery address** (2026-12-10). For a shopper signed in, or verified,
 with the order's own email or phone, the card carries `delivery_address` (one
 line, where the store has the order going now) and `delivery_address_label`,

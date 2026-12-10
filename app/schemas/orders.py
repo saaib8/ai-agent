@@ -33,6 +33,9 @@ can name: the store's team does them (`contact_store`)."""
 KNOWN_CHANGES = frozenset({*(c.value for c in OrderChange), EXCHANGE})
 """Every change the platform may say yes or no to."""
 
+PROVE_IT_FIRST = "sign_in_or_verify_first"
+"""They may read the order, not act on it: the card to prove it is drawn."""
+
 ORDER_TOOLS = frozenset(
     {
         "look_up_order",
@@ -280,6 +283,15 @@ class OrderSupportState(_Frozen):
     proved: bool = False
     """The shopper proved this order by a contact of their own (the platform's
     `proved`): a change is made at once, with no emailed code."""
+    view_only: bool = False
+    """Opened by its number alone, with nothing proving it theirs: to read, and
+    nothing changed or asked of the store about it until they prove it."""
+    ways_in: tuple[str, ...] = ()
+    """For a `view_only` order, how this store's platform lets them prove it:
+    "email", "phone"."""
+    asked_before_proof: str | None = None
+    """What they asked for on a `view_only` order - a change or a request to the
+    store - so it goes on once they have signed in or verified."""
     stale: bool = False
     """A change was made here since the order was read: it is read again before
     its status is stated, and `can` is emptied until then."""

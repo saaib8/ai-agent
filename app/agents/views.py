@@ -717,6 +717,13 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
     )
 
 
+VIEW_ONLY_NEXT = (
+    "call change_order (cancel, change_address, edit, return) or ask_store_about_order for it now: "
+    "that draws the buttons to sign in or verify. It is possible once they do - never say it is "
+    "not available, and never send them to contact_store for it"
+)
+
+
 def order_brief(state: AgentStateV1) -> OrderBrief | None:
     """The order this chat is about, as read - never the contact it was proved
     with. `still_sold_here` is answered when the order is looked up."""
@@ -747,12 +754,16 @@ def order_brief(state: AgentStateV1) -> OrderBrief | None:
             OrderShipmentBrief(**s.model_dump(exclude_none=True)) for s in order.shipments
         ),
         refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
-        changes_possible_here=possible,
-        change_needs_code=not record.proved,
+        view_only=record.view_only,
+        if_they_want_more_than_to_read_it=VIEW_ONLY_NEXT if record.view_only else None,
+        changes_possible_here=None if record.view_only else possible,
+        change_needs_code=not record.proved and not record.view_only,
         address_on_file=record.address_on_file is not None,
         reply_contact_on_file=record.reply_on_file.channel if record.reply_on_file else None,
-        only_the_store_can=tuple(sorted(KNOWN_CHANGES - set(possible))),
-        requests_to_the_store=tuple(k for k in record.support if k in set(OrderRequest)),
+        only_the_store_can=() if record.view_only else tuple(sorted(KNOWN_CHANGES - set(possible))),
+        requests_to_the_store=None
+        if record.view_only
+        else tuple(k for k in record.support if k in set(OrderRequest)),
         changed_since_read=record.stale,
         changes_made_in_this_chat=tuple(str(c) for c in record.changes_made),
         only_asked_the_store_for=tuple(str(c) for c in record.asked_of_store),

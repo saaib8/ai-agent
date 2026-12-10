@@ -831,6 +831,13 @@ async def test_the_order_access_card_is_drawn_only_where_the_platform_asked_who_
     assert card(work_with("orders_unavailable"), "anonymous") is None
     assert card(work_with(None, "store_policy"), "anonymous") is None
 
+    # Asked to change an order they may only read: the same card, and one
+    # already signed in is never offered to sign in again.
+    guest = card(work_with("sign_in_or_verify_first", "change_order"), "anonymous")
+    assert guest is not None and guest.sign_in_label and guest.email_label
+    member = card(work_with("sign_in_or_verify_first", "change_order"), "signed_in")
+    assert member is not None and member.sign_in_label is None and member.email_label
+
 
 # ── the ways in follow the store's platform ─────────────────────────────────
 
@@ -1455,3 +1462,107 @@ async def test_the_delivery_address_is_hidden_from_anyone_who_did_not_prove_the_
     assert card is not None and card.delivery_address is None
     assert brief.delivery_address_on_the_card is False
     assert brief.delivery_address_needs_their_own_contact is True
+
+
+# ── a guest with only the order's number ────────────────────────────────────
+
+VIEW_ONLY: dict[str, Any] = {
+    "order": PLATFORM_ORDER["order"],
+    "proved": False,
+    "view_only": True,
+    "can": dict.fromkeys(PLATFORM_ORDER["can"], False),
+    "support": [],
+    "ways_in": ["email"],
+}
+
+
+async def _viewed(
+    client: FakeClient, identity: str = "anonymous"
+) -> tuple[ToolContext, TurnWork, ToolOutcome]:
+    context = _tools_context(client, identity=identity)
+    work = TurnWork.starting(_state())
+    outcome = await _run(look_up_tool(SCHEMAS), LookUpArgs(order_number="1052"), context, work)
+    work.staged = _staged(outcome)
+    return context, work, outcome
+
+
+async def test_a_guest_reads_an_order_by_its_number_and_is_offered_no_change() -> None:
+    _, work, outcome = await _viewed(FakeClient(lookup=VIEW_ONLY))
+    assert outcome.status is ToolStatus.OK and isinstance(outcome.payload, OrderShown)
+    card = outcome.payload.order
+    assert card.number == "#1052"
+    assert (card.changes_possible_here, card.requests_to_the_store) == ((), ())
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.view_only is True
+    # Not "only the store can": they can, once they prove it.
+    assert brief.only_the_store_can == () and brief.change_needs_code is False
+    # An empty list reads as "cannot be changed": there is none, and what to do instead.
+    assert outcome.facts["if_they_want_more_than_to_read_it"]
+    assert "changes_possible_here" not in outcome.facts
+    assert "requests_to_the_store" not in outcome.facts
+
+
+async def test_a_guest_proves_the_order_before_anything_is_done_with_it() -> None:
+    client = FakeClient(lookup=VIEW_ONLY)
+    context, work, _ = await _viewed(client)
+    asked = len(client.calls)
+    for tool, args in (
+        (change_tool(SCHEMAS), ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)),
+        (
+            request_tool(SCHEMAS),
+            RequestArgs(kind=OrderRequest.DAMAGED, note="The leg broke", customer_confirmed=True),
+        ),
+    ):
+        outcome = await _run(tool, args, context, work)
+        assert (outcome.status, outcome.code) == (ToolStatus.REFUSED, "sign_in_or_verify_first")
+        assert outcome.facts == {"ways_in": ["email"], "sign_in_button_shown": True}
+    assert len(client.calls) == asked
+
+
+async def test_a_guest_who_has_signed_in_since_has_the_order_read_as_theirs() -> None:
+    client = FakeClient(lookup=VIEW_ONLY)
+    _, work, _ = await _viewed(client)
+    client.answers["lookup"] = {**PLATFORM_ORDER, "proved": True}
+    signed_in = _tools_context(client, identity="signed_in")
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    outcome = await _run(change_tool(SCHEMAS), args, signed_in, work)
+    assert outcome.status is ToolStatus.OK
+    assert outcome.facts["nothing_done_yet_call_again"] is True
+    record = _staged(outcome).order_support
+    assert record is not None and record.proved and not record.view_only
+
+
+async def test_an_order_not_placed_with_what_they_proved_still_waits_on_proof() -> None:
+    client = FakeClient(lookup=VIEW_ONLY)
+    _, work, _ = await _viewed(client)
+    client.answers["lookup"] = refusal("order_not_found", "No order.")
+    signed_in = _tools_context(client, identity="signed_in")
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    outcome = await _run(change_tool(SCHEMAS), args, signed_in, work)
+    assert outcome.code == "sign_in_or_verify_first"
+    assert outcome.facts["not_placed_with_what_they_proved"] is True
+    assert outcome.facts["sign_in_button_shown"] is False
+
+
+async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() -> None:
+    client = FakeClient(lookup=VIEW_ONLY)
+    context, work, _ = await _viewed(client)
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    work.staged = _staged(await _run(change_tool(SCHEMAS), args, context, work))
+
+    # They verified: the order waiting is read as theirs, not offered as one of several.
+    client.answers["lookup"] = {**PLATFORM_ORDER, "proved": True}
+    client.answers["mine"] = {"orders": [{"number": "#1052"}, {"number": "#1060"}]}
+    verified = _tools_context(client, identity="phone_verified")
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
+    assert outcome.facts["asked_before_they_proved_it"] == "cancel"
+    assert "#1060" not in json.dumps(outcome.facts)
+    assert isinstance(outcome.payload, OrderShown) and outcome.payload.order.number == "#1052"
+    record = _staged(outcome).order_support
+    assert record is not None and record.proved and record.asked_before_proof is None
+
+    # Not one of theirs: said, never opened.
+    client.answers["mine"] = {"orders": [{"number": "#1060"}, {"number": "#1061"}]}
+    other = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
+    assert other.facts["order_they_asked_about_is_not_among_these"] == "#1052"
+    assert other.payload is None

@@ -32,7 +32,7 @@ from app.agents.work import ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import ORDER_TOOLS
+from app.schemas.orders import ORDER_TOOLS, PROVE_IT_FIRST
 from app.schemas.product_action import CompanionAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.text_choice import TextReplyChoice
@@ -218,6 +218,7 @@ def presentation(
             and (
                 (r.code == "identity_required" and shopper_identity == "anonymous")
                 or (r.code == "no_orders_on_record" and "ways_in" in r.facts)
+                or r.code == PROVE_IT_FIRST
             )
         ),
         None,
