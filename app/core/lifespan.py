@@ -43,11 +43,14 @@ from app.integrations.zory_finder import ZoryFinderClient
 from app.integrations.zory_preferences import ZoryPreferencesClient
 from app.orchestration.graph import NODE_ORDER, ChatGraphRunner
 from app.repositories.preferences_pending import PendingPreferences
+from app.repositories.type_profiles import TypeProfileStore
 from app.repositories.vocabulary_copy import VocabularyCopy
 from app.services.history_summary import HistorySummarizer
 from app.services.preferences_flush import PreferencesFlusher
 from app.services.service_health import OutsideHealthCache
 from app.services.store_knowledge import StoreKnowledgeService
+from app.services.type_profiles import PROMPT_VERSION as TYPE_PROFILE_VERSION
+from app.services.type_profiles import TypeProfileWriter, TypeProfiling
 from app.taxonomy.attributes import CatalogAttributes
 from app.taxonomy.compare_groups import CompareGroups
 from app.taxonomy.complements import Complements
@@ -185,11 +188,41 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # unreadable database is answered from the last good copy.
     database = Database.create(settings.db)
     redis_client = RedisClient.create(settings.redis)
+    # Types no reviewed file names get a model-written profile, kept in Redis
+    # while they are sold (CLAUDE.md 14.1); its own model, effort and timeout.
+    profile_client: OpenAIStructuredClient | None = None
+    profiling: TypeProfiling | None = None
+    profiles = settings.vocabulary.type_profiles
+    if profiles.enabled:
+        profile_client = OpenAIStructuredClient(
+            settings.llm.model_copy(
+                update={
+                    "model": profiles.model or settings.llm.model,
+                    "reasoning_effort": (
+                        None if profiles.reasoning_effort == "none" else profiles.reasoning_effort
+                    ),
+                    "temperature": None,
+                    "timeout_s": profiles.timeout_s,
+                }
+            )
+        )
+        profiling = TypeProfiling(
+            TypeProfileStore(
+                redis_client.client,
+                written_by=TYPE_PROFILE_VERSION,
+                ttl_s=profiles.ttl_s,
+                retry_after_s=profiles.retry_after_s,
+                timeout_s=settings.session.operation_timeout_s,
+            ),
+            TypeProfileWriter(profile_client, profiles),
+            profiles,
+        )
     vocabulary = VocabularyRefresher(
         database,
         VocabularyCopy(redis_client.client, settings.session.operation_timeout_s),
         settings,
         team_models(settings),
+        profiling,
     )
     words = await vocabulary.at_startup()
     # Compiled once for the process. The per-request runtime travels with each
@@ -397,6 +430,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await floor_plan_reader.close()
         if summary_client is not None:
             await summary_client.close()
+        if profile_client is not None:
+            await profile_client.close()
         for closable in closables:
             await closable.close()
         await llm_client.close()
