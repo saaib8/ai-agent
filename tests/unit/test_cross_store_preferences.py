@@ -71,6 +71,13 @@ def chat(name: str) -> str:
     return f"{SHOPPER}.{name}"
 
 
+def forgotten(**fields: Any) -> ShopperMemory:
+    """A record as "forget everything" leaves it - one forget, asked now and
+    not yet told to Zory - holding `fields` said after."""
+    now = datetime.now(UTC)
+    return ShopperMemory(forgets=1, forgotten_at=now, forget_to_share=now, **fields)
+
+
 # ── an in-memory Redis with the commands used here ──────────────────────────
 
 
@@ -201,11 +208,13 @@ class FakeZory:
         self.status = status
         self.sections: dict[str, dict[str, Any]] = {}
         self.forgotten_at: datetime | None = None
-        self.clock = datetime(2026, 12, 8, 12, tzinfo=UTC)
+        self.clock = datetime.now(UTC)
         self.requests: list[httpx.Request] = []
 
     def tick(self) -> datetime:
-        self.clock += timedelta(seconds=1)
+        """Zory's clock: in step with this service's, as the network time
+        service keeps both, and never the same instant twice."""
+        self.clock = max(datetime.now(UTC), self.clock + timedelta(microseconds=1))
         return self.clock
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -311,12 +320,18 @@ class World:
         change: ShopperMemory | None = None,
         *,
         shopper: ShopperCredentials | None = CREDENTIALS,
+        handed_over: bool = False,
     ) -> None:
         """One chat turn: read before, the turn writes `change` into the
         record (as `remember_turn` would), the chat is saved, kept after."""
         preferences = self.preferences()
         await preferences.before_turn(
-            self.sessions, store_id=store_id, session_id=session_id, shopper=shopper
+            self.sessions,
+            store_id=store_id,
+            session_id=session_id,
+            shopper=shopper,
+            chat_is_new=session_key(store_id, session_id) not in self.redis.values,
+            handed_over=handed_over,
         )
         if change is not None:
             await self.sessions.change_shopper_memory(store_id, session_id, lambda _: change)
@@ -563,10 +578,13 @@ async def test_forgetting_clears_zory_at_once_and_what_was_waiting() -> None:
     await world.flush()
     await world.turn(STORE_A, chat("a1"), OLIVE)
 
-    await world.turn(STORE_A, chat("a1"), ShopperMemory(forgets=1))
+    await world.turn(STORE_A, chat("a1"), forgotten())
 
     assert world.zory.sections == {}
     assert world.waiting() == 0
+    record = await world.record(STORE_A, chat("a1"))
+    assert record is not None
+    assert record.forget_to_share is None
 
 
 async def test_forgetting_in_one_store_clears_the_other_stores_copy_on_its_next_chat() -> None:
@@ -576,7 +594,7 @@ async def test_forgetting_in_one_store_clears_the_other_stores_copy_on_its_next_
     await world.turn(STORE_B, chat("b1"))
     assert await world.record(STORE_B, chat("b1")) is not None
 
-    await world.turn(STORE_A, chat("a1"), ShopperMemory(forgets=1))
+    await world.turn(STORE_A, chat("a1"), forgotten())
     await world.turn(STORE_B, chat("b2"))
 
     record = await world.record(STORE_B, chat("b2"))
@@ -589,7 +607,7 @@ async def test_what_is_said_after_forgetting_is_kept_and_saved() -> None:
     world = World()
     await world.turn(STORE_A, chat("a1"), BEIGE)
     await world.flush()
-    await world.turn(STORE_A, chat("a1"), ShopperMemory(forgets=1))
+    await world.turn(STORE_A, chat("a1"), forgotten())
 
     await world.turn(STORE_A, chat("a1"), ShopperMemory(colours=("Olive",), forgets=1))
     await world.flush()
@@ -606,7 +624,7 @@ async def test_a_change_waiting_from_before_a_forget_elsewhere_is_never_saved() 
     flush then sends A's change - Zory refuses it, and it is not kept."""
     world = World()
     await world.turn(STORE_A, chat("a1"), BEIGE)
-    await world.turn(STORE_B, chat("b1"), ShopperMemory(forgets=1))
+    await world.turn(STORE_B, chat("b1"), forgotten())
     await world.turn(STORE_A, chat("a1"), OLIVE)
 
     await world.flush()

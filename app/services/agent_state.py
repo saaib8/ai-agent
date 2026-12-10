@@ -116,6 +116,8 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 
@@ -208,6 +210,8 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 
@@ -280,6 +284,8 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         forgets_seen_by=state.forgets_seen_by,
         memory_forgotten=state.memory_forgotten,
         from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 

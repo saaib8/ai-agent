@@ -9,9 +9,14 @@ Kept beside the shopper's record (`PREFERENCES_READ_KEY_TEMPLATE`) and as long
 * `person_ref` - the person Zory named, which the turn's changes are kept
   under until they are saved (`repositories/preferences_pending.py`);
 * `known` - each section's value as Zory held it, so a change back to what
-  Zory already holds is never sent.
+  Zory already holds is never sent;
+* `eligible` - whether Zory keeps anything for this shopper at all;
+* `failed_at` - when, on this service's clock, the last read or forget was not
+  answered: nothing is saved until one is, and it is asked again on a later
+  turn (`shopper_preferences.retry_read_after_s`), the last good read kept.
 
-Zory is asked only when a chat starts; later turns use this.
+Zory is asked when a chat starts, when a guest brings a chat into their
+account at sign-in, and again after a failure; other turns use this.
 
 A read that cannot be read or written is not an outage: read as never, which
 clears a record that may be stale rather than keeping it, and saves nothing.
@@ -28,7 +33,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.logging import get_logger
-from app.repositories.sessions import preferences_read_key, session_key, shopper_of
+from app.repositories.sessions import preferences_read_key, shopper_of
 
 logger = get_logger(__name__)
 
@@ -36,17 +41,41 @@ logger = get_logger(__name__)
 class PreferencesRead(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    read_at: str
+    read_at: str | None = None
     person_ref: str | None = None
     known: dict[str, Any] = Field(default_factory=dict)
+    eligible: bool = True
+    failed_at: str | None = None
 
     @property
     def read_time(self) -> datetime | None:
-        try:
-            parsed = datetime.fromisoformat(self.read_at)
-        except ValueError:
-            return None
-        return parsed if parsed.tzinfo is not None else None
+        """When Zory was last read, on its clock; None when never."""
+        return _aware(self.read_at)
+
+    @property
+    def failed_time(self) -> datetime | None:
+        return _aware(self.failed_at)
+
+    @property
+    def saves(self) -> bool:
+        """Whether what a turn changes may be kept for saving: Zory keeps this
+        shopper, named them, and was last read without a failure since."""
+        return (
+            self.eligible
+            and self.person_ref is not None
+            and self.read_time is not None
+            and self.failed_at is None
+        )
+
+
+def _aware(raw: str | None) -> datetime | None:
+    if raw is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 class PreferencesReads:
@@ -54,20 +83,6 @@ class PreferencesReads:
         self._client = client
         self._ttl_s = ttl_s
         self._timeout_s = timeout_s
-
-    async def chat_is_new(self, store_id: int, session_id: str) -> bool:
-        """Whether this conversation has never been saved: Zory is read only
-        then. A conversation that cannot be checked counts as not new."""
-        try:
-            async with asyncio.timeout(self._timeout_s):
-                return not await self._client.exists(session_key(store_id, session_id))
-        except (TimeoutError, RedisError) as exc:
-            logger.warning(
-                "preferences_chat_check_unavailable",
-                store_id=store_id,
-                error_type=type(exc).__name__,
-            )
-            return False
 
     async def last(self, store_id: int, session_id: str) -> PreferencesRead | None:
         """This store's last read of the shopper; None when never, when the id
@@ -102,6 +117,12 @@ class PreferencesReads:
             logger.warning(
                 "preferences_read_not_saved", store_id=store_id, error_type=type(exc).__name__
             )
+
+    def kept_for(self, session_id: str) -> bool:
+        """Whether a read can be kept for this conversation's shopper: the id
+        names one, and reads are kept at all. Without, Zory is never asked -
+        every turn would ask again, and nothing could be saved."""
+        return self._key(0, session_id) is not None
 
     def _key(self, store_id: int, session_id: str) -> str | None:
         shopper = shopper_of(session_id)

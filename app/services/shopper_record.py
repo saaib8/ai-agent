@@ -14,15 +14,21 @@ Three pure steps, deterministic and never fatal:
   from the first message, and the whole record as `from_before` for every
   agent to read.
 
-`merged_memory` joins a guest's record to their account's when they sign in.
-Only what they said or did is ever kept: a room's palette is Nora's design for
-that room, never their taste.
+Every thing a record holds carries when it was last said (`ShopperMemory.
+said_at`), and a thing taken back keeps when it was. So when two records meet
+- a guest's and their account's when they sign in (`merged_memory`), the
+account's and the chat they brought (`joined_chat`), this store's and the copy
+Zory keeps for every store (`services/cross_store_preferences.py`) - the
+newest word wins, thing by thing, and anything said before a forget on the
+other side stays out (`forgotten_before`). Only what they said or did is ever
+kept: a room's palette is Nora's design for that room, never their taste.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from app.schemas.acquisition import BundleAcquisition
@@ -32,6 +38,7 @@ from app.schemas.agent_state import (
     MAX_REMEMBERED_ROOMS,
     MAX_REMEMBERED_SIZES,
     MAX_REMEMBERED_TASTE,
+    MAX_TAKEN_BACK,
     AgentStateV1,
     ChatSignal,
     CustomerPreferenceState,
@@ -142,18 +149,35 @@ def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
 
 
 def applied(
-    record: ShopperMemory | None, changes: MemoryChanges, *, events_kept: int = 50
+    record: ShopperMemory | None,
+    changes: MemoryChanges,
+    *,
+    events_kept: int = 50,
+    now: datetime | None = None,
 ) -> ShopperMemory:
     """`record` with `changes` written in: newest wins, each list capped to
-    its newest values so the record never grows with use."""
+    its newest values so the record never grows with use. Each thing the turn
+    said or took back is stamped `now`."""
+    now = now or datetime.now(UTC)
     counted = record.forgets if record is not None else 0
-    if changes.forgets or changes.chat_forgets > counted:
+    forgot = bool(changes.forgets or changes.chat_forgets > counted)
+    if forgot:
         # Everything goes but the count of forgets, which tells their other
         # chats to forget their own copies too - counted as this chat counts
-        # them, so the two never drift apart.
-        base = ShopperMemory(forgets=max(counted + changes.forgets, changes.chat_forgets))
+        # them, so the two never drift apart - and when, which keeps anything
+        # from before it out of this record, and is told to Zory's copy.
+        base = ShopperMemory(
+            forgets=max(counted + changes.forgets, changes.chat_forgets),
+            forgotten_at=now,
+            forget_to_share=now,
+        )
     else:
         base = record or ShopperMemory()
+    written = _written(base, changes, events_kept)
+    return _stamped(base, written, changes, now, forgot=forgot)
+
+
+def _written(base: ShopperMemory, changes: MemoryChanges, events_kept: int) -> ShopperMemory:
     fields: dict[str, Any] = {}
     for taste in changes.taste:
         drop = taste.gone | set(taste.newly_liked) | set(taste.newly_avoided)
@@ -185,6 +209,55 @@ def applied(
     if changes.events:
         fields["events"] = (*base.events, *changes.events)[-events_kept:]
     return base.model_copy(update=fields) if fields else base
+
+
+def _stamped(
+    base: ShopperMemory,
+    written: ShopperMemory,
+    changes: MemoryChanges,
+    now: datetime,
+    *,
+    forgot: bool,
+) -> ShopperMemory:
+    """`written` with the time of each thing this turn said or took back. What
+    a forget took is covered by its own time (`forgotten_at`)."""
+    said: set[str] = set()
+    taken_back: set[str] = set()
+    families = {liked: family for liked, _, family in TASTE_LISTS}
+    for taste in changes.taste:
+        family = families[taste.liked]
+        said |= {taste_key(family, v) for v in (*taste.newly_liked, *taste.newly_avoided)}
+        taken_back |= {taste_key(family, v) for v in taste.gone}
+    said |= {size_key(s.commerce_subcategory) for s in changes.sizes_given}
+    taken_back |= {size_key(kind) for kind in changes.sizes_dropped}
+    said |= {room_told_key(change.room) for change in changes.rooms}
+    said |= {note_key(n) for n in changes.notes_added}
+    taken_back |= {_note_key_of(topic, words) for topic, words in changes.notes_gone}
+    if changes.first_name is not None:
+        (said if changes.first_name[0] else taken_back).add(FIRST_NAME_KEY)
+    if forgot:
+        taken_back = set()
+    if not (said or taken_back):
+        return written
+    held = told_of(written)
+    times = {key: at for key, at in base.said_at.items() if key in held}
+    times |= {key: now for key in said if key in held}
+    gone = {**taken_back_of(base), **dict.fromkeys(taken_back, now)}
+    return written.model_copy(update={"said_at": _times_kept(times, gone, held)})
+
+
+def _times_kept(
+    held_times: Mapping[str, datetime],
+    gone: Mapping[str, datetime],
+    held: Mapping[str, Told],
+) -> dict[str, datetime]:
+    """The times worth keeping: of each thing held, and of the newest things
+    taken back. A thing that only fell off a full list keeps no time."""
+    kept = {key: at for key, at in held_times.items() if key in held}
+    taken = sorted(
+        ((at, key) for key, at in gone.items() if key not in held), key=lambda pair: pair[0]
+    )
+    return kept | {key: at for at, key in taken[-MAX_TAKEN_BACK:]}
 
 
 def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentStateV1:
@@ -250,7 +323,7 @@ def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentSta
         update={
             "customer_preferences": preferences,
             # The signals kept for analytics are never read by a later chat.
-            "from_before": record.model_copy(update={"events": ()}),
+            "from_before": as_known(record),
             "forgets_seen": record.forgets,
         }
     )
@@ -276,32 +349,408 @@ def with_forgets_applied(
 def merged_memory(
     account: ShopperMemory | None, guest: ShopperMemory, *, events_kept: int = 50
 ) -> ShopperMemory:
-    """The account's record with the guest's filling its gaps: the account's
-    own values win, a guest value it has no word on joins it."""
+    """The account's record and the guest's, joined when they sign in.
+
+    The newest word wins, thing by thing - a tie to the guest, whose words are
+    the chat they bring; a thing with no time counts as the older. Anything
+    one side said before the other side's last forget stays out. A guest's
+    forget newer than the account's forgets the account's own copy too: here,
+    in its other chats (`forgets`, counted once more when anything went) and,
+    on their next turn that carries their sign-in, in Zory's (`forget_to_share`).
+    """
     base = account or ShopperMemory()
-    fields: dict[str, Any] = {}
-    for liked, avoided, _ in TASTE_LISTS:
-        known = {*getattr(base, liked), *getattr(base, avoided)}
-        for name in (liked, avoided):
-            extra = tuple(v for v in getattr(guest, name) if v not in known)
-            fields[name] = _newest((*getattr(base, name), *extra), MAX_REMEMBERED_TASTE)
-    kinds = {s.commerce_subcategory for s in base.sizes}
-    fields["sizes"] = (
-        *base.sizes,
-        *(s for s in guest.sizes if s.commerce_subcategory not in kinds),
-    )[-MAX_REMEMBERED_SIZES:]
-    rooms = {room_key(r.room) for r in base.rooms}
-    fields["rooms"] = (*(r for r in guest.rooms if room_key(r.room) not in rooms), *base.rooms)[
-        -MAX_REMEMBERED_ROOMS:
-    ]
-    noted = {n.key() for n in base.notes}
-    fields["notes"] = (*(n for n in guest.notes if n.key() not in noted), *base.notes)[-MAX_NOTES:]
-    fields["first_name"] = base.first_name or guest.first_name
-    # The same person's signals, in the order they happened.
-    fields["events"] = tuple(
-        sorted({*base.events, *guest.events}, key=lambda e: e.at)[-events_kept:]
+    account_forgot, guest_forgot = base.forgotten_at, guest.forgotten_at
+    account_side = _after(told_of(base), taken_back_of(base), guest_forgot)
+    guest_side = _after(told_of(guest), taken_back_of(guest), account_forgot)
+    went = len(account_side[0]) < len(told_of(base))
+    told, gone = newest_of(account_side, guest_side)
+    guest_forgot_last = guest_forgot is not None and (
+        account_forgot is None or guest_forgot > account_forgot
     )
-    return base.model_copy(update=fields)
+    events = {
+        *(e for e in base.events if not _before(e.at, guest_forgot)),
+        *(e for e in guest.events if not _before(e.at, account_forgot)),
+    }
+    return record_with(
+        base,
+        told,
+        gone,
+        # The same person's signals, in the order they happened.
+        events=tuple(sorted(events, key=lambda e: e.at)[-events_kept:]),
+        forgets=base.forgets + 1 if went else base.forgets,
+        forgotten_at=_latest(account_forgot, guest_forgot),
+        forget_to_share=(
+            _latest(base.forget_to_share, guest_forgot)
+            if guest_forgot_last
+            else base.forget_to_share
+        ),
+    )
+
+
+def forgotten_before(
+    record: ShopperMemory | None, cutoff: datetime, *, untimed: bool = True
+) -> tuple[ShopperMemory | None, bool]:
+    """`record` without anything said before `cutoff` - a forget asked where
+    it had not heard of it - and whether anything it held went. A thing with
+    no time counts as said before it, unless `untimed` is False. The forget's
+    time is kept, so nothing from before it is brought in later."""
+    if record is None:
+        return None, False
+    told = told_of(record)
+    kept, gone = _after(told, taken_back_of(record), cutoff, untimed=untimed)
+    forgotten = record_with(
+        record,
+        kept,
+        gone,
+        events=tuple(e for e in record.events if not _before(e.at, cutoff, untimed=untimed)),
+        forgotten_at=_latest(record.forgotten_at, cutoff),
+    )
+    return forgotten, len(kept) < len(told)
+
+
+def joined_chat(
+    state: AgentStateV1,
+    record: ShopperMemory | None,
+    guest: ShopperMemory | None,
+    *,
+    shopper: str,
+    guest_shopper: str,
+) -> AgentStateV1:
+    """A chat a guest brought into their account at sign-in, joined with what
+    the account knows - as a new chat starts holding it.
+
+    The newest word wins between this chat's taste, sizes, notes and name and
+    the account's record, thing by thing (a tie to this chat); when this chat
+    said each comes from the guest's record. Anything it said before the
+    account's last forget goes, with its signals. Raw words never mapped onto
+    the vocabulary, and the room it is working on, stay as they are. What the
+    account knew from before becomes `from_before`, and when it brought
+    anything this chat did not know, the next reply welcomes them back. Their
+    forgets are counted from the account's record from now on: one asked
+    before this chat came is never applied to it whole."""
+    record = record or ShopperMemory()
+    cutoff = record.forgotten_at
+    own = _chat_told(state, guest)
+    kept_own = {k: t for k, t in own.items() if not _before(t.at, cutoff)}
+    told, _ = newest_of((told_of(record), taken_back_of(record)), (kept_own, {}))
+    from_before, brought = _known_from_before(state, record, own)
+    return state.model_copy(
+        update={
+            "customer_preferences": _preferences_holding(state.customer_preferences, told),
+            "signals": tuple(s for s in state.signals if not _before(s.at, cutoff)),
+            "from_before": from_before,
+            "forgets_seen": record.forgets,
+            "forgets_seen_by": shopper,
+            "signed_in_from": guest_shopper,
+            "welcome_back": state.welcome_back or brought,
+        }
+    )
+
+
+def as_known(record: ShopperMemory) -> ShopperMemory:
+    """A record as a chat keeps it in `from_before`: what they told us, without
+    the signals kept for analytics or the times of each thing."""
+    return record.model_copy(
+        update={"events": (), "said_at": {}, "forgotten_at": None, "forget_to_share": None}
+    )
+
+
+# ── each thing a record holds, and when it was said ────────────────────────
+
+FIRST_NAME_KEY = "first_name"
+_TASTE_FAMILIES = frozenset(family.value for _, _, family in TASTE_LISTS)
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """One thing a record holds: what it is now - ("liked" | "avoided", value)
+    for a taste, the size, room or note, the name - when it was said (None:
+    kept before times were), and its place in its list."""
+
+    value: Any
+    at: datetime | None
+    place: int = 0
+
+
+Side = tuple[Mapping[str, Told], Mapping[str, datetime]]
+"""A record's things, and what it took back, each by `told_key`."""
+
+
+def taste_key(family: AttributeFamily, value: str) -> str:
+    return f"{family.value}:{value}"
+
+
+def size_key(kind: str) -> str:
+    return f"size:{kind}"
+
+
+def room_told_key(words: str) -> str:
+    return f"room:{room_key(words)}"
+
+
+def note_key(note: ShopperNote) -> str:
+    return _note_key_of(*note.key())
+
+
+def _note_key_of(topic: str, words: str) -> str:
+    return f"note:{topic}:{words}"
+
+
+def told_of(record: ShopperMemory | None) -> dict[str, Told]:
+    """Each thing `record` holds, by what it is about."""
+    if record is None:
+        return {}
+    said = record.said_at
+    told: dict[str, Told] = {}
+
+    def put(key: str, value: Any, place: int) -> None:
+        told[key] = Told(value, said.get(key), place)
+
+    for liked, avoided, family in TASTE_LISTS:
+        for side, name in (("liked", liked), ("avoided", avoided)):
+            for place, value in enumerate(getattr(record, name)):
+                put(taste_key(family, value), (side, value), place)
+    for place, size in enumerate(record.sizes):
+        put(size_key(size.commerce_subcategory), size, place)
+    for place, room in enumerate(record.rooms):
+        put(room_told_key(room.room), room, place)
+    for place, note in enumerate(record.notes):
+        put(note_key(note), note, place)
+    if record.first_name:
+        put(FIRST_NAME_KEY, record.first_name, 0)
+    return told
+
+
+def taken_back_of(record: ShopperMemory | None) -> dict[str, datetime]:
+    """When each thing `record` no longer holds was taken back."""
+    if record is None:
+        return {}
+    held = told_of(record)
+    return {key: at for key, at in record.said_at.items() if key not in held}
+
+
+def record_with(
+    base: ShopperMemory,
+    told: Mapping[str, Told],
+    gone: Mapping[str, datetime],
+    **update: Any,
+) -> ShopperMemory:
+    """`base` holding exactly `told` - each list in the order things were said,
+    newest last, capped to its newest - and the newest of `gone` as taken
+    back. Times are kept only for what is held and what was taken back."""
+    ordered = sorted(told.items(), key=lambda item: _order(item[1]))
+    fields: dict[str, Any] = {}
+    held: dict[str, Told] = {}
+    for liked, avoided, family in TASTE_LISTS:
+        prefix = f"{family.value}:"
+        for side, name in (("liked", liked), ("avoided", avoided)):
+            chosen = [
+                (key, t) for key, t in ordered if key.startswith(prefix) and t.value[0] == side
+            ][-MAX_REMEMBERED_TASTE:]
+            fields[name] = tuple(t.value[1] for _, t in chosen)
+            held.update(chosen)
+    for prefix, name, limit in (
+        ("size:", "sizes", MAX_REMEMBERED_SIZES),
+        ("room:", "rooms", MAX_REMEMBERED_ROOMS),
+        ("note:", "notes", MAX_NOTES),
+    ):
+        chosen = [(key, t) for key, t in ordered if key.startswith(prefix)][-limit:]
+        fields[name] = tuple(t.value for _, t in chosen)
+        held.update(chosen)
+    first_name = told.get(FIRST_NAME_KEY)
+    fields["first_name"] = first_name.value if first_name is not None else None
+    if first_name is not None:
+        held[FIRST_NAME_KEY] = first_name
+    times = {key: t.at for key, t in held.items() if t.at is not None}
+    fields["said_at"] = _times_kept(times, gone, held)
+    return base.model_copy(update={**fields, **update})
+
+
+def newest_of(first: Side, second: Side) -> tuple[dict[str, Told], dict[str, datetime]]:
+    """Two records' things, the newest word winning thing by thing: a thing one
+    side holds and the other took back later stays out, and the other way
+    round. A tie goes to `second`; a thing with no time loses to one with."""
+    told_a, gone_a = first
+    told_b, gone_b = second
+    told: dict[str, Told] = {}
+    gone: dict[str, datetime] = {}
+    for key in dict.fromkeys((*told_a, *gone_a, *told_b, *gone_b)):
+        in_a = key in told_a or key in gone_a
+        in_b = key in told_b or key in gone_b
+        a_at = told_a[key].at if key in told_a else gone_a.get(key)
+        b_at = told_b[key].at if key in told_b else gone_b.get(key)
+        a_wins = in_a and (not in_b or _later(a_at, b_at))
+        held, taken = (told_a, gone_a) if a_wins else (told_b, gone_b)
+        if key in held:
+            told[key] = held[key]
+        else:
+            gone[key] = taken[key]
+    return told, gone
+
+
+def _after(
+    told: Mapping[str, Told],
+    gone: Mapping[str, datetime],
+    cutoff: datetime | None,
+    *,
+    untimed: bool = True,
+) -> tuple[dict[str, Told], dict[str, datetime]]:
+    """A side without what it said, or took back, before `cutoff`."""
+    if cutoff is None:
+        return dict(told), dict(gone)
+    return (
+        {key: t for key, t in told.items() if not _before(t.at, cutoff, untimed=untimed)},
+        {key: at for key, at in gone.items() if at >= cutoff},
+    )
+
+
+def _before(at: datetime | None, cutoff: datetime | None, *, untimed: bool = True) -> bool:
+    """Whether something said at `at` came before `cutoff`: never without a
+    cutoff; always, when it has no time and `untimed`."""
+    if cutoff is None:
+        return False
+    if at is None:
+        return untimed
+    return at < cutoff
+
+
+def _later(at: datetime | None, other: datetime | None) -> bool:
+    return at is not None and (other is None or at > other)
+
+
+def _latest(*times: datetime | None) -> datetime | None:
+    known = [t for t in times if t is not None]
+    return max(known) if known else None
+
+
+def _order(told: Told) -> tuple[bool, datetime, int]:
+    """Untimed things first, in their places; then by when they were said."""
+    return (told.at is not None, told.at or _EARLIEST, told.place)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """The same thing said: a note by its words, anything else by value."""
+    if isinstance(a, ShopperNote) and isinstance(b, ShopperNote):
+        return a.key() == b.key()
+    return bool(a == b)
+
+
+def _chat_told(state: AgentStateV1, guest: ShopperMemory | None) -> dict[str, Told]:
+    """What this chat holds of what a record keeps, each with when the guest's
+    record says it was said - only where it holds the same."""
+    preferences = state.customer_preferences
+    from_guest = told_of(guest)
+    told: dict[str, Told] = {}
+
+    def put(key: str, value: Any, place: int) -> None:
+        theirs = from_guest.get(key)
+        at = theirs.at if theirs is not None and _same(theirs.value, value) else None
+        told[key] = Told(value, at, place)
+
+    for _, avoided, family in TASTE_LISTS:
+        for place, value in enumerate(_liked(preferences, family)):
+            put(taste_key(family, value), ("liked", value), place)
+        for place, value in enumerate(getattr(preferences, avoided)):
+            put(taste_key(family, value), ("avoided", value), place)
+    for place, size in enumerate(preferences.measurements_by_type):
+        put(size_key(size.commerce_subcategory), size, place)
+    for place, note in enumerate(preferences.notes):
+        put(note_key(note), note, place)
+    if preferences.first_name:
+        put(FIRST_NAME_KEY, preferences.first_name, 0)
+    return told
+
+
+def _preferences_holding(
+    own: CustomerPreferenceState, told: Mapping[str, Told]
+) -> CustomerPreferenceState:
+    """This chat's preferences holding exactly the taste, sizes, notes and name
+    in `told`: what it keeps stays where it was, what joins comes after. Raw
+    words never mapped onto the vocabulary stay."""
+    ordered = [(key, t) for key, t in sorted(told.items(), key=lambda item: _order(item[1]))]
+    liked = {
+        key
+        for key, t in ordered
+        if key.split(":", 1)[0] in _TASTE_FAMILIES and t.value[0] == "liked"
+    }
+    kept = [
+        p
+        for p in own.semantic_preferences
+        if not (
+            p.canonical_value
+            and p.family.value in _TASTE_FAMILIES
+            and taste_key(p.family, p.canonical_value) not in liked
+        )
+    ]
+    present = {taste_key(p.family, p.canonical_value) for p in kept if p.canonical_value}
+    families = {family.value: family for _, _, family in TASTE_LISTS}
+    joining = tuple(
+        SemanticPreference(
+            family=families[key.split(":", 1)[0]],
+            raw_value=t.value[1],
+            canonical_value=t.value[1],
+            strength=ConstraintStrength.PREFERRED,
+        )
+        for key, t in ordered
+        if key in liked and key not in present
+    )
+    fields: dict[str, Any] = {"semantic_preferences": (*kept, *joining)}
+    for _, avoided, family in TASTE_LISTS:
+        now = [
+            t.value[1]
+            for key, t in ordered
+            if key.startswith(f"{family.value}:") and t.value[0] == "avoided"
+        ]
+        fields[avoided] = (
+            *(v for v in getattr(own, avoided) if v in now),
+            *(v for v in now if v not in getattr(own, avoided)),
+        )
+    sizes = {key: t.value for key, t in ordered if key.startswith("size:")}
+    own_kinds = [size_key(s.commerce_subcategory) for s in own.measurements_by_type]
+    fields["measurements_by_type"] = (
+        *(sizes[key] for key in own_kinds if key in sizes),
+        *(size for key, size in sizes.items() if key not in own_kinds),
+    )
+    notes = {key: t.value for key, t in ordered if key.startswith("note:")}
+    own_notes = [note_key(n) for n in own.notes]
+    fields["notes"] = (
+        *(notes[key] for key in own_notes if key in notes),
+        *(note for key, note in notes.items() if key not in own_notes),
+    )[-MAX_NOTES:]
+    first_name = told.get(FIRST_NAME_KEY)
+    fields["first_name"] = first_name.value if first_name is not None else None
+    return CustomerPreferenceState.model_validate({**dict(own), **fields})
+
+
+def _known_from_before(
+    state: AgentStateV1, record: ShopperMemory, own: Mapping[str, Told]
+) -> tuple[ShopperMemory | None, bool]:
+    """What the account knew from before this chat, as `from_before` - its
+    record without what is only this chat's own - and whether it holds
+    anything this chat did not know from before."""
+    earlier = told_of(state.from_before)
+    this_chats = {
+        key: t.value
+        for key, t in own.items()
+        if not (key in earlier and _same(earlier[key].value, t.value))
+    }
+    room = state.room_project
+    if room is not None and (room.room_kind or room.room_type):
+        chat_room = room_told_key(room_name(room))
+        if chat_room not in earlier:
+            this_chats[chat_room] = None
+    known = {
+        key: t
+        for key, t in told_of(record).items()
+        if not (key in this_chats and (key.startswith("room:") or _same(this_chats[key], t.value)))
+    }
+    brought = any(
+        key not in earlier or not (key.startswith("room:") or _same(earlier[key].value, t.value))
+        for key, t in known.items()
+    )
+    from_before = as_known(record_with(record, known, {}))
+    return (None if from_before.remembers_nothing else from_before), brought
 
 
 def room_name(room: RoomProjectState) -> str:

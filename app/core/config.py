@@ -1113,6 +1113,9 @@ class ShopperPreferencesSettings(BaseModel):
     """A change the platform never took is given up after this long."""
     flush_timeout_s: float = Field(default=20.0, gt=0, le=120)
     """One save of many shoppers waits for the platform at most this long."""
+    retry_read_after_s: int = Field(default=60, ge=0, le=3600)
+    """A read or forget the platform did not answer is asked again on a later
+    turn, at most this often - nothing is saved until it is answered."""
 
 
 class Settings(BaseSettings):

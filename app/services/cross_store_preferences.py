@@ -16,40 +16,57 @@ person (`integrations/zory_preferences.py`):
 
 Never their cart, signals or anything else of one store's.
 
-When a chat starts, its first turn reads what Zory keeps with the shopper's
-forwarded widget token and writes it into this store's record, which the new
-chat then starts from as before; the read (`PreferencesReads`: when, the person
-and what Zory held) serves the chat's later turns, which never ask Zory. After
+When a chat starts - or a guest brings one into their account at sign-in - its
+turn reads what Zory keeps with the shopper's forwarded widget token and joins
+it into this store's record, the newest word winning thing by thing: each
+section counts as said when Zory's copy of it was saved, and a thing this store
+said or took back since wins (`with_newest`); the chat then starts from the
+record as before. The read (`PreferencesReads`: when, the person and what Zory
+held) serves the chat's later turns, which never ask Zory - unless it failed,
+when a later turn asks again and nothing is saved until it is answered. After
 every turn, each section the turn changed, stamped now, waits in Redis
 (`PendingPreferences`) - unless it is back to what Zory holds - and is saved
-for many shoppers at once (`services/preferences_flush.py`). Zory keeps a
-section only when it is newer than and different from its own, so stores
-saving at once lose nothing and the latest word wins.
+for many shoppers at once (`services/preferences_flush.py`); so does a section
+where the read found this store ahead. Zory keeps a section only when it is
+newer than and different from its own, so stores saving at once lose nothing
+and the latest word wins.
 
-"Forget everything" in any store deletes Zory's copy at once, and Zory keeps
-when they asked (`forgotten_at`) for a little longer than a store's record
-lives. A store whose last read is older than that may hold what they asked to
-forget: it clears its record, exactly as "forget everything" would, when its
-next chat starts, and Zory refuses any waiting save read before the ask, so
-nothing from before comes back. Every step is a convenience: a failure is
-logged and the turn goes on with this store's own memory.
+"Forget everything" in any store deletes Zory's copy - at once, or on their
+next turn that carries their sign-in when it could not be told then
+(`ShopperMemory.forget_to_share`): a guest who forgot and then signs in
+forgets their account's copy too, this store's record keeping only what came
+after. Zory keeps when they asked (`forgotten_at`) for a little longer than a
+store's record lives. A store whose last read is older than that drops what
+its record holds from before the ask when it next reads, and Zory refuses any
+waiting save read before the ask, so nothing from before comes back. Every
+step is a convenience: a failure is logged and the turn goes on with this
+store's own memory.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
 
 from app.core.logging import get_logger
-from app.integrations.zory_preferences import ZoryPreferencesClient
+from app.integrations.zory_preferences import KeptPreferences, ZoryPreferencesClient
 from app.repositories.preferences_pending import PendingPreferences, PendingSection
 from app.repositories.preferences_read import PreferencesRead, PreferencesReads
 from app.repositories.sessions import SessionStore
-from app.schemas.agent_state import MAX_NOTES, RememberedRoom, ShopperMemory
+from app.schemas.agent_state import MAX_NOTES, RememberedRoom, ShopperMemory, ShopperNote
 from app.schemas.furniture_finder import ShopperCredentials
+from app.services.shopper_record import (
+    FIRST_NAME_KEY,
+    Told,
+    forgotten_before,
+    newest_of,
+    record_with,
+    taken_back_of,
+    told_of,
+)
 
 logger = get_logger(__name__)
 
@@ -126,6 +143,64 @@ def worth_keeping(sections: Sections) -> Sections:
     return {name: value for name, value in sections.items() if not _empty(value)}
 
 
+def with_newest(
+    record: ShopperMemory | None,
+    sections: Sections,
+    times: Mapping[str, datetime],
+) -> tuple[ShopperMemory | None, dict[str, datetime]]:
+    """`record` with what Zory keeps, the newest word winning thing by thing,
+    and the sections where this store is ahead, each with its newest time.
+
+    A section's things count as said when Zory's copy of it was saved
+    (`times`) - or, where this store holds the same, when this store says - so
+    what this store said or took back since wins, and the rest is as Zory has
+    it. A thing this store has no time for counts as the older. A room keeps
+    this store's design for it, and delivery notes stay as they are. A section
+    that does not read is left as this store has it, alone. None when there is
+    no record and nothing to put in one.
+    """
+    base = record or ShopperMemory()
+    told, gone = told_of(base), taken_back_of(base)
+    ahead: dict[str, datetime] = {}
+    for name, value in sections.items():
+        apply = _APPLY.get(name)
+        if apply is None:
+            continue
+        try:
+            theirs_record = ShopperMemory.model_validate(apply(base.model_dump(mode="json"), value))
+        except (ValidationError, TypeError, ValueError, AttributeError):
+            logger.warning("shopper_preferences_section_unreadable", section=name)
+            continue
+        at = times.get(name)
+        mine = {k: t for k, t in told.items() if _section(k) == name}
+        mine_gone = {k: when for k, when in gone.items() if _section(k) == name}
+        theirs = {}
+        for key, thing in told_of(theirs_record).items():
+            if _section(key) != name:
+                continue
+            same = mine.get(key)
+            if same is not None and _alike(same.value, thing.value):
+                theirs[key] = Told(thing.value, same.at, thing.place)
+            else:
+                theirs[key] = Told(thing.value, at, thing.place)
+        # What Zory's copy lacks was not held when it was saved.
+        theirs_gone = {k: at for k in mine if k not in theirs} if at is not None else {}
+        merged, merged_gone = newest_of((mine, mine_gone), (theirs, theirs_gone))
+        # This store is ahead where what it holds, or took back, won over a
+        # different word in Zory's copy.
+        newer = [
+            t.at for k, t in merged.items() if k in mine and t is mine[k] and t.at is not None
+        ] + [when for k, when in mine_gone.items() if k in theirs and merged_gone.get(k) == when]
+        if at is not None and any(when > at for when in newer):
+            ahead[name] = max(newer)
+        told = {k: t for k, t in told.items() if _section(k) != name} | merged
+        gone = {k: when for k, when in gone.items() if _section(k) != name} | merged_gone
+    joined = record_with(base, told, gone)
+    if record is None and joined.empty:
+        return None, ahead
+    return joined, ahead
+
+
 class CrossStorePreferences:
     """One chat turn's read and save. Built per request: it keeps what the
     record carried before the turn, to know what the turn changed."""
@@ -135,15 +210,18 @@ class CrossStorePreferences:
         client: ZoryPreferencesClient,
         reads: PreferencesReads,
         pending: PendingPreferences,
+        *,
+        retry_read_after_s: int = 60,
     ) -> None:
         self._client = client
         self._reads = reads
         self._pending = pending
+        self._retry_after = timedelta(seconds=retry_read_after_s)
         self._read: PreferencesRead | None = None
-        """This store's last read of the shopper; None when Zory was not read,
-        or does not keep this shopper - nothing is saved then."""
+        """This store's last good read of the shopper; None when Zory was not
+        read, does not keep this shopper, or did not answer - nothing is saved
+        then."""
         self._before: Sections = {}
-        self._forgets_before = 0
 
     async def before_turn(
         self,
@@ -152,47 +230,164 @@ class CrossStorePreferences:
         store_id: int,
         session_id: str,
         shopper: ShopperCredentials | None,
+        chat_is_new: bool = False,
+        handed_over: bool = False,
     ) -> None:
-        """When a chat starts, bring what Zory keeps into this store's record;
-        on every turn, note what the record carried before it."""
-        if shopper is None:
+        """When a chat starts or a guest brings it into their account - and on
+        a later turn after Zory did not answer, or while a forget waits to be
+        told - bring what Zory keeps into this store's record; on every turn,
+        note what the record carried before it."""
+        if shopper is None or not self._reads.kept_for(session_id):
             return
-        if await self._reads.chat_is_new(store_id, session_id):
-            await self._read_zory(sessions, store_id, session_id, shopper)
+        last = await self._reads.last(store_id, session_id)
+        record = await sessions.shopper_memory(store_id, session_id)
+        if chat_is_new or handed_over or self._due_again(last, record):
+            await self._read_zory(sessions, store_id, session_id, shopper, last)
         else:
-            self._read = await self._reads.last(store_id, session_id)
+            self._read = last if last is not None and last.saves else None
         if self._read is None:
             return
         record = await sessions.shopper_memory(store_id, session_id)
         self._before = carried(record)
-        self._forgets_before = record.forgets if record is not None else 0
+
+    def _due_again(self, last: PreferencesRead | None, record: ShopperMemory | None) -> bool:
+        """Whether a turn that is not a chat's first asks Zory: never asked, or
+        a forget waits to be told - at most every `retry_read_after_s` after
+        Zory did not answer."""
+        if last is None:
+            return True
+        failed = last.failed_time
+        if failed is not None:
+            return datetime.now(UTC) - failed >= self._retry_after
+        return last.eligible and record is not None and record.forget_to_share is not None
 
     async def _read_zory(
-        self, sessions: SessionStore, store_id: int, session_id: str, shopper: ShopperCredentials
+        self,
+        sessions: SessionStore,
+        store_id: int,
+        session_id: str,
+        shopper: ShopperCredentials,
+        last: PreferencesRead | None,
     ) -> None:
+        self._read = None
         kept = await self._client.read(shopper)
-        if kept is None or not kept.eligible or kept.read_at is None or kept.person_ref is None:
+        read_time = _zory_time(kept.read_at) if kept is not None else None
+        if kept is not None and not kept.eligible:
+            await self._not_kept(sessions, store_id, session_id)
             return
+        if kept is None or kept.read_at is None or read_time is None or kept.person_ref is None:
+            await self._failed(store_id, session_id, last)
+            return
+        read_at, person_ref = kept.read_at, kept.person_ref
+        # When they asked Zory to forget is compared with when this store's
+        # record says each thing was said: both servers keep their clocks by
+        # the network time service, closer than a round trip could tell.
         if kept.forgotten_at is not None:
-            last = await self._reads.last(store_id, session_id)
-            last_time = last.read_time if last is not None else None
+            last_time = last.read_time if last is not None and last.eligible else None
             if last_time is None or last_time < kept.forgotten_at:
-                await _forget_here(sessions, store_id, session_id)
-                logger.info("shopper_preferences_forgotten_elsewhere", store_id=store_id)
-        if kept.sections:
-            record = await sessions.shopper_memory(store_id, session_id)
-            merged = with_carried(record, kept.sections)
-            if merged is not None and merged != record:
-                await sessions.change_shopper_memory(
-                    store_id, session_id, lambda current: _apply(current, kept.sections)
+                await _forget_here(sessions, store_id, session_id, kept.forgotten_at)
+        record = await sessions.shopper_memory(store_id, session_id)
+        waiting = record.forget_to_share if record is not None else None
+        if waiting is not None and not (
+            kept.forgotten_at is not None and kept.forgotten_at >= waiting
+        ):
+            # Their forget here came after Zory's copy last heard of one: it
+            # forgets too, and this store's record - holding only what came
+            # after - is saved afresh on the next save.
+            await self._share_forget(
+                sessions, store_id, session_id, shopper, person_ref, waiting, last
+            )
+            return
+        if waiting is not None:
+            await _forget_shared(sessions, store_id, session_id, waiting)
+        await self._join(sessions, store_id, session_id, kept, read_at, person_ref)
+
+    async def _join(
+        self,
+        sessions: SessionStore,
+        store_id: int,
+        session_id: str,
+        kept: KeptPreferences,
+        read_at: str,
+        person_ref: str,
+    ) -> None:
+        """Bring what Zory keeps into this store's record, newest winning, and
+        keep for saving the sections where this store is ahead."""
+        record = await sessions.shopper_memory(store_id, session_id)
+        joined, ahead = with_newest(record, kept.sections, kept.section_times)
+        if kept.sections and joined is not None and joined != record:
+            await sessions.change_shopper_memory(
+                store_id,
+                session_id,
+                lambda current: with_newest(current, kept.sections, kept.section_times)[0]
+                or ShopperMemory(),
+            )
+            logger.info(
+                "shopper_preferences_applied", store_id=store_id, sections=sorted(kept.sections)
+            )
+        known = dict(kept.sections)
+        if ahead:
+            now = carried(await sessions.shopper_memory(store_id, session_id))
+            sections = {
+                name: PendingSection(
+                    value=now[name], at=at.isoformat(), base=kept.sections[name], has_base=True
                 )
+                for name, at in ahead.items()
+                if now.get(name) != kept.sections[name]
+            }
+            if sections:
+                await self._pending.add(person_ref, read_at, sections)
+                known |= {name: section.value for name, section in sections.items()}
                 logger.info(
-                    "shopper_preferences_applied", store_id=store_id, sections=sorted(kept.sections)
+                    "shopper_preferences_waiting", store_id=store_id, sections=sorted(sections)
                 )
-        self._read = PreferencesRead(
-            read_at=kept.read_at, person_ref=kept.person_ref, known=kept.sections
-        )
+        self._read = PreferencesRead(read_at=read_at, person_ref=person_ref, known=known)
         await self._reads.keep(store_id, session_id, self._read)
+
+    async def _not_kept(self, sessions: SessionStore, store_id: int, session_id: str) -> None:
+        """Zory keeps nothing for this shopper - nor is there anything of
+        theirs for it to forget."""
+        await self._reads.keep(store_id, session_id, PreferencesRead(eligible=False))
+        record = await sessions.shopper_memory(store_id, session_id)
+        if record is not None and record.forget_to_share is not None:
+            await _forget_shared(sessions, store_id, session_id, record.forget_to_share)
+
+    async def _failed(self, store_id: int, session_id: str, last: PreferencesRead | None) -> None:
+        """Zory did not answer: nothing is saved until it does, and a later
+        turn asks again. The last good read is kept for when it last was."""
+        failed_at = datetime.now(UTC).isoformat()
+        marked = (
+            last.model_copy(update={"failed_at": failed_at})
+            if last is not None
+            else PreferencesRead(failed_at=failed_at)
+        )
+        await self._reads.keep(store_id, session_id, marked)
+        logger.info("shopper_preferences_retry_later", store_id=store_id)
+
+    async def _share_forget(
+        self,
+        sessions: SessionStore,
+        store_id: int,
+        session_id: str,
+        shopper: ShopperCredentials,
+        person_ref: str,
+        waiting: datetime,
+        last: PreferencesRead | None,
+    ) -> bool:
+        """Tell Zory to forget them, dropping what waits to be saved. Read as
+        of the ask, with nothing held, the next save starts their copy afresh
+        from this store's record. Not answered, it is asked again later."""
+        await self._pending.drop(person_ref)
+        forgotten_at = await self._client.forget(shopper)
+        if forgotten_at is None:
+            self._read = None
+            await self._failed(store_id, session_id, last)
+            return False
+        await _forget_shared(sessions, store_id, session_id, waiting)
+        self._read = PreferencesRead(read_at=forgotten_at.isoformat(), person_ref=person_ref)
+        await self._reads.keep(store_id, session_id, self._read)
+        logger.info("shopper_preferences_forgotten", store_id=store_id)
+        return True
 
     async def after_turn(
         self,
@@ -208,17 +403,16 @@ class CrossStorePreferences:
         if shopper is None or read is None or read.person_ref is None:
             return
         record = await sessions.shopper_memory(store_id, session_id)
-        if record is not None and record.forgets > self._forgets_before:
-            await self._pending.drop(read.person_ref)
-            forgotten_at = await self._client.forget(shopper)
-            if forgotten_at is not None:
-                # Read as of the ask, with nothing held: this store is clear.
-                await self._reads.keep(
-                    store_id,
-                    session_id,
-                    PreferencesRead(read_at=forgotten_at.isoformat(), person_ref=read.person_ref),
-                )
-                logger.info("shopper_preferences_forgotten", store_id=store_id)
+        if record is not None and record.forget_to_share is not None:
+            await self._share_forget(
+                sessions,
+                store_id,
+                session_id,
+                shopper,
+                read.person_ref,
+                record.forget_to_share,
+                read,
+            )
             return
         now = carried(record)
         to_save = changed(self._before, now)
@@ -236,7 +430,7 @@ class CrossStorePreferences:
         }
         # A change back to what Zory holds waits for nothing.
         sections = {name: s for name, s in sections.items() if not s.same_as_zory}
-        if not sections:
+        if not sections or read.read_at is None:
             return
         await self._pending.add(read.person_ref, read.read_at, sections)
         # From now on these are what Zory will hold: the next turn sends only
@@ -248,25 +442,74 @@ class CrossStorePreferences:
         logger.info("shopper_preferences_waiting", store_id=store_id, sections=sorted(sections))
 
 
-async def _forget_here(sessions: SessionStore, store_id: int, session_id: str) -> None:
-    """Clear this store's record as "forget everything" does - counting one
-    more forget, so every chat of theirs here clears its own copy as it next
-    loads (`AgentStateV1.forgets_seen`). A record holding nothing they told us
-    is left as it is."""
+async def _forget_here(
+    sessions: SessionStore, store_id: int, session_id: str, forgotten_at: datetime
+) -> None:
+    """Drop from this store's record what it holds from before they asked, in
+    another store, to forget everything - and count one more forget when
+    anything went, so every chat of theirs here clears its own copy as it next
+    loads (`AgentStateV1.forgets_seen`). When they asked is kept, so nothing
+    from before it - a guest's words at sign-in - is brought in later."""
+    went = False
 
     def forgotten(current: ShopperMemory | None) -> ShopperMemory:
-        if current is None:
-            return ShopperMemory()
-        if current.remembers_nothing:
-            return current
-        return ShopperMemory(forgets=current.forgets + 1)
+        nonlocal went
+        cut, went = forgotten_before(current, forgotten_at)
+        if cut is None:
+            return ShopperMemory(forgotten_at=forgotten_at)
+        return cut.model_copy(update={"forgets": cut.forgets + 1}) if went else cut
 
     await sessions.change_shopper_memory(store_id, session_id, forgotten)
+    logger.info("shopper_preferences_forgotten_elsewhere", store_id=store_id, dropped=went)
 
 
-def _apply(current: ShopperMemory | None, sections: Sections) -> ShopperMemory:
-    merged = with_carried(current, sections)
-    return merged if merged is not None else ShopperMemory()
+async def _forget_shared(
+    sessions: SessionStore, store_id: int, session_id: str, waiting: datetime
+) -> None:
+    """The forget that waited is told (or had nothing to tell): no longer
+    waiting - unless a newer one has come since."""
+
+    def shared(current: ShopperMemory | None) -> ShopperMemory:
+        current = current or ShopperMemory()
+        if current.forget_to_share is not None and current.forget_to_share <= waiting:
+            return current.model_copy(update={"forget_to_share": None})
+        return current
+
+    await sessions.change_shopper_memory(store_id, session_id, shared)
+
+
+def _zory_time(raw: str | None) -> datetime | None:
+    if raw is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _section(key: str) -> str | None:
+    """The section Zory keeps a thing in; None for a thing kept here alone (a
+    delivery note)."""
+    if key == FIRST_NAME_KEY:
+        return "first_name"
+    head, _, rest = key.partition(":")
+    if head in ("color", "style", "material"):
+        return "taste"
+    if head == "note":
+        return None if rest.partition(":")[0] in NOTE_TOPICS_KEPT_HERE else "notes"
+    return {"size": "sizes", "room": "rooms"}.get(head)
+
+
+def _alike(mine: Any, theirs: Any) -> bool:
+    """The same thing in both: a room by what travels of it, a note by its
+    words, anything else by value."""
+    if isinstance(mine, RememberedRoom) and isinstance(theirs, RememberedRoom):
+        fields = set(ROOM_FIELDS_KEPT_HERE)
+        return mine.model_dump(exclude=fields) == theirs.model_dump(exclude=fields)
+    if isinstance(mine, ShopperNote) and isinstance(theirs, ShopperNote):
+        return mine.key() == theirs.key()
+    return bool(mine == theirs)
 
 
 def _empty(value: Any) -> bool:
