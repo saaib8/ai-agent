@@ -91,6 +91,12 @@ VOCABULARY_COPY_KEY = "zory:vocabulary:last_good"
 """The vocabulary's tables as last read (`repositories/vocabulary_copy.py`): one
 for the service, not a store's - the vocabulary is the same for every store."""
 
+TYPE_PROFILE_KEY_TEMPLATE = "zory:vocabulary:type_profile:{written_by}:{family}:{kind}"
+"""One product type's model-written profile (`repositories/type_profiles.py`):
+for the service, like the vocabulary, and keyed by the instructions that wrote
+it, so new instructions write new profiles. `:claim` beside it is held by the
+process writing it."""
+
 CATALOG_OVERVIEW_KEY_TEMPLATE = "zory:store:{store_id}:catalog_overview:{taxonomy_version}"
 """The store's shelf summary (`repositories/catalog_cache.py`): keyed by store
 like every key here, so one shop's summary is never read for another."""
@@ -134,6 +140,10 @@ def preferences_read_key(store_id: int, shopper: str) -> str:
 
 def preferences_pending_key(person_ref: str) -> str:
     return PREFERENCES_PENDING_KEY_TEMPLATE.format(person_ref=person_ref)
+
+
+def type_profile_key(written_by: str, family: str, kind: str) -> str:
+    return TYPE_PROFILE_KEY_TEMPLATE.format(written_by=written_by, family=family, kind=kind)
 
 
 def catalog_overview_key(store_id: int, taxonomy_version: str) -> str:

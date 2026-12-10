@@ -9,23 +9,31 @@ It is not scoped to a store, on purpose: they build the vocabulary
 the agents may use and return no product, price or count. Which values a store
 carries for a kind is read per store, from its shelf
 (`ProductRepository.catalog_overview`), and that is all an agent is offered.
+
+One read goes beyond the tables (`observed_types`): the family and type pairs
+live products carry that no table names - kinds the pipeline filed a product
+under because none of the families could hold it (a pen, a drill). Names only,
+across every store, never a product, price or count.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.tables import (
     commerce_category,
     commerce_subcategory,
+    core_product,
     product_attribute_value,
     vocabulary_pending,
 )
 from app.taxonomy.tables import (
     FAMILY_OF_KIND,
+    WAITING_TYPE,
     FamilyRow,
     KindRow,
+    ObservedRow,
     ValueRow,
     VocabularyTables,
     WaitingRow,
@@ -33,11 +41,14 @@ from app.taxonomy.tables import (
 
 
 class VocabularyRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, observed_limit: int = 0) -> None:
         self._session = session
+        self._observed_limit = observed_limit
+        """How many types to read from the products beyond the tables (none at 0)."""
 
     async def tables(self) -> VocabularyTables:
-        """Every row, oldest first, and the values products carry."""
+        """Every row, oldest first, and the values products carry - with up to
+        `observed_limit` types read from the products (none at 0)."""
         families = (
             await self._session.execute(
                 select(
@@ -77,6 +88,9 @@ class VocabularyRepository:
                 ).order_by(vocabulary_pending.c.id)
             )
         ).all()
+        named = {r.name for r in kinds} | {r.name for r in waiting if r.kind == WAITING_TYPE}
+        limit = self._observed_limit
+        observed = await self.observed_types(named, limit) if limit > 0 else ()
         return VocabularyTables(
             families=tuple(FamilyRow(name=r.name, arabic=r.name_arabic or "") for r in families),
             kinds=tuple(
@@ -93,4 +107,35 @@ class VocabularyRepository:
             waiting=tuple(
                 WaitingRow(kind=r.kind, name=r.name, family=r.category or "") for r in waiting
             ),
+            observed=observed,
         )
+
+    async def observed_types(self, named: set[str], limit: int) -> tuple[ObservedRow, ...]:
+        """The family and type pairs live products carry whose type no table
+        names: the most stocked `limit` of them, sorted, so the vocabulary's
+        version changes only when such a pair comes or goes. Whether a pair is
+        usable (a slug, not "other") is decided when the vocabulary is built."""
+        family = func.lower(func.trim(core_product.c.commerce_category))
+        kind = func.lower(func.trim(core_product.c.commerce_subcategory))
+        rows = (
+            await self._session.execute(
+                select(family.label("family"), kind.label("kind"))
+                .where(
+                    core_product.c.is_active.is_(True),
+                    core_product.c.commerce_category.isnot(None),
+                    core_product.c.commerce_subcategory.isnot(None),
+                    func.trim(core_product.c.commerce_category) != "",
+                    func.trim(core_product.c.commerce_subcategory) != "",
+                )
+                .group_by(family, kind)
+                .order_by(func.count().desc(), family, kind)
+            )
+        ).all()
+        found: list[ObservedRow] = []
+        for row in rows:
+            if row.kind in named:
+                continue
+            found.append(ObservedRow(family=row.family, kind=row.kind))
+            if len(found) >= limit:
+                break
+        return tuple(sorted(found, key=lambda r: (r.family, r.kind)))

@@ -307,8 +307,11 @@ The approved V1 commerce taxonomy defines the `commerce_category` ->
 authoritative vocabulary of product types for both product data and query
 understanding.
 
-Nothing - neither a classifier nor a conversational model - may introduce a new
-category or subcategory at runtime. See section 14.
+The conversational model never introduces a new category or subcategory. The
+product-data pipeline may: when none of the families can hold a product (a pen,
+a drill), it files the product under a family and type it proposes itself, and
+the vocabulary reads that pair from the products at runtime (section 14.1). See
+section 14.
 
 `seating_capacity` is numeric capacity only when explicitly known; a sofa with
 unknown capacity is `NULL`. Never guess it, and never infer it from appearance
@@ -454,6 +457,26 @@ Reviewed domain data, loaded and validated at startup:
 
 `app/taxonomy/briefs_v1.yaml` is kept but no longer loaded; only its question
 kinds (`BriefQuestionKind`) are still imported.
+
+**A type none of these files names gets a profile written by a model**
+(`app/services/type_profiles.py`, instructions `app/prompts/type_profile/v1.py`):
+its Arabic name and its family's (used only while the tables give none), the
+types of its family it compares with, up to six types offered beside it with
+their chip words, the one room it belongs to, bought once, flat, and - for a
+seating type - one seat or several. The files are never edited: the profile is
+folded in beside them (`app/taxonomy/type_profiles.py`), only for that type - it
+may join a reviewed compare family, but a reviewed type never moves and never
+gains a companion, room or seat count - and every value is checked against the
+live vocabulary each time, what no longer holds left out and logged. Profiles
+live in Redis (`zory:vocabulary:type_profile:{instructions}:{family}:{type}`)
+with a rolling expiry (`vocabulary.type_profiles.ttl_s`, 30 days): every
+vocabulary check that finds the type live renews it, so a type keeps the same
+profile while it is sold and its profile leaves on its own after its last
+product goes. Missing ones are written at checks, never at startup - at most
+`per_refresh` a check, those still without Arabic first, one process each
+(`:claim`) - and carried in the vocabulary's tables, so a new profile is a new
+version. Redis that cannot be read keeps the profiles in use. New instructions
+(a new `VERSION`) write new profiles the same gradual way.
 
 ### 10.1 A whole room (Nora)
 
@@ -1464,7 +1487,15 @@ Requirements:
   saved after every good read); during a check, or a change that clashes with
   a reviewed file, the vocabulary in use stays. Only a first start with no
   database and no copy waits (`vocabulary.startup_wait_s`) and then fails. Only
-  the tables and the waiting list are read, never the products. Its
+  the tables and the waiting list are read - and, beyond them, the family and
+  type pairs live products carry that no table names (`ObservedRow`, at most
+  `vocabulary.observed_types_max`, most stocked first, 0 for none): kinds the
+  pipeline filed a product under because no family could hold it. Those are
+  live like any type, in English until they have a row; a placeholder
+  ("other"), a non-slug, or a type the tables file under another family is left
+  out. Names only - no product, price or count is read. The types no
+  reviewed file names also carry their model-written profiles (section 10),
+  read beside the tables. Its
   version is a fingerprint of what was read (`db-...`), so the caches keyed by
   it (the store's shelf) change exactly when the vocabulary does; a kept
   cross-sell plan is keyed by Nora's instructions alone, since the vocabulary

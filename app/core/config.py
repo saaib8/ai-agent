@@ -628,6 +628,33 @@ class VisualizationSettings(BaseModel):
         return self
 
 
+class TypeProfileSettings(BaseModel):
+    """Profiles of live product types no reviewed file names, written by a
+    model at runtime (`app/services/type_profiles.py`, CLAUDE.md 14.1).
+
+    Kept in Redis for `ttl_s`, renewed at every vocabulary check that still
+    finds the type live - so a type's profile stays the same while it is sold
+    and leaves on its own `ttl_s` after its last product goes. A type with no
+    profile gets one at a later check, at most `per_refresh` a check, never at
+    startup; until then it has only its own name and family."""
+
+    enabled: bool = True
+    model: str | None = Field(default=None, min_length=1)
+    """Absent: the platform's own model (`llm.model`)."""
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = "low"
+    timeout_s: float = Field(default=45.0, gt=0, le=180)
+    """One profile's model call; past it the type is tried again later."""
+    ttl_s: int = Field(default=30 * 24 * 3600, ge=3600)
+    """How long a profile outlives the last check that found its type live."""
+    per_refresh: int = Field(default=12, ge=0, le=100)
+    """New profiles written at most in one check; 0 writes none and only keeps
+    those already written."""
+    concurrency: int = Field(default=4, ge=1, le=16)
+    retry_after_s: int = Field(default=3600, ge=60)
+    """A type whose profile could not be written - or that another process is
+    writing - is not tried again before this."""
+
+
 class VocabularySettings(BaseModel):
     """The vocabulary, read from the database (CLAUDE.md 14.1).
 
@@ -641,6 +668,12 @@ class VocabularySettings(BaseModel):
     refresh_every_s: float = Field(default=300.0, gt=0)
     startup_wait_s: float = Field(default=120.0, gt=0)
     retry_every_s: float = Field(default=5.0, gt=0)
+    observed_types_max: int = Field(default=300, ge=0)
+    """Product types read from the products beyond the tables, at most - a
+    family and type the pipeline filed a product under because none of the
+    families could hold it (`ObservedRow`). The most stocked come first; 0 reads
+    none, and the vocabulary is the tables alone."""
+    type_profiles: TypeProfileSettings = TypeProfileSettings()
 
 
 class RoomFormSettings(BaseModel):

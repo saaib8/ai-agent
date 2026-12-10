@@ -163,6 +163,30 @@ class RoomPieces:
     def kinds(self) -> tuple[str, ...]:
         return tuple(self._rooms)
 
+    @property
+    def room_words(self) -> tuple[str, ...]:
+        """Every room this registry knows, in words ("dining room") - the rooms
+        a kind may belong to."""
+        words = {
+            *self._one_room.values(),
+            *self._must_have,
+            *(_room_key(kind) for kind in self._rooms),
+        }
+        return tuple(sorted({_room_key(w): w for w in words}.values()))
+
+    def with_kinds(self, *, one_room: Mapping[str, str], bought_once: frozenset[str]) -> RoomPieces:
+        """A copy that also knows these kinds' room and that they are bought
+        once - for kinds no reviewed file names (`app/taxonomy/type_profiles.py`).
+        A kind the review already places keeps its own entry."""
+        return RoomPieces(
+            version=self._version,
+            rooms=self._rooms,
+            bought_once=self._bought_once | bought_once,
+            grows_a_room=self._grows_a_room,
+            one_room={**one_room, **self._one_room},
+            must_have=self._must_have,
+        )
+
     def template(self, kind: str | None) -> RoomTemplate | None:
         return None if kind is None else self._rooms.get(kind)
 
@@ -264,6 +288,11 @@ def _must_have(
 def _room_key(words: str) -> str:
     """A room's words as rooms compare them: "home_office" is "home office"."""
     return " ".join(words.replace("_", " ").casefold().split())
+
+
+def room_words_key(words: str) -> str:
+    """A room's words as rooms compare them (`_room_key`), for other modules."""
+    return _room_key(words)
 
 
 def _kinds(raw: Any, field: str, source: Path, taxonomy: CommerceTaxonomy | None) -> frozenset[str]:

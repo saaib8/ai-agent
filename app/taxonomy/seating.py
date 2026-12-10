@@ -64,6 +64,21 @@ class SeatingSemantics:
     def version(self) -> str:
         return self._version
 
+    def with_types(self, *, one_seat: frozenset[str], several: frozenset[str]) -> SeatingSemantics:
+        """A copy that also knows these types seat one, or several - for types
+        no reviewed file names (`app/taxonomy/type_profiles.py`). A reviewed
+        type keeps its own facts, and none becomes part of a combination."""
+        reviewed = {*self._implied, *self._multi_seat, *self._never_counted}
+        return SeatingSemantics(
+            version=self._version,
+            implied={**dict.fromkeys(one_seat - reviewed, 1), **self._implied},
+            multi_seat=self._multi_seat | (several - reviewed),
+            combination_extras=self._combination_extras,
+            combination_main=self._combination_main,
+            shown_with=self._shown_with,
+            never_counted=self._never_counted,
+        )
+
     def implied_capacity(self, subcategory: str | None) -> int | None:
         """The reviewed seat count for a piece of this type when the catalog
         records none, or ``None`` when no review has settled one.
