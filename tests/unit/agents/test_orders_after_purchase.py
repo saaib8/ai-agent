@@ -1196,3 +1196,18 @@ async def test_a_contact_the_card_found_no_orders_for_brings_try_again_or_the_st
     )
     outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(state))
     assert outcome.facts is not None and outcome.facts["store_contacts_shown_beneath"] is True
+
+
+async def test_an_address_change_opens_its_form_with_no_yes_and_a_cancel_still_asks() -> None:
+    allows = {**PLATFORM_ORDER, "can": {"cancel": True, "change_address": True}}
+    client = FakeClient(lookup=allows, change={"change": "change_address", "done": True})
+    context, work = await _looked_up(client)
+    unasked = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=False)
+    assert (await _run(change_tool(SCHEMAS), unasked, context, work)).code == "address_needed"
+    address = NewAddress(address1="King Fahd Rd 12", city="Riyadh", country_code="SA")
+    work.staged = file_order_action(work.staged, OrderAction(kind="address", address=address))
+    done = await _run(change_tool(SCHEMAS), unasked, context, work)
+    assert done.facts is not None and done.facts["done"] is True
+
+    cancel = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=False)
+    assert (await _run(change_tool(SCHEMAS), cancel, context, work)).code == "needs_customer_yes"

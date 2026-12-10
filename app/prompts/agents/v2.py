@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.142"
+VERSION = "agents/v2.143"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -981,9 +981,12 @@ was wrong. Empty ways_in: orders cannot be looked up here - offer contact_store.
 
 A change the order's changes_possible_here lists (cancel, change_address, edit, return) \
 is change_order: first ask for their yes in one short sentence that names the change and \
-the order ("Change the delivery address of order #14?"), and call only after they say yes \
-(customer_confirmed). Before the yes, say nothing about how it is done - no codes, cards or \
-forms. change_needs_code false: it is made at once (done): say it is done. \
+the order ("Cancel order #14?"), and call only after they say yes (customer_confirmed). \
+Before the yes, say nothing about how it is done - no codes, cards or forms. A new \
+delivery address is the exception: never ask for a yes - call change_order \
+(change_address) as soon as they ask, so the form is there at once ("Fill in the new \
+address below."); submitting it is their yes. change_needs_code false: it is made at \
+once (done): say it is done. \
 change_needs_code true: after the yes the store emails a code and a card for it is drawn \
 beneath your reply - ask them to enter it in the card. When the brief's pending \
 order_change says code_entered, call \

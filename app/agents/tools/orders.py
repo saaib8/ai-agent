@@ -416,7 +416,8 @@ class ChangeArgs(ToolArgs):
         description=(
             "True only after you told them exactly what will happen - made at once, or, where "
             "the brief's change_needs_code says so, a code emailed to the address on the "
-            "order that they enter in the card - and they said yes."
+            "order that they enter in the card - and they said yes. Not needed for "
+            "change_address."
         )
     )
     lines: list[LineQuantity] = Field(
@@ -455,7 +456,8 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
                 code="change_not_allowed",
                 facts={"changes_possible_here": possible, "only_the_store_can": True},
             )
-        if not args.customer_confirmed:
+        # A new address is confirmed by submitting its form: no yes is asked first.
+        if not args.customer_confirmed and args.change is not OrderChange.CHANGE_ADDRESS:
             return NOT_CONFIRMED
         is_return = args.change is OrderChange.RETURN
         items: tuple[tuple[str, int], ...] = ()
@@ -519,11 +521,13 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
         description=(
             "Make a change the order's changes_possible_here lists - cancel, change_address, "
             "edit (new quantities by line), return (lines, reason) - only after the customer "
-            "said yes (customer_confirmed). done: it is made (a signed-in or phone-verified "
-            "shopper whose contact is the order's needs no code). Otherwise the store emails a "
-            "code to the address on the order (code_sent_to) and a card for it is drawn beneath "
-            "your reply: tell them to enter it there. address_needed: a form for the new address "
-            "is drawn beneath your reply; ask them to fill it in, never to type it. A return is "
+            "said yes (customer_confirmed). change_address needs no yes: call it as soon as they "
+            "ask, and again once address_on_file - submitting the form is their yes. done: it is "
+            "made (a signed-in or phone-verified shopper whose contact is the order's needs no "
+            "code). Otherwise the store emails a code to the address on the order (code_sent_to) "
+            "and a card for it is drawn beneath your reply: tell them to enter it there. "
+            "address_needed: a form for the new address is drawn beneath your reply; ask them in "
+            "one short sentence to fill it in, never to type it. A return is "
             "a request the store approves. An exchange, or a change not listed, is the store's "
             "team: contact_store."
         ),

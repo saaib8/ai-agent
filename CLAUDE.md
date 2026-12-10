@@ -3114,7 +3114,8 @@ the email or phone it was placed with. Plan and decisions:
   platform's `can`, the lines named by their place on the order (never a
   platform id), a return's reason, and the customer's yes
   (`customer_confirmed`), which the agent asks for after saying what will
-  happen. An exchange needs replacement variants nothing here can name: it is
+  happen - except a new address, whose form opens as soon as they ask:
+  submitting it is their yes. An exchange needs replacement variants nothing here can name: it is
   the store's team (`contact_store`). After a change the order on record is
   stale: it is looked up again before its status is stated.
 - **A request to the store's team** (`ask_store_about_order`: a delivery date,
