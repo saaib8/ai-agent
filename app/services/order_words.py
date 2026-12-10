@@ -17,6 +17,7 @@ from typing import Literal
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     AddressField,
+    NewAddress,
     OrderCodePresentation,
     OrderFormField,
     OrderFormPresentation,
@@ -115,6 +116,14 @@ SHIPMENT_STATUS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
         ),
     }
 )
+
+_NEW_ADDRESS = MappingProxyType(
+    {
+        _EN: ("New delivery address", "New address sent to the store"),
+        _AR: ("عنوان التوصيل الجديد", "العنوان الجديد المرسل إلى المتجر"),
+    }
+)
+"""Over the new address on the order card: changed, or only asked for."""
 
 _CODE_CARD = MappingProxyType(
     {
@@ -264,6 +273,28 @@ def status_label(
 ) -> str | None:
     """A platform status in the reply's language; None for one it does not name."""
     return words[_language(language)].get(value) if value else None
+
+
+def new_address_label(*, made: bool, language: ReplyLanguage | None) -> str:
+    done, asked = _NEW_ADDRESS[_language(language)]
+    return done if made else asked
+
+
+def address_line(address: NewAddress) -> str:
+    """A new address on one line, as the shopper entered it."""
+    national = address.national
+    street = address.address1
+    if national is not None:
+        street = f"{national.building_number} {street}"
+    parts = (
+        street,
+        address.address2,
+        f"{address.city} {address.zip}" if address.zip else address.city,
+        national.short_address if national is not None else None,
+        address.province_code,
+        address.country_code.upper(),
+    )
+    return ", ".join(part.strip() for part in parts if part and part.strip())
 
 
 def code_card(pending: PendingOrderChange, language: ReplyLanguage | None) -> OrderCodePresentation:

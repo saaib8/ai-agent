@@ -476,6 +476,12 @@ does not draw it loses nothing. Status words are the store's own and are not
 in `labels`. Nothing in it is an id of the store's, and no request ever names
 one: a line is always its `position`.
 
+**The new address** (2026-12-10). After a shopper changed the delivery address
+in this chat, the card also carries `new_address` (one line, as they entered
+it) and `new_address_label` ("New delivery address", or "New address sent to
+the store" where the store applies it itself), in the reply's language. Draw
+both; no agent is shown the address.
+
 The agent reads orders only as the shopper, so the widget must be signed in and
 the gateway must forward the three `X-Zory-Widget-*` headers on every chat turn
 (it already does for chat, section 5). The console cannot look orders up.

@@ -3093,7 +3093,9 @@ the email or phone it was placed with. Plan and decisions:
   (`AgentStateV1.order_support`: the order as read, the contact for the
   platform's next call - shown to no model - and which lines the store still
   lists here) and shown in every brief as `order`; a client gets it as
-  `ChatPresentation.order`. Never the address, email or phone. Forgotten with
+  `ChatPresentation.order`. Never the address, email or phone - except the
+  new address the shopper entered in this chat, drawn on their own card by code
+  (`new_address`) and shown to no agent (`new_address_on_the_card`). Forgotten with
   everything else on `forget_me`.
 - **Facts are the platform's words.** Status words, carriers, tracking,
   refunds and a delivery estimate only where the store or carrier gave one -
@@ -3121,7 +3123,8 @@ the email or phone it was placed with. Plan and decisions:
   the store's team (`contact_store`). A change the store was only asked
   for (the platform's `requested`: a return, or an address Salla did not take)
   is never told as made - `only_asked_the_store`, kept on the order as
-  `asked_of_store`. After a change the order on record is
+  `asked_of_store`; a change that was made is kept too
+  (`changes_made_in_this_chat`), so it is never denied later. After a change the order on record is
   stale: it is looked up again before its status is stated.
 - **A request to the store's team** (`ask_store_about_order`: a delivery date,
   damaged, missing, a warranty claim, replacement parts, installation) is sent

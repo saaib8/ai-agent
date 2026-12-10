@@ -40,6 +40,7 @@ from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     AddressField,
+    NationalAddress,
     NewAddress,
     OrderAction,
     OrderChange,
@@ -1320,3 +1321,50 @@ async def test_an_address_the_store_was_only_asked_for_is_never_told_as_changed(
     )
     brief = order_brief(_staged(again))
     assert brief is not None and brief.only_asked_the_store_for == ("change_address",)
+    assert brief.changes_made_in_this_chat == ()
+    card = presentation(cast(Any, _staged(again).order_support), ReplyLanguage.EN)
+    assert card is not None and card.new_address == "King Fahd Rd 12, Riyadh, SA"
+    assert card.new_address_label == "New address sent to the store"
+
+
+async def test_a_changed_address_is_remembered_and_shown_on_the_card_not_to_the_agent() -> None:
+    """Asked what the new address is, nobody says there is none: the card shows it."""
+    allows = {**PLATFORM_ORDER, "can": {**PLATFORM_ORDER["can"], "change_address": True}}
+    client = FakeClient(lookup=allows, change={"change": "change_address", "done": True})
+    context, work = await _looked_up(client)
+    address = NewAddress(
+        address1="Raihanah Bint Zaid",
+        address2="Flat 5",
+        city="Riyadh",
+        country_code="SA",
+        zip="13337",
+        national=NationalAddress(
+            city_id=1,
+            district_id=101,
+            district="العارض",
+            short_address="RRRD2929",
+            building_number="2929",
+            additional_number="8118",
+            latitude=24.9,
+            longitude=46.7,
+        ),
+    )
+    work.staged = file_order_action(work.staged, OrderAction(kind="address", address=address))
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=False)
+    work.staged = _staged(await _run(change_tool(SCHEMAS), args, context, work))
+
+    again = await _run(
+        look_up_tool(SCHEMAS),
+        LookUpArgs(order_number="1052", contact="ali@example.com"),
+        context,
+        work,
+    )
+    state = _staged(again)
+    brief = order_brief(state)
+    assert brief is not None and brief.changes_made_in_this_chat == ("change_address",)
+    assert brief.new_address_on_the_card is True
+    assert "Raihanah" not in brief.model_dump_json() and "Raihanah" not in str(again.facts)
+    assert state.order_support is not None
+    card = presentation(state.order_support, ReplyLanguage.EN)
+    assert card is not None and card.new_address_label == "New delivery address"
+    assert card.new_address == "2929 Raihanah Bint Zaid, Flat 5, Riyadh 13337, RRRD2929, SA"

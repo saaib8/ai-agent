@@ -163,10 +163,10 @@ def _settled(
     told = {k: v for k, v in facts.items() if k not in ("done", "status")}
     if status == "requested":
         told.update(done=False, only_asked_the_store=True, nothing_changed_yet=True)
-        state = settle_order_change(work.staged, made=True, asked_only=change)
+        state = settle_order_change(work.staged, made=change, asked_only=True)
     else:
         told["done"] = bool(facts.get("done", True))
-        state = settle_order_change(work.staged, made=True)
+        state = settle_order_change(work.staged, made=change)
     told["look_up_again_before_stating_status"] = True
     return ToolOutcome(facts=told, state=state)
 
@@ -191,6 +191,8 @@ def _show_order(
             "code_entered": before.code_entered,
             "address_on_file": before.address_on_file,
             "asked_of_store": before.asked_of_store,
+            "changes_made": before.changes_made,
+            "address_sent": before.address_sent,
         }
         if same
         else {}
@@ -575,11 +577,7 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                 "too_many_code_attempts",
                 "change_request_not_found",
             )
-            state = (
-                settle_order_change(work.staged, made=False)
-                if dead
-                else forget_entered_code(work.staged)
-            )
+            state = settle_order_change(work.staged) if dead else forget_entered_code(work.staged)
             return _refused(exc, context, state=state)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS

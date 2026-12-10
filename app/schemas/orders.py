@@ -196,6 +196,15 @@ class NewAddress(_Frozen):
     national: NationalAddress | None = None
 
 
+class AddressSent(_Frozen):
+    """The new delivery address the shopper gave for the order in hand, after it
+    was used: drawn on their order card, shown to no model. `made` False: the
+    store was only asked for it and has changed nothing yet."""
+
+    text: str
+    made: bool
+
+
 class ReplyContact(_Frozen):
     """Where the store's team should answer a request, as the widget's form sent it."""
 
@@ -276,6 +285,11 @@ class OrderSupportState(_Frozen):
     asked_of_store: tuple[OrderChange, ...] = ()
     """Changes the store was only asked for on this order: not made until the
     store makes them, whatever is read of the order meanwhile."""
+    changes_made: tuple[OrderChange, ...] = ()
+    """Changes made to this order in this chat, so a later question about one
+    is never answered as if nothing had changed."""
+    address_sent: AddressSent | None = None
+    """The last new address used for this order, for its card only."""
     empty_searches: int = 0
     """How many times in a row a search for their orders found none: from the
     second, the store's contacts are offered beside the card to try again."""
@@ -344,6 +358,10 @@ class OrderPresentation(_Frozen):
     items: tuple[OrderItemView, ...] = ()
     shipments: tuple[OrderShipmentView, ...] = ()
     refunds: tuple[OrderRefund, ...] = ()
+    new_address: str | None = None
+    """The delivery address the shopper entered here for this order, on one line."""
+    new_address_label: str | None = None
+    """What became of it, in the reply's language: made, or sent to the store."""
     changes_possible_here: tuple[str, ...] = ()
     requests_to_the_store: tuple[str, ...] = ()
 

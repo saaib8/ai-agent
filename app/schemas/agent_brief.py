@@ -414,9 +414,14 @@ class OrderBrief(_Brief):
     """What ask_store_about_order may send about it."""
     changed_since_read: bool = False
     """A change was made here since: look it up again before saying its status."""
+    changes_made_in_this_chat: tuple[str, ...] = ()
+    """Changes made to it in this chat: done, and never denied later."""
     only_asked_the_store_for: tuple[str, ...] = ()
     """Changes the store was asked for in this chat and makes itself: never said
     to be done."""
+    new_address_on_the_card: bool = False
+    """The order card beneath the reply shows the new address they entered; no
+    agent is shown it."""
 
 
 class OrderChangeBrief(_Brief):

@@ -44,6 +44,7 @@ from app.services.order_words import (
     ORDER_STATUS,
     PAYMENT_STATUS,
     SHIPMENT_STATUS,
+    new_address_label,
     status_label,
 )
 
@@ -276,6 +277,7 @@ def presentation(
     order = record.order
     if order is None:
         return None
+    sent = record.address_sent
     return OrderPresentation(
         number=order.number,
         placed_at=order.placed_at,
@@ -304,6 +306,8 @@ def presentation(
             for s in order.shipments
         ),
         refunds=order.refunds,
+        new_address=sent.text if sent else None,
+        new_address_label=new_address_label(made=sent.made, language=language) if sent else None,
         changes_possible_here=record.changes_possible,
         requests_to_the_store=record.support,
     )

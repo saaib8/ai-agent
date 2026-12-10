@@ -78,6 +78,7 @@ from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placeme
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
 from app.schemas.orders import (
+    AddressSent,
     OrderAction,
     OrderChange,
     OrderSummary,
@@ -86,6 +87,7 @@ from app.schemas.orders import (
 )
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
+from app.services.order_words import address_line
 from app.taxonomy.attributes import AttributeFamily
 
 NO_RESULTS_REVISION = 0
@@ -520,20 +522,31 @@ def forget_address(state: AgentStateV1) -> AgentStateV1:
 
 
 def settle_order_change(
-    state: AgentStateV1, *, made: bool, asked_only: OrderChange | None = None
+    state: AgentStateV1, *, made: OrderChange | None = None, asked_only: bool = False
 ) -> AgentStateV1:
-    """The held change is over - made, or its code given up. Made, the order as
+    """The held change is over - `made`, or its code given up. Made, the order as
     read no longer holds (`stale`) and nothing may change until it is read
-    again, so `can` is emptied. `asked_only`: the store was only asked for it,
-    kept so it is never told as done later."""
+    again, so `can` is emptied; which change it was is kept, so it is never
+    denied later. `asked_only`: the store was only asked for it, kept so it is
+    never told as done."""
     record = state.order_support
     if record is None:
         return state
     update: dict[str, object] = {"pending_change": None, "code_entered": None}
-    if made:
-        update.update(stale=True, can={}, address_on_file=None)
-    if asked_only is not None and asked_only not in record.asked_of_store:
-        update["asked_of_store"] = (*record.asked_of_store, asked_only)
+    if made is not None:
+        others_made = tuple(c for c in record.changes_made if c is not made)
+        others_asked = tuple(c for c in record.asked_of_store if c is not made)
+        update.update(
+            stale=True,
+            can={},
+            address_on_file=None,
+            changes_made=others_made if asked_only else (*others_made, made),
+            asked_of_store=(*others_asked, made) if asked_only else others_asked,
+        )
+        if made is OrderChange.CHANGE_ADDRESS and record.address_on_file is not None:
+            update["address_sent"] = AddressSent(
+                text=address_line(record.address_on_file), made=not asked_only
+            )
     return remember_order(state, record.model_copy(update=update))
 
 
