@@ -690,6 +690,7 @@ the form beneath the reply, next to the room form.
 **Order statuses** on the order card (6.2) now come worded: `status_label`,
 `payment_status_label` and each shipment's `status_label`, in the reply's
 language. Show the label; fall back to the raw value only when it is absent.
+Both absent: the store gave no status we can read, so draw none.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 

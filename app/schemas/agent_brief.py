@@ -392,6 +392,8 @@ class OrderBrief(_Brief):
     number: str
     placed_at: str | None = None
     status: str | None = None
+    """Absent where the store gave none the platform can read: said to be
+    unavailable, never guessed."""
     payment_status: str | None = None
     total: str | None = None
     currency: str | None = None

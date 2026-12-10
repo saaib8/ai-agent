@@ -3097,6 +3097,10 @@ the email or phone it was placed with. Plan and decisions:
   new address the shopper entered in this chat, drawn on their own card by code
   (`new_address`) and shown to no agent (`new_address_on_the_card`). Forgotten with
   everything else on `forget_me`.
+- **A status nobody can place is none.** Where the store's platform gives no
+  order or payment status, or one of the store's own, the platform sends it
+  empty: the card draws none, no change that depends on it is offered, and the
+  agent says it is not available and offers the store.
 - **Facts are the platform's words.** Status words, carriers, tracking,
   refunds and a delivery estimate only where the store or carrier gave one -
   the agent never estimates. Order and tracking numbers are codes, not figures

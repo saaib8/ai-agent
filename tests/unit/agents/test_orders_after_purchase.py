@@ -450,6 +450,21 @@ async def test_my_orders_lists_what_was_proved_before() -> None:
     assert none.code == "no_orders_on_record"
 
 
+async def test_a_status_the_store_did_not_give_is_shown_nowhere() -> None:
+    unread = {
+        **PLATFORM_ORDER,
+        "order": {**PLATFORM_ORDER["order"], "status": "", "payment_status": ""},
+    }
+    _, work = await _looked_up(FakeClient(lookup=unread))
+    record = work.staged.order_support
+    brief = order_brief(work.staged)
+    assert record is not None and brief is not None
+    card = presentation(record, ReplyLanguage.EN)
+    assert card is not None
+    assert (card.status, card.status_label, card.payment_status) == (None, None, None)
+    assert "status" not in brief.model_dump(exclude_none=True)
+
+
 async def test_an_order_shown_has_what_may_be_done_with_it_as_buttons() -> None:
     from app.agents.screen import presentation as screen
     from app.agents.work import ToolRecord
