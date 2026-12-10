@@ -3067,7 +3067,8 @@ the email or phone it was placed with. Plan and decisions:
   by the contacts they proved - a member's email, a verified email, the phone
   they verified, or the mobile Salla holds for them (kept at Continue with
   Salla) - and list the orders they proved by number before; one order comes
-  shown at once, several are offered by number. The order number is never
+  shown at once, several are offered by number; a number given a digit off from
+  exactly one of them opens that one, said so - a change asks first. The order number is never
   asked for - it proves nobody: with nothing proved, or nothing placed with
   what is proved, a card draws beneath the reply (`presentation.order_access`)
   offering to verify the email or the phone the order was placed with, only
