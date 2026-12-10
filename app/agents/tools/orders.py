@@ -436,8 +436,8 @@ class ChangeArgs(ToolArgs):
         description=(
             "True only after you told them exactly what will happen - made at once, or, where "
             "the brief's change_needs_code says so, a code emailed to the address on the "
-            "order that they enter in the card - and they said yes. Not needed for "
-            "change_address."
+            "order that they enter in the card - and they said yes. For edit, the new "
+            "quantity they gave is their yes. Not needed for change_address."
         )
     )
     lines: list[LineQuantity] = Field(
@@ -538,7 +538,8 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
         description=(
             "Make a change the order's changes_possible_here lists - cancel, change_address, "
             "edit (new quantities by line), return (lines, reason) - only after the customer "
-            "said yes (customer_confirmed). change_address needs no yes: call it as soon as they "
+            "said yes (customer_confirmed). For edit, the new quantity they gave is that yes: "
+            "never ask again. change_address needs no yes: call it as soon as they "
             "ask, and again once address_on_file - submitting the form is their yes. done: it is "
             "made (a signed-in or phone-verified shopper whose contact is the order's needs no "
             "code). only_asked_the_store: nothing is changed yet - say the request was sent to "

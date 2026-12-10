@@ -3123,7 +3123,8 @@ the email or phone it was placed with. Plan and decisions:
   platform id), a return's reason, and the customer's yes
   (`customer_confirmed`), which the agent asks for after saying what will
   happen - except a new address, whose form opens as soon as they ask:
-  submitting it is their yes. An exchange needs replacement variants nothing here can name: it is
+  submitting it is their yes - and new quantities: how many of which line, once
+  they have said it, is their yes, never asked again. An exchange needs replacement variants nothing here can name: it is
   the store's team (`contact_store`). A change the store was only asked
   for (the platform's `requested`: a return, or an address Salla did not take)
   is never told as made - `only_asked_the_store`, kept on the order as
