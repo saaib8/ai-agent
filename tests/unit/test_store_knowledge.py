@@ -6,15 +6,18 @@ index handle is the only thing it would have created.
 
 from __future__ import annotations
 
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from app.agents.services import AgentServices
+from app.agents.tools.support import store_documents_cover
 from app.core.config import StoreKnowledgeSettings
 from app.core.exceptions import EmbeddingUnavailableError, StoreKnowledgeUnavailableError
 from app.integrations.store_knowledge import PineconeKnowledgeIndex
 from app.schemas.retailer import RetailerContext
 from app.schemas.store_knowledge import KnowledgePassage
-from app.services.store_knowledge import StoreKnowledgeService
+from app.services.store_knowledge import TOPICS, StoreKnowledgeService
 from pydantic import SecretStr, ValidationError
 
 VECTOR = (0.1, 0.2, 0.3)
@@ -152,3 +155,36 @@ async def test_an_embedding_failure_is_reported_before_any_search() -> None:
     with pytest.raises(EmbeddingUnavailableError):
         await service(handle, embedder).lookup(STORE, "x")
     assert handle.requests == []
+
+
+async def test_the_topics_a_stores_documents_cover_are_kept_for_a_while() -> None:
+    handle, embedder, now = FakeHandle([hit(RETURNS, 0.55)]), FakeEmbedder(), [0.0]
+    knowledge = StoreKnowledgeService(
+        embedder, adapter(handle), settings(topics_ttl_s=60), clock=lambda: now[0]
+    )
+
+    assert await knowledge.topics_covered(STORE) == tuple(TOPICS)
+    await knowledge.topics_covered(STORE)
+    assert len(handle.requests) == len(TOPICS)
+
+    # A policy taken down is no longer offered, and no question is embedded twice.
+    handle.matches, now[0] = [], 61.0
+    assert await knowledge.topics_covered(STORE) == ()
+    assert len(embedder.calls) == len(TOPICS)
+
+
+@pytest.mark.parametrize(
+    "matches",
+    [[], [hit(RETURNS, 0.35)], [hit(RETURNS, 0.9, store_id=51)]],
+    ids=["nothing uploaded", "only near the topic", "another store's"],
+)
+async def test_a_topic_no_document_speaks_of_is_not_covered(matches: list[dict[str, Any]]) -> None:
+    assert await service(FakeHandle(matches)).topics_covered(STORE) == ()
+
+
+async def test_no_policy_is_offered_when_the_documents_cannot_be_read() -> None:
+    broken = service(FakeHandle([], error=RuntimeError("down")))
+
+    for knowledge in (broken, None):
+        services = cast(AgentServices, SimpleNamespace(store_knowledge=knowledge))
+        assert await store_documents_cover(services, STORE) == {"store_documents_cover": []}

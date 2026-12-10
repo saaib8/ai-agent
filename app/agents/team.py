@@ -36,6 +36,7 @@ from app.agents.reply import unsupported_figure
 from app.agents.screen_actions import Tap
 from app.agents.tools.common import HandBackReason, RespondArgs
 from app.agents.tools.shelf import stocked_kinds
+from app.agents.tools.support import store_documents_cover
 from app.agents.trace import TraceEvent, TurnTrace, elapsed_ms
 from app.agents.views import (
     agent_messages,
@@ -539,13 +540,14 @@ class AgentTeam:
                 if work.staged is not work.pre_turn
                 else state["view"]
             )
-            # Planning a room, Nora reads the kinds the store stocks (names only)
-            # rather than calling store_shelf: one model step fewer.
-            extra = (
-                await stocked_kinds(turn.context.services, turn.context.retailer)
-                if agent is AgentPersona.NORA and not reply_only and _planning_a_room(work)
-                else None
-            )
+            extra: dict[str, Any] | None = None
+            if agent is AgentPersona.NORA and not reply_only and _planning_a_room(work):
+                # Planning a room, Nora reads the kinds the store stocks (names only)
+                # rather than calling store_shelf: one model step fewer.
+                extra = await stocked_kinds(turn.context.services, turn.context.retailer)
+            elif agent is AgentPersona.FAYSAL:
+                # The policies he may offer: only what this store has written.
+                extra = await store_documents_cover(turn.context.services, turn.context.retailer)
             cross_sell_consultation = agent is AgentPersona.NORA and (
                 bool(state.get("after_add"))
                 or (

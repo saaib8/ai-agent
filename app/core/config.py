@@ -402,6 +402,17 @@ class StoreKnowledgeSettings(BaseModel):
 
     max_passage_chars: int = Field(default=1500, ge=100, le=4000)
 
+    covers_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
+    """How close a passage must be for the documents to count as covering a
+    topic, so the assistant may offer it unasked: above `min_score`, since
+    offering a policy the store never wrote is worse than not offering one it
+    did. Measured on four stores' documents: real policies score 0.42 to 0.55,
+    passages merely near a topic 0.35 at most."""
+
+    topics_ttl_s: int = Field(default=600, ge=0, le=86_400)
+    """How long a store's covered topics are kept before its documents are
+    asked again: a policy uploaded now is offered within this long."""
+
     @field_validator("namespace_template")
     @classmethod
     def _requires_store_id(cls, value: str) -> str:

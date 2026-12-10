@@ -3131,6 +3131,12 @@ the email or phone it was placed with. Plan and decisions:
   platform's `tell_them` says, or gives `link_for_them` when the store's
   channel did not take it. Photos of damage are not yet attached (the widget
   would have to upload them as the shopper first).
+- **A policy is offered only where the store has written it.** Each time Faysal
+  works he is given `store_documents_cover`: the topics (delivery, returns,
+  refunds, cancellation, warranty, payment, assembly) this store's own
+  documents speak of (`StoreKnowledgeService.topics_covered`, kept
+  `store_knowledge.topics_ttl_s`). He offers no other; asked for one, he still
+  looks with `store_policy`.
 - **Warranty, assembly and care** of a line are answered as for any product:
   `ordered_product_details` shows the line as the store lists it today, puts it
   in focus (so "order it again" is Sara's add of the product in focus), and
