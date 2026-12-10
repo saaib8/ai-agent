@@ -22,6 +22,7 @@ from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
     KNOWN_CHANGES,
+    AddressField,
     ChangeMade,
     EditQuote,
     OrderChange,
@@ -93,7 +94,11 @@ class OrderService:
                 for k in (support if isinstance(support, list) else ())
                 if str(k) in {r.value for r in OrderRequest}
             ),
-            address_form="national" if answer.get("address_form") == "national" else "plain",
+            address_fields=tuple(
+                AddressField(name=str(row["name"]), required=bool(row.get("required")))
+                for row in answer.get("address_fields") or ()
+                if isinstance(row, Mapping) and row.get("name")
+            ),
             proved=bool(answer.get("proved")),
         )
 

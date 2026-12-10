@@ -10,12 +10,13 @@ Reviewed by a native speaker before Arabic reaches production
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Literal
 
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
+    AddressField,
     OrderCodePresentation,
     OrderFormField,
     OrderFormPresentation,
@@ -122,33 +123,67 @@ _CODE_CARD = MappingProxyType(
     }
 )
 
-_ADDRESS_FIELDS: tuple[tuple[str, bool, Literal["text", "country", "phone"]], ...] = (
-    ("first_name", False, "text"),
-    ("last_name", False, "text"),
-    ("address1", True, "text"),
-    ("address2", False, "text"),
-    ("city", True, "text"),
-    ("province_code", False, "text"),
-    ("zip", False, "text"),
-    ("country_code", True, "country"),
-    ("phone", False, "phone"),
-)
+_Format = Literal[
+    "text", "country", "region", "phone", "city", "district", "location", "digits", "code"
+]
 
-_NATIONAL_FIELDS: tuple[
-    tuple[str, bool, Literal["text", "city", "district", "location", "digits", "code"], int | None],
-    ...,
-] = (
-    ("short_address", True, "code", 8),
-    ("city", True, "city", None),
-    ("district", True, "district", None),
-    ("street", True, "text", None),
-    ("building_number", True, "digits", 4),
-    ("additional_number", True, "digits", 4),
-    ("zip", True, "digits", 5),
-    ("address2", False, "text", None),
-    ("location", True, "location", None),
+_ADDRESS_FIELDS: Mapping[str, tuple[_Format, int | None]] = MappingProxyType(
+    {
+        "country_code": ("country", None),
+        "region": ("region", None),
+        "province_code": ("text", None),
+        "city": ("text", None),
+        "address1": ("text", None),
+        "address2": ("text", None),
+        "zip": ("text", None),
+        "first_name": ("text", None),
+        "last_name": ("text", None),
+        "phone": ("phone", None),
+        # A Saudi National Address, where the platform takes one whole.
+        "short_address": ("code", 8),
+        "listed_city": ("city", None),
+        "listed_district": ("district", None),
+        "street": ("text", None),
+        "building_number": ("digits", 4),
+        "additional_number": ("digits", 4),
+        "postal_code": ("digits", 5),
+        "location": ("location", None),
+    }
 )
-"""A Saudi National Address, the short code first: the rest is written beside it."""
+"""How each field a platform may ask for is entered, and its exact length."""
+
+_USUAL_ADDRESS: tuple[AddressField, ...] = tuple(
+    AddressField(name=name, required=required)
+    for name, required in (
+        ("country_code", True),
+        ("city", True),
+        ("address1", True),
+        ("address2", False),
+        ("zip", False),
+        ("first_name", False),
+        ("last_name", False),
+        ("phone", False),
+    )
+)
+"""Asked where the platform said nothing, or asked for something not known here."""
+
+
+def _address_fields(
+    asked: Sequence[AddressField], words: Mapping[str, str]
+) -> tuple[OrderFormField, ...]:
+    known = all(f.name in _ADDRESS_FIELDS for f in asked if f.required)
+    return tuple(
+        OrderFormField(
+            name=f.name,
+            label=words[f.name],
+            required=f.required,
+            format=_ADDRESS_FIELDS[f.name][0],
+            length=_ADDRESS_FIELDS[f.name][1],
+        )
+        for f in (asked if asked and known else _USUAL_ADDRESS)
+        if f.name in _ADDRESS_FIELDS
+    )
+
 
 _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
     {
@@ -159,7 +194,10 @@ _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
                 "last_name": "Last name",
                 "address1": "Street and number",
                 "short_address": "Short address (like RHOA6045)",
-                "district": "District",
+                "listed_city": "City",
+                "listed_district": "District",
+                "postal_code": "Postal code",
+                "region": "Region",
                 "street": "Street name",
                 "building_number": "Building number",
                 "additional_number": "Additional number",
@@ -187,7 +225,10 @@ _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
                 "last_name": "اسم العائلة",
                 "address1": "الشارع ورقم المبنى",
                 "short_address": "العنوان المختصر (مثل RHOA6045)",
-                "district": "الحي",
+                "listed_city": "المدينة",
+                "listed_district": "الحي",
+                "postal_code": "الرمز البريدي",
+                "region": "المنطقة",
                 "street": "اسم الشارع",
                 "building_number": "رقم المبنى",
                 "additional_number": "الرقم الإضافي",
@@ -238,32 +279,16 @@ def code_card(pending: PendingOrderChange, language: ReplyLanguage | None) -> Or
 
 
 def order_form(
-    kind: str, language: ReplyLanguage | None, *, national: bool = False
+    kind: str, language: ReplyLanguage | None, *, asked: Sequence[AddressField] = ()
 ) -> OrderFormPresentation:
-    """The address form - a Saudi National Address where the store takes one
-    whole - or the reply-contact form, its every word in the reply's language."""
+    """The address form - the fields the store's platform asks for - or the
+    reply-contact form, its every word in the reply's language."""
     words = _FORM_WORDS[_language(language)]
-    if kind == "address" and national:
-        return OrderFormPresentation(
-            kind="address",
-            title=words["address_title"],
-            fields=tuple(
-                OrderFormField(
-                    name=name, label=words[name], required=required, format=fmt, length=length
-                )
-                for name, required, fmt, length in _NATIONAL_FIELDS
-            ),
-            submit_label=words["address_submit"],
-            cancel_label=words["cancel"],
-        )
     if kind == "address":
         return OrderFormPresentation(
             kind="address",
             title=words["address_title"],
-            fields=tuple(
-                OrderFormField(name=name, label=words[name], required=required, format=fmt)
-                for name, required, fmt in _ADDRESS_FIELDS
-            ),
+            fields=_address_fields(asked, words),
             submit_label=words["address_submit"],
             cancel_label=words["cancel"],
         )

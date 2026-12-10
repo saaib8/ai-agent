@@ -188,7 +188,7 @@ class NewAddress(_Frozen):
     city: str = Field(min_length=1, max_length=255)
     country_code: str = Field(pattern=r"^[A-Za-z]{2}$")
     address2: str | None = Field(default=None, max_length=255)
-    province_code: str | None = Field(default=None, max_length=10)
+    province_code: str | None = Field(default=None, max_length=100)
     zip: str | None = Field(default=None, max_length=20)
     first_name: str | None = Field(default=None, max_length=255)
     last_name: str | None = Field(default=None, max_length=255)
@@ -242,6 +242,13 @@ class PendingOrderChange(_Frozen):
         return self.expires_at is not None and self.expires_at <= now
 
 
+class AddressField(_Frozen):
+    """A field of the address form, as the store's platform asks for it."""
+
+    name: str
+    required: bool = False
+
+
 class OrderSupportState(_Frozen):
     """What this chat knows of the shopper's orders after purchase.
 
@@ -256,8 +263,8 @@ class OrderSupportState(_Frozen):
     contact: str | None = None
     can: dict[str, bool] = Field(default_factory=dict)
     support: tuple[str, ...] = ()
-    address_form: Literal["plain", "national"] = "plain"
-    """What a new address for this order must hold, as the platform said."""
+    address_fields: tuple[AddressField, ...] = ()
+    """What the form for a new address asks, as the store's platform takes one."""
     proved: bool = False
     """The shopper proved this order by a contact of their own (the platform's
     `proved`): a change is made at once, with no emailed code."""
@@ -358,9 +365,18 @@ class OrderFormField(_Frozen):
     label: str
     required: bool = False
     format: Literal[
-        "text", "country", "phone", "choice", "city", "district", "location", "digits", "code"
+        "text",
+        "country",
+        "region",
+        "phone",
+        "choice",
+        "city",
+        "district",
+        "location",
+        "digits",
+        "code",
     ] = "text"
-    """`city` and `district` are chosen from the store platform's own lists,
+    """`region`, `city` and `district` are chosen from the store platform's own lists,
     which the widget reads itself; `location` is a pin on a map; `digits` takes
     exactly `length` digits, `code` exactly `length` letters and digits."""
     choices: tuple[tuple[str, str], ...] = ()

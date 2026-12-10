@@ -3107,9 +3107,9 @@ the email or phone it was placed with. Plan and decisions:
   the session (`pending_change`, shown as `pending.order_change`) until
   `confirm_order_change` makes the change. The code, a new address and where
   the store should reply are entered in cards code draws (`order_code`,
-  `order_form`; where the platform says `address_form: "national"`, the address
-  form is a whole Saudi National Address, its city and district chosen from the
-  platform's own lists) and come back as `ChatRequest.order_action`, staged on the
+  `order_form`; the address form asks exactly the fields the order's platform
+  says it takes, `address_fields` - a region chosen from the store's own list,
+  or on Salla a whole Saudi National Address) and come back as `ChatRequest.order_action`, staged on the
   session before any model runs (`code_entered`, `address_on_file`,
   `reply_on_file`, shown to no model); a code, address or contact typed into
   the chat is never used. Code decides what may start: the

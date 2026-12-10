@@ -39,6 +39,7 @@ from app.schemas.chat import ChatRequest
 from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import (
+    AddressField,
     NewAddress,
     OrderAction,
     OrderChange,
@@ -998,12 +999,46 @@ async def test_an_address_the_store_refuses_is_forgotten_and_its_form_drawn_agai
     assert built is not None and built.order_form is not None and built.order_form.kind == "address"
 
 
+NATIONAL_FIELDS = [
+    {"name": name, "required": True}
+    for name in (
+        "short_address",
+        "listed_city",
+        "listed_district",
+        "street",
+        "building_number",
+        "additional_number",
+        "postal_code",
+        "location",
+    )
+]
+
+
+def test_the_address_form_asks_what_the_stores_platform_asks() -> None:
+    from app.services.order_words import order_form
+
+    asked = (
+        AddressField(name="country_code", required=True),
+        AddressField(name="region"),
+        AddressField(name="doorbell"),
+    )
+    form = order_form("address", ReplyLanguage.EN, asked=asked)
+    # An optional field not known here is left out.
+    drawn = [(f.name, f.format, f.required) for f in form.fields]
+    assert drawn == [("country_code", "country", True), ("region", "region", False)]
+    # One it cannot do without, or nothing said: the usual address.
+    usual = [f.name for f in order_form("address", ReplyLanguage.EN).fields]
+    assert usual[:3] == ["country_code", "city", "address1"] and "region" not in usual
+    needs = (*asked, AddressField(name="plot", required=True))
+    assert [f.name for f in order_form("address", ReplyLanguage.AR, asked=needs).fields] == usual
+
+
 async def test_a_store_that_takes_a_national_address_gets_its_whole_form_and_answer() -> None:
     from app.agents.screen import presentation as screen
     from app.agents.work import ToolRecord
 
     can = {**PLATFORM_ORDER["can"], "change_address": True}
-    allows = {**PLATFORM_ORDER, "can": can, "address_form": "national"}
+    allows = {**PLATFORM_ORDER, "can": can, "address_fields": NATIONAL_FIELDS}
     changed = {"change": "change_address", "done": True}
     client = FakeClient(lookup=allows, change=changed)
     context, work = await _looked_up(client)
@@ -1021,9 +1056,9 @@ async def test_a_store_that_takes_a_national_address_gets_its_whole_form_and_ans
     built = screen(work, work.staged, (), ReplyLanguage.AR, None, shopper_identity="signed_in")
     assert built is not None and built.order_form is not None
     fields = {f.name: f for f in built.order_form.fields}
-    assert fields["city"].format == "city" and fields["district"].format == "district"
-    assert fields["zip"].length == 5 and fields["short_address"].length == 8
-    assert "country_code" not in fields and fields["district"].label == "الحي"
+    assert fields["listed_city"].format == "city" and fields["location"].format == "location"
+    assert fields["postal_code"].length == 5 and fields["short_address"].length == 8
+    assert "country_code" not in fields and fields["listed_district"].label == "الحي"
 
     national = {
         "city_id": 10,

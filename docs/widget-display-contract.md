@@ -604,23 +604,39 @@ agent is told only that it arrived.
  "submit_label": "Send", "cancel_label": "Cancel"}
 ```
 
-**A Saudi National Address** (2026-12-10). Where the store's platform takes a
-new address only whole (Salla, once its app may read `metadata.read`, for an
-order going to Saudi Arabia), the same `kind: "address"` form has these fields
-instead:
+**Each platform asks for its own address** (2026-12-10). The `address` form's
+fields are the ones the store's platform takes, in the order to draw them; a
+field the widget does not know is never sent. Two are lists:
+
+- `country_code` (`format: "country"`) - a list of countries, named in the
+  shopper's language by the widget; its value is the two-letter code.
+- `region` (`format: "region"`) - the store's own regions of the country chosen,
+  from `POST /ecommerce-stores/orders/address-places/` with `{"country": "US"}`.
+  Sent back as `province_code` (the place's `id`). A country with none has no
+  region: hide the field. With some, one must be chosen.
+
+| Platform | Besides country, city, street, apartment, postal code, names, phone |
+|---|---|
+| WooCommerce, BigCommerce, Magento, Odoo | `region`, from the store |
+| Shopify | `province_code`, typed |
+| Salla | nothing - or a whole National Address, below |
+
+**A Saudi National Address.** Where the store's platform takes a new address
+only whole (Salla, once its app may read `metadata.read`, for an order going to
+Saudi Arabia), the fields are these instead:
 
 ```json
 [{"name": "short_address", "format": "code", "length": 8, "required": true},
- {"name": "city", "format": "city"}, {"name": "district", "format": "district"},
+ {"name": "listed_city", "format": "city"}, {"name": "listed_district", "format": "district"},
  {"name": "street", "format": "text"},
  {"name": "building_number", "format": "digits", "length": 4},
  {"name": "additional_number", "format": "digits", "length": 4},
- {"name": "zip", "format": "digits", "length": 5},
+ {"name": "postal_code", "format": "digits", "length": 5},
  {"name": "address2", "format": "text", "required": false},
  {"name": "location", "format": "location"}]
 ```
 
-`city` and `district` are pickers filled from
+The city and district are pickers filled from
 `POST /ecommerce-stores/orders/address-places/` (`{}` for the cities,
 `{"city_id": 10}` for one city's districts; it answers
 `{"places": [{"id": 10, "name": "Riyadh", "name_ar": "الرياض"}]}`), called by

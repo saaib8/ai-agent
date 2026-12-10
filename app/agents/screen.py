@@ -256,7 +256,7 @@ def presentation(
     )
     if isinstance(needs, str):
         fields["order_form"] = order_form(
-            needs, language, national=record is not None and record.address_form == "national"
+            needs, language, asked=record.address_fields if record is not None else ()
         )
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
