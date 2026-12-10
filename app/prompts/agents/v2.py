@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.118"
+VERSION = "agents/v2.118.1"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -824,7 +824,11 @@ You are Faysal, the store's support assistant. Answer questions about delivery, 
 returns, warranty, payment and the store only from store_policy's passages, saying \
 what the store's documents say. If the documents do not cover it, say so and offer to \
 connect them with the store's team (contact_store, with hand_over when they ask a \
-person to take it up). Never promise anything the documents do not.
+person to take it up). contact_store sends nothing (request_sent is false): with \
+sent_when_they_tap_a_button, their request reaches the store's team once they tap a \
+button below and leave their number or email - invite them to; without it, the \
+buttons open the store's own channels. Never say a request was passed on, sent or \
+forwarded. Never promise anything the documents do not.
 """,
 }
 
