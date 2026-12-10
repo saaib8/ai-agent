@@ -48,11 +48,17 @@ SAVE_OUTCOMES: frozenset[str] = frozenset(
 class KeptPreferences:
     """What Zory keeps for the shopper: whether they qualify at all, each kept
     section's value by name, when they last asked to be forgotten, the time of
-    this read - both on Zory's clock, so they compare with each other and never
-    with ours - and the reference later saves name them by."""
+    this read - both on Zory's clock; the forget is also compared with when a
+    store's record says each thing was said, the two servers' clocks kept in
+    step by the network time service - and the reference later saves name
+    them by."""
 
     eligible: bool
     sections: dict[str, Any] = field(default_factory=dict)
+    section_times: dict[str, datetime] = field(default_factory=dict)
+    """When each section was last changed - stamped by the store that saved it,
+    on this service's clock, so it compares with what a store's record says
+    of each thing. A section sent without a readable time has none here."""
     forgotten_at: datetime | None = None
     read_at: str | None = None
     person_ref: str | None = None
@@ -97,16 +103,18 @@ class ZoryPreferencesClient:
         if not body.get("eligible"):
             return KeptPreferences(eligible=False)
         sections = body.get("sections")
-        values = {
-            name: section["value"]
+        kept = {
+            name: section
             for name, section in (sections.items() if isinstance(sections, dict) else ())
-            if isinstance(section, dict) and "value" in section
+            if isinstance(name, str) and isinstance(section, dict) and "value" in section
         }
+        times = {name: _time(section.get("at")) for name, section in kept.items()}
         read_at = body.get("read_at")
         ref = body.get("person_ref")
         return KeptPreferences(
             eligible=True,
-            sections=values,
+            sections={name: section["value"] for name, section in kept.items()},
+            section_times={name: at for name, at in times.items() if at is not None},
             forgotten_at=_time(body.get("forgotten_at")),
             read_at=read_at if _time(read_at) is not None else None,
             person_ref=ref if isinstance(ref, str) and PERSON_REF.match(ref) else None,

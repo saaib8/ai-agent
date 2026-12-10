@@ -69,7 +69,7 @@ from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
 from app.services.room_form import read_room_form
-from app.services.session_turns import LoadedSession, load_for_turn, remember_turn
+from app.services.session_turns import LoadedSession, load_for_turn, remember_turn, replied
 
 if TYPE_CHECKING:
     from app.services.chat_photo import ChatPhotoService
@@ -135,20 +135,28 @@ class ChatRuntime:
     async def load_session(
         self, request: ChatRequest, context: RetailerContext | None = None
     ) -> LoadedSession:
-        if self._preferences is not None:
+        preferences = self._preferences
+
+        async def cross_store(chat_is_new: bool, handed_over: bool) -> None:
             # Into this store's record before the chat reads it, so a new chat
-            # starts from what they said in any store.
-            await self._preferences.before_turn(
-                self._sessions,
-                store_id=request.store_id,
-                session_id=request.session_id,
-                shopper=self._shopper,
-            )
+            # - or one a guest just brought into their account - starts from
+            # what they said in any store.
+            if preferences is not None:
+                await preferences.before_turn(
+                    self._sessions,
+                    store_id=request.store_id,
+                    session_id=request.session_id,
+                    shopper=self._shopper,
+                    chat_is_new=chat_is_new,
+                    handed_over=handed_over,
+                )
+
         loaded = await load_for_turn(
             self._sessions,
             store_id=request.store_id,
             session_id=request.session_id,
             expected_revision=request.expected_session_revision,
+            before_memory=cross_store if preferences is not None else None,
         )
         loaded = await self._with_store_cart(request, context, loaded)
         loaded = _with_room_form(request, loaded)
@@ -456,6 +464,8 @@ class ChatRuntime:
         state = counted(
             loaded.before_the_turn, turn.state, self._settings.signals, datetime.now(UTC)
         )
+        # This reply was the one a sign-in mid-chat waited for.
+        state = replied(state)
         envelope = loaded.envelope.advanced(
             state=state,
             conversation=self.next_conversation(loaded, request, turn),
@@ -506,7 +516,13 @@ class ChatRuntime:
                 choices=offered(turn),
             ),
         )
-        return next_history(loaded.envelope.conversation, exchange, self._settings, turn.fold)
+        return next_history(
+            loaded.envelope.conversation,
+            exchange,
+            self._settings,
+            turn.fold,
+            forgotten=turn.state.memory_forgotten > loaded.envelope.state.memory_forgotten,
+        )
 
     def visualization(self, request: ChatRequest) -> str:
         """What this request may draw: the gateway's answer, else this

@@ -72,6 +72,13 @@ def _remember(record: ShopperMemory | None, before: AgentStateV1, after: AgentSt
     return applied(record, turn_changes(before, after))
 
 
+def _plain(record: ShopperMemory | None) -> ShopperMemory | None:
+    """`record` without the times it keeps - what it holds, and its forgets."""
+    if record is None:
+        return None
+    return record.model_copy(update={"said_at": {}, "forgotten_at": None, "forget_to_share": None})
+
+
 def _room(**fields: Any) -> AgentStateV1:
     return AgentStateV1(room_project=RoomProjectState(**fields))
 
@@ -258,7 +265,9 @@ def test_nothing_remembered_leaves_a_new_chat_as_it_is() -> None:
     assert starting_chat(state, ShopperMemory()) is state
 
 
-def test_a_guest_fills_the_gaps_of_the_account_and_never_overrides_it() -> None:
+def test_records_kept_before_times_join_with_the_guest_winning_a_tie() -> None:
+    """Neither side knows when it was said: the guest's word is the chat they
+    bring, so it wins a tie; what only one side holds is kept."""
     account = ShopperMemory(
         colours=("Beige",),
         rooms=(RememberedRoom(room="bedroom", budget=_budget(8000)),),
@@ -274,10 +283,10 @@ def test_a_guest_fills_the_gaps_of_the_account_and_never_overrides_it() -> None:
 
     merged = merged_memory(account, guest)
 
-    assert (merged.colours, merged.avoid_colours) == (("Beige", "Grey"), ())
-    assert [(r.room, r.budget) for r in merged.rooms] == [
+    assert (merged.colours, merged.avoid_colours) == (("Grey",), ("Beige",))
+    assert sorted((r.room, r.budget) for r in merged.rooms) == [
+        ("bedroom", _budget(5000)),
         ("living room", None),
-        ("bedroom", _budget(8000)),
     ]
 
 
@@ -727,7 +736,11 @@ async def test_forgetting_deletes_the_record_and_keeps_only_what_came_after() ->
         _typed(sessions), store_id=STORE, session_id=NEW_CHAT, loaded=loaded, state=then_white
     )
 
-    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(colours=("White",), forgets=1)
+    record = sessions.memories[(STORE, SHOPPER)]
+    assert _plain(record) == ShopperMemory(colours=("White",), forgets=1)
+    assert record.forgotten_at is not None
+    assert record.forget_to_share == record.forgotten_at
+    assert record.said_at == {"color:White": record.forgotten_at}
     nothing = await load_for_turn(
         _typed(sessions), store_id=STORE, session_id=f"{SHOPPER}.web-next", expected_revision=None
     )
@@ -739,7 +752,7 @@ def test_a_second_forget_in_the_same_chat_counts_too() -> None:
     liked = remember_taste(once, colours=("Beige",))
     twice = liked.model_copy(update={"memory_forgotten": 2})
 
-    assert applied(ShopperMemory(colours=("Beige",)), turn_changes(liked, twice)) == (
+    assert _plain(applied(ShopperMemory(colours=("Beige",)), turn_changes(liked, twice))) == (
         ShopperMemory(forgets=1)
     )
 
@@ -826,7 +839,11 @@ async def test_a_forget_whose_write_failed_is_finished_on_the_next_save() -> Non
         _typed(sessions), store_id=STORE, session_id=NEW_CHAT, loaded=nxt, state=nxt.envelope.state
     )
 
-    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(forgets=1)
+    record = sessions.memories[(STORE, SHOPPER)]
+    assert _plain(record) == ShopperMemory(forgets=1)
+    # Caught up late, the forget is still one to keep out and to tell Zory of.
+    assert record.forgotten_at is not None
+    assert record.forget_to_share == record.forgotten_at
 
 
 def test_two_forgets_in_one_turn_are_counted_alike_in_chat_and_record() -> None:

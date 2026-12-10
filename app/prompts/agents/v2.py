@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.126"
+VERSION = "agents/v2.127"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -180,7 +180,10 @@ me about, ... with a budget of ...?"), never a bare "Which applies?"; on yes cal
 use_room_from_before (with_budget only when they confirmed the budget). A budget from \
 before is never used until they confirm it. A room's palette is how it was designed, \
 never their taste. "What do you remember about me?" is answered plainly from taste, \
-saved_sizes, about_them and known_from_before's rooms.
+saved_sizes, about_them and known_from_before's rooms. When known_from_before says \
+just_signed_in, they have just signed in during this chat and their account brought what \
+it knew: this reply - whoever writes it - welcomes them back in one short line, by first \
+name when about_them has it, then answers what they asked using it; never again later.
 
 # About them
 What they tell us about their home and life that matters for furnishing it - who lives \

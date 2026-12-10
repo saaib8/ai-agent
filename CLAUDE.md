@@ -2075,10 +2075,24 @@ never puts back what they changed since. A new chat starts with their taste and
 sizes in its own state and the record as `from_before`, shown to every agent as
 `known_from_before`; a room becomes the chat's room only when they say it is the
 same one (`use_room_from_before`), and its budget only once they confirm it. A
-guest who signs in brings theirs, the account's own values winning. "Forget
+guest who signs in brings theirs (known issue 43): each colour, style, material,
+size kind, room, note and the name keeps when it was said (`said_at`), and
+the newer word wins, a thing with no time counting as the older; what either
+side said before the other's "forget everything" stays out, and a guest's
+forget forgets the account too, here and in their cross-store copy. The chat
+they bring joins what the account knows on its next load, reads their
+cross-store copy, and its next reply welcomes them back once
+(`known_from_before.just_signed_in`). "Forget
 everything about me" is `forget_me` (every agent): the record is deleted when
 the turn is saved, and this chat's taste, sizes, record and what they passed on
-or were shown go with it - their cart and liked items stay. What they tell us
+or were shown go with it - their cart and liked items stay. What was said before
+it leaves what the agents read (each saved message keeps when it was saved,
+`ConversationMessage.at`; the summary when its oldest message was,
+`summary_from`): this chat keeps only the exchange that asked, and a chat open
+elsewhere, or one brought in at sign-in, drops what it said before the forget as
+it next loads (`history_summary.said_since`), so an agent never learns the
+forgotten again from old messages. The shopper's own screen keeps the whole
+chat; a message saved before times were kept counts as said before. What they tell us
 about their home and life - who lives there, the home, practical needs, other
 likes, the delivery city - is kept as short notes in their own words
 (`note_about_them`, every agent; no figures), with their first name: shown to
@@ -2959,7 +2973,10 @@ keeps a cart of its own.
   overwritten, and asked twice the chat is already moved. The guest's cart
   joins the account's after its own lines, a product in both keeping the larger
   quantity, so every account chat loads it; their likes follow the
-  account's, each once.
+  account's, each once. When the guest said "forget everything" after the
+  account's last forget, what the account passed on and was shown goes too.
+  Their memory joins the account's the newest-wins way (19), and the moved
+  chat joins it on its next load.
 - **Which room each product is for is known only from a fact, never from its
   kind** - a sofa may be for a bedroom (`ProductInteractionState.pick_rooms`,
   `app/services/room_cart.py`). A product gets a room when the customer says it

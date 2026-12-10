@@ -633,6 +633,7 @@ def _cross_store_preferences(app_resources: AppResources) -> CrossStorePreferenc
         client,
         PreferencesReads(redis, settings.session.shopper_cart_ttl_s, timeout_s),
         PendingPreferences(redis, settings.shopper_preferences.pending_ttl_s, timeout_s),
+        retry_read_after_s=settings.shopper_preferences.retry_read_after_s,
     )
 
 

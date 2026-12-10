@@ -54,11 +54,21 @@ is read-only:
 Redis stays the main memory. The database gets one bulk write every few
 minutes instead of one write per message.
 
-1. **A new chat starts.** On its first turn, `ChatRuntime.load_session` reads
-   the backend once. Kept sections go into this store's Redis record, so the
-   chat starts from them. The read (time, `person_ref`, what the backend held)
-   is kept per store and shopper. Later turns in the chat never ask the
-   backend.
+1. **A new chat starts, or a guest's chat comes into their account.** On its
+   first turn - or the first turn after sign-in moved it
+   (`POST /v1/sessions/adopt`) - `ChatRuntime.load_session` reads the backend
+   once, before the chat loads the store's record. Each section the backend
+   keeps carries when it was saved (`at`); it joins this store's Redis record
+   thing by thing, the newer word winning (`with_newest`), so a colour this
+   store heard later is kept and saved back. The read (time, `person_ref`,
+   what the backend held) is kept per store and shopper. Later turns in the
+   chat never ask the backend, except:
+   - a read that failed (backend down, a bad answer) is asked again after
+     `retry_read_after_s` (60 s); nothing is saved for them meanwhile;
+   - a "forget everything" the backend has not taken yet (`forget_to_share`
+     on the store's record) is told to it on the next turn, then forgotten.
+   A shopper the backend keeps nothing for (not email-verified) is asked once
+   per chat and never saved.
 2. **After every turn** (`persist`), each section the turn changed is stamped
    now and added to a waiting entry in the ai-agent's Redis, one per person.
    Changes from any store or turn meet there, newest per section. A section
@@ -91,6 +101,16 @@ another store.
 - **Waiting saves:** a waiting entry keeps the earliest read it is based on.
   The backend refuses any save read before the forget
   (`forgotten_since_read`), so nothing from before comes back.
+- **A guest's forget, at sign-in:** a guest who said "forget everything" and
+  then signs in forgets the account's backend copy too. The chat's first
+  turn after sign-in reads the backend, finds the forget waiting
+  (`forget_to_share`), deletes the copy and drops the waiting save, and from
+  then on saves only what they said after the forget. The backend records the
+  forget at the time it is told, not when the guest said it, so other stores
+  also drop what was said between the two - more is forgotten, never less.
+- **The two clocks** - the backend's `forgotten_at`/`read_at` and the
+  ai-agent's section times - are compared directly; both servers keep NTP
+  time.
 
 ## To switch it on
 
@@ -114,4 +134,4 @@ To switch it off, set `ZORY_SHOPPER_PREFERENCES__ENABLED=false`.
 - Phone-verified visitors are not included yet (`Visitor.phone_verified_at`).
   Adding them needs a second identifier.
 - An existing chat keeps its own state, as today. Carried preferences reach a
-  new chat.
+  new chat, and a chat a guest brings into their account at sign-in.
