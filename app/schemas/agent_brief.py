@@ -591,6 +591,9 @@ class SessionBrief(_Brief):
     orders_on_record: tuple[str, ...] | None = None
     """Order numbers the platform listed for this shopper - proved before, or
     placed with their verified phone - each a look_up_order with no contact."""
+    orders_in_short: tuple[str, ...] | None = None
+    """Each of several orders with its status and lines, so "the carpet I
+    ordered" is known for the order that holds it."""
     order: OrderBrief | None = None
     pending: PendingBrief | None = None
 

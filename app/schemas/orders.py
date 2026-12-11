@@ -9,6 +9,7 @@ never the address, email or phone (CLAUDE.md 38).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -145,6 +146,18 @@ class OrderSummary(_Frozen):
     currency: str | None = None
     items: tuple[str, ...] = ()
     """Each line as "2 x Oslo Sofa (Grey)"."""
+
+
+def in_short(orders: Sequence[OrderSummary]) -> tuple[str, ...]:
+    """What tells several orders apart, each as "#1052 (delivered): 2 x Oslo
+    Sofa"; none for a single order, or one whose lines the platform did not send."""
+    if len(orders) < 2:
+        return ()
+    return tuple(
+        f"{o.number}{f' ({o.status})' if o.status else ''}: {', '.join(o.items)}"
+        for o in orders
+        if o.items
+    )
 
 
 class EditQuote(_Frozen):

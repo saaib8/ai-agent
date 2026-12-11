@@ -29,12 +29,13 @@ from app.agents.reply import customer_response, fallback, repaired, unsupported_
 from app.agents.screen import presentation as build_presentation
 from app.agents.screen_actions import tap_of
 from app.agents.services import AgentServices
-from app.agents.team import AgentTeam, TeamResult, TeamTurn
+from app.agents.team import AgentTeam, TeamResult, TeamTurn, last_agent
 from app.agents.tools.common import RespondArgs
 from app.agents.trace import TraceEvent, TurnTrace
 from app.core.config import SessionSettings
 from app.core.exceptions import (
     AgentTurnIncompleteError,
+    AgentTurnOutOfTimeError,
     ConfigurationError,
     IntegrationUnavailableError,
     LLMResponseInvalidError,
@@ -273,6 +274,8 @@ class ChatRuntime:
             ),
             tap=tap,
         )
+        # Who a fixed reply speaks as: the agent they were talking to.
+        spoke_last = last_agent(loaded.envelope.conversation) or AgentPersona.SARA
         trace = TurnTrace(
             store_id=context.store_id, path="tap" if tap else "typed", listener=self.on_event
         )
@@ -289,9 +292,9 @@ class ChatRuntime:
             return await self._finished(
                 pre_turn,
                 pre_turn,
-                fallback(language.value),
+                fallback(language.value, out_of_time=True),
                 None,
-                AgentPersona.SARA,
+                spoke_last,
                 (),
                 language,
                 context,
@@ -303,9 +306,9 @@ class ChatRuntime:
             return await self._finished(
                 pre_turn,
                 pre_turn,
-                fallback(language.value),
+                fallback(language.value, out_of_time=isinstance(exc, AgentTurnOutOfTimeError)),
                 None,
-                AgentPersona.SARA,
+                spoke_last,
                 (),
                 language,
                 context,

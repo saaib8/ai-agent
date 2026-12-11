@@ -39,6 +39,7 @@ from app.schemas.orders import (
     OrderSummary,
     OrderSupportState,
     ReturnReason,
+    in_short,
 )
 from app.services.agent_state import (
     forget_address,
@@ -404,6 +405,8 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             return UNAVAILABLE_ORDERS
         state = list_orders(work.staged, mine.orders)
         facts: dict[str, Any] = {"orders_on_record": [o.number for o in mine.orders]}
+        if told_apart := in_short(mine.orders):
+            facts["orders_in_short"] = list(told_apart)
         # The order they could only read before proving who they are.
         read = _record(work.staged)
         waiting = read.order.number if read.order is not None and read.view_only else None

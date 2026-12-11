@@ -47,7 +47,12 @@ from app.agents.views import (
 )
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.core.config import AgentsSettings
-from app.core.exceptions import AgentTurnIncompleteError, LLMResponseInvalidError, ZoryError
+from app.core.exceptions import (
+    AgentTurnIncompleteError,
+    AgentTurnOutOfTimeError,
+    LLMResponseInvalidError,
+    ZoryError,
+)
 from app.integrations.chat_models import call_chat_model
 from app.prompts.agents.v2 import SUPERVISOR, agent_instructions, reply_correction
 from app.schemas.agent_persona import AgentPersona
@@ -239,7 +244,7 @@ class AgentTeam:
             reset = getattr(turn.context.services, "catalog_reset", None)
             if reset is not None:
                 await reset()
-            out_of_time = LLMResponseInvalidError(reason="out of working time")
+            out_of_time = AgentTurnOutOfTimeError(reason="out of working time")
             return await self._stopped(turn, work, view, out_of_time, trace)
         return TeamResult(
             work=final["work"],
@@ -265,7 +270,7 @@ class AgentTeam:
         agent = (
             work.working
             or (agents[-1] if agents else None)
-            or _offered_by_agent(turn.conversation)
+            or last_agent(turn.conversation)
             or AgentPersona.SARA
         )
         reason = str(stopped.context.get("reason", stopped.code))
@@ -518,7 +523,7 @@ class AgentTeam:
         last = state.get("last")
         if last is None:
             turn = state["turn"]
-            agent = _offered_by_agent(turn.conversation) or AgentPersona.SARA
+            agent = last_agent(turn.conversation) or AgentPersona.SARA
             return {"next": agent.value, "need": None}
         return {"next": f"{last.value}:reply", "need": None}
 
@@ -863,7 +868,7 @@ def _chosen(calls: list[Any], last: AgentPersona | None) -> tuple[str, str | Non
     return None
 
 
-def _offered_by_agent(conversation: ConversationContext) -> AgentPersona | None:
+def last_agent(conversation: ConversationContext) -> AgentPersona | None:
     """The agent whose reply the customer last read - the one whose buttons
     were on screen."""
     for message in reversed(conversation.messages):
@@ -873,7 +878,7 @@ def _offered_by_agent(conversation: ConversationContext) -> AgentPersona | None:
 
 
 def _offered_by(conversation: ConversationContext) -> str | None:
-    agent = _offered_by_agent(conversation)
+    agent = last_agent(conversation)
     return agent.value if agent is not None else None
 
 

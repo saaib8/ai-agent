@@ -79,7 +79,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.discovery import DimensionConstraint, PlanarDimensionConstraint, ProductSort
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import KNOWN_CHANGES, OrderRequest
+from app.schemas.orders import KNOWN_CHANGES, OrderRequest, in_short
 from app.schemas.product import ProductCandidate
 from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
@@ -196,6 +196,11 @@ async def session_brief(
         orders_on_record=(
             tuple(o.number for o in state.order_support.orders_listed)
             if state.order_support is not None and state.order_support.orders_listed
+            else None
+        ),
+        orders_in_short=(
+            (in_short(state.order_support.orders_listed) or None)
+            if state.order_support is not None
             else None
         ),
         order=order_brief(state),

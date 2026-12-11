@@ -13,6 +13,7 @@ import httpx
 import pytest
 from app.agents.context import ToolContext
 from app.agents.payloads import OrderShown, ProductShown
+from app.agents.screen_actions import tap_of
 from app.agents.tools.base import ToolOutcome, ZoryTool
 from app.agents.tools.orders import (
     ChangeArgs,
@@ -424,6 +425,24 @@ async def test_the_platforms_words_come_in_the_replys_language() -> None:
         TurnWork.starting(_state()),
     )
     assert outcome.code == "order_not_found" and outcome.facts == {"store_says": "لا يوجد طلب."}
+
+
+async def test_several_orders_come_with_what_is_in_each() -> None:
+    """So "return the carpet" is the order that holds it, never "which order?"."""
+    carpet = {"title": "white carpet", "variant": "", "quantity": 1}
+    sofa = {"title": "Sofa", "variant": "", "quantity": 2}
+    listed = {
+        "orders": [
+            {"number": "#1052", "status": "processing", "items": [sofa]},
+            {"number": "#1040", "status": "delivered", "items": [carpet]},
+        ]
+    }
+    context = _tools_context(FakeClient(mine=listed))
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    told = ("#1052 (processing): 2 x Sofa", "#1040 (delivered): 1 x white carpet")
+    assert outcome.facts is not None and outcome.facts["orders_in_short"] == list(told)
+    brief = await session_brief(context.services, _staged(outcome), context)
+    assert brief.orders_in_short == told
 
 
 async def test_my_orders_lists_what_was_proved_before() -> None:
@@ -956,6 +975,21 @@ async def test_a_new_address_comes_from_the_form_and_is_forgotten_once_used() ->
     }
     record = _staged(done).order_support
     assert record is not None and record.address_on_file is None
+
+
+@pytest.mark.parametrize("card", ["code", "address", "reply_contact"])
+def test_closing_a_card_is_never_told_as_cancelling_the_order(card: str) -> None:
+    """The button reads only "Cancel"."""
+    tap = tap_of(
+        ChatRequest(
+            session_id="s-1",
+            store_id=1,
+            message="Cancel",
+            order_action=OrderAction.model_validate({"kind": "cancel", "card": card}),
+        )
+    )
+    assert tap is not None and tap.runs is None
+    assert tap.event.button == f"closed_the_{card}_card_without_using_it"
 
 
 def test_an_order_action_must_carry_what_its_kind_needs() -> None:

@@ -1996,7 +1996,8 @@ agent whose hop was under way says what was done and what was not, before
   one reply-only call to say plainly what was done and what was not. Only when
   that reply fails too, when a reply's figures fail the check twice, or past the
   deadline, does the turn end on the fixed reply with the stored session
-  untouched.
+  untouched, spoken by the agent they were talking to. A turn that ran out of
+  time asks them to send it again, never to say it another way.
 - **Typed handoffs.** Agents never message each other: a hand-back carries a
   typed reason and, at most, the colleague's name. The next agent reads the
   record of what earlier agents' tools did this turn.
@@ -3068,7 +3069,9 @@ the email or phone it was placed with. Plan and decisions:
   they verified, or the mobile Salla holds for them (kept at Continue with
   Salla) - and list the orders they proved by number before; one order comes
   shown at once, several are offered by number; a number given a digit off from
-  exactly one of them opens that one, said so - a change asks first. The order number is never
+  exactly one of them opens that one, said so - a change asks first. Several orders
+  come with each one's status and lines (`orders_in_short`), so "return the carpet" is the
+  one order that holds it, never "which order?". The order number is never
   asked for - it proves nobody: with nothing proved, or nothing placed with
   what is proved, a card draws beneath the reply (`presentation.order_access`)
   offering to verify the email or the phone the order was placed with, only

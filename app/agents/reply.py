@@ -36,6 +36,12 @@ FALLBACK_REPLY = {
     "ar": "عذرًا، لم أفهم ذلك تمامًا - هل يمكنك قولها بطريقة أخرى؟",
 }
 
+OUT_OF_TIME_REPLY = {
+    "en": "Sorry, that took too long on our side. Please send it again.",
+    "ar": "عذرًا، استغرق ذلك وقتًا أطول من اللازم من جهتنا. يرجى إرسالها مرة أخرى.",
+}
+"""For a turn that ran out of time: the customer's words were fine."""
+
 
 def figures_in(value: Any, *, written: bool = False) -> Iterable[Decimal]:
     """Every figure in a tool's facts, however deep. `written` also reads the
@@ -162,8 +168,9 @@ def _allowance(
     )
 
 
-def fallback(language: str | None) -> RespondArgs:
-    return RespondArgs(message=FALLBACK_REPLY.get(language or "en", FALLBACK_REPLY["en"]))
+def fallback(language: str | None, *, out_of_time: bool = False) -> RespondArgs:
+    words = OUT_OF_TIME_REPLY if out_of_time else FALLBACK_REPLY
+    return RespondArgs(message=words.get(language or "en", words["en"]))
 
 
 def customer_response(reply: RespondArgs) -> CustomerResponse:

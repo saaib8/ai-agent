@@ -314,6 +314,16 @@ class AgentTurnIncompleteError(LLMResponseInvalidError):
     code = "agent_turn_incomplete"
 
 
+class AgentTurnOutOfTimeError(AgentTurnIncompleteError):
+    """The agents ran out of time: the model was slow, or could not be reached.
+
+    Nothing was wrong with the customer's words, so they are never asked to say
+    it another way - only to send it again.
+    """
+
+    code = "agent_turn_out_of_time"
+
+
 # ── Taxonomy errors ─────────────────────────────────────────────────────────
 
 

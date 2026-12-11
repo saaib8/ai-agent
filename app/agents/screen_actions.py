@@ -93,6 +93,11 @@ def tap_of(request: ChatRequest) -> Tap | None:
         # An order card's answer: its value is already on the session
         # (ChatRuntime.load_session) and named to no model - only that it came.
         kind = request.order_action.kind
+        if kind == "cancel":
+            # Its button reads only "Cancel": named for what it closes, so it is
+            # never read as cancelling the order.
+            card = request.order_action.card or "code"
+            return Tap(TapEvent(button=f"closed_the_{card}_card_without_using_it"))
         runs = {
             "code": "confirm_order_change",
             "address": "change_order",
