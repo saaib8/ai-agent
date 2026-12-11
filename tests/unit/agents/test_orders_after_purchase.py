@@ -1573,11 +1573,14 @@ async def test_an_order_not_placed_with_what_they_proved_still_waits_on_proof() 
     args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
     outcome = await _run(change_tool(SCHEMAS), args, signed_in, work)
     assert outcome.code == "sign_in_or_verify_first"
-    assert outcome.facts["not_placed_with_what_they_proved"] is True
-    assert outcome.facts["sign_in_button_shown"] is False
+    # Only the verification is asked for: nothing about what they proved before.
+    assert outcome.facts == {"ways_in": ["email"], "sign_in_button_shown": False}
 
 
 async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() -> None:
+    from app.schemas.support import SupportContacts
+    from app.services.support import SupportService
+
     client = FakeClient(lookup=VIEW_ONLY)
     context, work, _ = await _viewed(client)
     args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
@@ -1594,11 +1597,32 @@ async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() 
     record = _staged(outcome).order_support
     assert record is not None and record.proved and record.asked_before_proof is None
 
-    # Not one of theirs: said, never opened.
+    # Not one of theirs: only that is said, with the store to contact; the
+    # orders they did place are not named, not even a single one.
+    class Contacts:
+        async def for_store(self, context: Any) -> SupportContacts:
+            return SupportContacts(email="help@example.test", whatsapp="966500000001")
+
+    verified = replace(
+        verified,
+        services=replace(verified.services, support=SupportService(cast(Any, Contacts()))),
+    )
     client.answers["mine"] = {"orders": [{"number": "#1060"}, {"number": "#1061"}]}
     other = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
-    assert other.facts["order_they_asked_about_is_not_among_these"] == "#1052"
-    assert other.payload is None
+    assert other.code == "sign_in_or_verify_first" and other.payload is None
+    assert other.facts == {
+        "order_is_not_under_what_they_verified": "#1052",
+        "ways_in": ["email"],
+        "store_contacts_shown_beneath": True,
+    }
+    # Told once: asking again for their orders shows them.
+    work.staged = _staged(other)
+    again = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
+    assert again.code is None and again.facts["orders_on_record"] == ["#1060", "#1061"]
+    # Another number proved, still not its: told again.
+    client.answers["mine"] = {"orders": [{"number": "#1070"}]}
+    another = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
+    assert another.facts["order_is_not_under_what_they_verified"] == "#1052"
 
 
 async def test_a_signed_in_shopper_reads_an_order_by_its_number_and_proves_it_once() -> None:

@@ -164,7 +164,6 @@ async def _prove_it_first(
     verify first, and the card for it is drawn. One who has since done so has
     the order read again as theirs, with nothing changed yet."""
     record = _record(work.staged)
-    not_theirs: dict[str, Any] = {}
     if context.shopper_identity in SIGNED_IN and record.order is not None:
         try:
             again = await service.look_up(
@@ -184,7 +183,6 @@ async def _prove_it_first(
                     state=state,
                     payload=payload,
                 )
-            not_theirs = {"not_placed_with_what_they_proved": True}
     return ToolOutcome(
         status=ToolStatus.REFUSED,
         code=PROVE_IT_FIRST,
@@ -192,9 +190,11 @@ async def _prove_it_first(
             "ways_in": list(record.ways_in),
             # A guest's card also signs in to the store (app/agents/screen.py).
             "sign_in_button_shown": context.shopper_identity == "anonymous",
-            **not_theirs,
         },
-        state=remember_order(work.staged, record.model_copy(update={"asked_before_proof": asked})),
+        state=remember_order(
+            work.staged,
+            record.model_copy(update={"asked_before_proof": asked, "told_not_theirs": False}),
+        ),
     )
 
 
@@ -428,12 +428,24 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                     except OrdersUnavailableError:
                         return UNAVAILABLE_ORDERS
                     mine = mine.model_copy(update={"order": theirs})
-            elif read.asked_before_proof:
-                # Placed with another email or phone: the card verifies that one.
-                facts["order_they_asked_about_is_not_among_these"] = waiting
-                facts["ways_in"] = list(read.ways_in)
-                if mine.order is None:
-                    return ToolOutcome(code=PROVE_IT_FIRST, facts=facts, state=state)
+            elif read.asked_before_proof and not (
+                read.told_not_theirs and read.orders_listed == mine.orders
+            ):
+                # Placed with another email or phone: only that is told, with the
+                # card to try another or contact the store. Their other orders are
+                # not what they asked about.
+                told = _record(state).model_copy(update={"told_not_theirs": True})
+                return await _with_store_contacts(
+                    ToolOutcome(
+                        code=PROVE_IT_FIRST,
+                        facts={
+                            "order_is_not_under_what_they_verified": waiting,
+                            "ways_in": list(read.ways_in),
+                        },
+                        state=remember_order(state, told),
+                    ),
+                    context,
+                )
         if mine.order is not None:
             shown, state, payload = _show_order(state, mine.order, mine.orders, context.language)
             return ToolOutcome(facts={**facts, **shown}, state=state, payload=payload)

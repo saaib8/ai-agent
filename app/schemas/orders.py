@@ -305,6 +305,9 @@ class OrderSupportState(_Frozen):
     asked_before_proof: str | None = None
     """What they asked for on a `view_only` order - a change or a request to the
     store - so it goes on once they have signed in or verified."""
+    told_not_theirs: bool = False
+    """They proved an email or phone that order was not placed with, and were
+    told so: asking again with the same orders found is a wish to see those."""
     stale: bool = False
     """A change was made here since the order was read: it is read again before
     its status is stated, and `can` is emptied until then."""
