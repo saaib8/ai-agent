@@ -3088,17 +3088,18 @@ the email or phone it was placed with. Plan and decisions:
   from its use (`ORDER_SHOPPER_VERIFIED_DAYS` on the platform). An anonymous shopper with nothing
   proved who asks for their orders is the platform's `identity_required`; typing the
   number with the contact still works for anyone.
-- **A number alone is to read only.** A guest who gives an order number, and
-  nothing that proves it theirs, is shown that order with no verification
-  (`view_only`): status, parcels, lines, refunds and total - never the address,
-  nor a tracking number or link, since a carrier's page may say who it goes to.
+- **A number alone is to read only.** Anyone who gives an order number - a
+  guest, or a shopper signed in with an account it was not placed with - is
+  shown that order at once, with nothing asked (`look_up_order` before
+  `my_orders`, never "which order"). One not proved to be theirs is `view_only`:
+  status, parcels, lines, refunds and total - never the address, nor a tracking number or link, since a carrier's page may say who it goes to.
   Nothing can be changed or asked of the store about it: the platform refuses
   both (`identity_required`), and before that the agent's tools answer
   `sign_in_or_verify_first`, which draws the `order_access` card; once they sign
   in or verify, the order is read again as theirs and the change goes on. Order
   numbers run in sequence, so a store shows at most
   `ORDER_GUEST_VIEWS_PER_STORE_PER_HOUR` (120, on the platform) this way; past it
-  a guest is asked to sign in or verify first.
+  they are asked to sign in or verify first.
 - **The order is proved before anything more than reading it.** `look_up_order`
   takes the number and, where the shopper typed it, the contact; a wrong pair is the platform's
   `order_not_found`, which never says which was wrong. What comes back is kept on the session

@@ -477,7 +477,7 @@ in `labels`. Nothing in it is an id of the store's, and no request ever names
 one: a line is always its `position`.
 
 **An order opened by its number alone** (2026-12-10). A guest who gives only an
-order number gets the same card to read: no address, no tracking number or
+order number, or a shopper signed in with an account it was not placed with, gets the same card to read: no address, no tracking number or
 link, and `changes_possible_here` and `requests_to_the_store` empty. Asking to
 change it brings `order_access` (sign in, or verify the email or phone).
 Nothing new to draw.

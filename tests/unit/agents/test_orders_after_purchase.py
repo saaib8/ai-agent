@@ -1535,7 +1535,6 @@ async def test_a_guest_who_has_signed_in_since_has_the_order_read_as_theirs() ->
 async def test_an_order_not_placed_with_what_they_proved_still_waits_on_proof() -> None:
     client = FakeClient(lookup=VIEW_ONLY)
     _, work, _ = await _viewed(client)
-    client.answers["lookup"] = refusal("order_not_found", "No order.")
     signed_in = _tools_context(client, identity="signed_in")
     args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
     outcome = await _run(change_tool(SCHEMAS), args, signed_in, work)
@@ -1566,3 +1565,45 @@ async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() 
     other = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
     assert other.facts["order_they_asked_about_is_not_among_these"] == "#1052"
     assert other.payload is None
+
+
+async def test_a_signed_in_shopper_reads_an_order_by_its_number_and_proves_it_once() -> None:
+    """Not placed with their account: shown at once, verified only for a change,
+    and the change goes on without the number asked for again."""
+    client = FakeClient(lookup=VIEW_ONLY)
+    context, work, shown = await _viewed(client, identity="signed_in")
+    assert shown.status is ToolStatus.OK and isinstance(shown.payload, OrderShown)
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    refused = await _run(change_tool(SCHEMAS), args, context, work)
+    assert refused.code == "sign_in_or_verify_first"
+    assert refused.facts["sign_in_button_shown"] is False
+    work.staged = _staged(refused)
+
+    # Read again before they proved it: what they asked for still waits.
+    read = LookUpArgs(order_number="1052")
+    work.staged = _staged(await _run(look_up_tool(SCHEMAS), read, context, work))
+
+    client.answers["lookup"] = {**PLATFORM_ORDER, "proved": True}
+    theirs = await _run(look_up_tool(SCHEMAS), read, context, work)
+    assert theirs.facts["asked_before_they_proved_it"] == "cancel"
+    record = _staged(theirs).order_support
+    assert record is not None and record.asked_before_proof is None
+
+
+async def test_their_orders_are_listed_after_reading_another_by_its_number() -> None:
+    """Nothing was asked for on it, so nothing waits: no card, just their orders."""
+    client = FakeClient(lookup=VIEW_ONLY)
+    context, work, _ = await _viewed(client, identity="signed_in")
+    client.answers["mine"] = {"orders": [{"number": "#1060"}, {"number": "#1061"}]}
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, work)
+    assert outcome.status is ToolStatus.OK and outcome.code is None
+    assert outcome.facts["orders_on_record"] == ["#1060", "#1061"]
+
+
+async def test_a_signed_in_shopper_past_the_stores_limit_is_never_told_to_sign_in() -> None:
+    client = FakeClient(lookup=refusal("identity_required", "Verify."))
+    context = _tools_context(client, identity="signed_in")
+    work = TurnWork.starting(_state())
+    outcome = await _run(look_up_tool(SCHEMAS), LookUpArgs(order_number="1052"), context, work)
+    assert outcome.code == "sign_in_or_verify_first"
+    assert outcome.facts["sign_in_button_shown"] is False

@@ -170,9 +170,7 @@ async def _prove_it_first(
                 shopper, context.retailer, order_number=record.order.number, contact=None
             )
         except OrderRefusedError as exc:
-            if exc.refusal != "order_not_found":
-                return _refused(exc, context)
-            not_theirs = {"not_placed_with_what_they_proved": True}
+            return _refused(exc, context)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
         else:
@@ -185,6 +183,7 @@ async def _prove_it_first(
                     state=state,
                     payload=payload,
                 )
+            not_theirs = {"not_placed_with_what_they_proved": True}
     return ToolOutcome(
         status=ToolStatus.REFUSED,
         code=PROVE_IT_FIRST,
@@ -236,6 +235,8 @@ def _show_order(
             "asked_of_store": before.asked_of_store,
             "changes_made": before.changes_made,
             "address_sent": before.address_sent,
+            # Still only to read: what they asked for waits on.
+            "asked_before_proof": before.asked_before_proof if record.view_only else None,
         }
         if same
         else {}
@@ -251,6 +252,17 @@ def _show_order(
         state,
         OrderShown(order=card) if card is not None else None,
     )
+
+
+def _go_on_with(asked: str, number: str) -> dict[str, Any]:
+    """What they asked for before proving the order theirs, now that it is."""
+    return {
+        "asked_before_they_proved_it": asked,
+        "next": (
+            f"they asked for {asked} on {number}: go on with it now - ask only for the yes or "
+            "the detail it needs, never which order"
+        ),
+    }
 
 
 class LineQuantity(ToolArgs):
@@ -317,12 +329,29 @@ def look_up_tool(schemas: ToolSchemas) -> ZoryTool[LookUpArgs]:
                 shopper, context.retailer, order_number=args.order_number, contact=args.contact
             )
         except OrderRefusedError as exc:
+            if exc.refusal == "identity_required" and context.shopper_identity in SIGNED_IN:
+                # Too many orders read by number here for now. Signed in already:
+                # the card verifies an email or phone, never "sign in" again.
+                return ToolOutcome(
+                    status=ToolStatus.REFUSED,
+                    code=PROVE_IT_FIRST,
+                    facts={"ways_in": list(exc.ways_in or ()), "sign_in_button_shown": False},
+                )
             return _refused(exc, context)
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
+        before = _record(work.staged)
         facts, state, payload = _show_order(
-            work.staged, record, _record(work.staged).orders_listed, context.language
+            work.staged, record, before.orders_listed, context.language
         )
+        if (
+            before.asked_before_proof
+            and not record.view_only
+            and before.order is not None
+            and record.order is not None
+            and before.order.number == record.order.number
+        ):
+            facts = {**_go_on_with(before.asked_before_proof, record.order.number), **facts}
         return ToolOutcome(facts=facts, state=state, payload=payload)
 
     return ZoryTool(
@@ -330,8 +359,9 @@ def look_up_tool(schemas: ToolSchemas) -> ZoryTool[LookUpArgs]:
         description=(
             "Read the customer's order live from the store: status, parcels and tracking, "
             "refunds, lines, what may be changed here and what the store's team can be asked. "
-            "Only for an order number the customer gave themselves - never ask for a number (use "
-            "my_orders). The number alone is enough, a guest's too: view_only means they may "
+            "Call it at once, before anything else, whenever the customer gives an order number - "
+            "guest or signed in - and ask nothing: the number alone is enough. Never ask for a "
+            "number (use my_orders). view_only means they may "
             "read it and nothing more until they sign in or verify. identity_required means "
             "the card to sign in to the store (a guest) or to verify their email or phone is "
             "drawn beneath your reply - never sign-in for one already signed in or "
@@ -377,16 +407,14 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         # The order they could only read before proving who they are.
         read = _record(work.staged)
         waiting = read.order.number if read.order is not None and read.view_only else None
-        if waiting is not None and read.asked_before_proof and mine.orders:
+        if waiting is not None and mine.orders:
             if waiting in {o.number for o in mine.orders}:
                 # Only this order is told: the others are not what they asked about.
-                facts = {
-                    "asked_before_they_proved_it": read.asked_before_proof,
-                    "next": (
-                        f"they asked for {read.asked_before_proof} on {waiting}: go on with it "
-                        "now - ask only for the yes or the detail it needs, never which order"
-                    ),
-                }
+                facts = (
+                    _go_on_with(read.asked_before_proof, waiting)
+                    if read.asked_before_proof
+                    else {**facts, "next": f"they named {waiting}: it is shown, never ask which"}
+                )
                 if mine.order is None:
                     try:
                         theirs = await service.look_up(
@@ -397,8 +425,12 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                     except OrdersUnavailableError:
                         return UNAVAILABLE_ORDERS
                     mine = mine.model_copy(update={"order": theirs})
-            else:
+            elif read.asked_before_proof:
+                # Placed with another email or phone: the card verifies that one.
                 facts["order_they_asked_about_is_not_among_these"] = waiting
+                facts["ways_in"] = list(read.ways_in)
+                if mine.order is None:
+                    return ToolOutcome(code=PROVE_IT_FIRST, facts=facts, state=state)
         if mine.order is not None:
             shown, state, payload = _show_order(state, mine.order, mine.orders, context.language)
             return ToolOutcome(facts={**facts, **shown}, state=state, payload=payload)
@@ -422,7 +454,7 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "The shopper's orders here without them naming one: the store is searched by the "
             "email or phone they proved (their account's, or verified with a code), plus the "
             "orders they proved here before. Call it first for ANY order question, a guest's "
-            "included - except a guest who gives an order number: look_up_order - and when they "
+            "included - except when they gave an order number: look_up_order - and when they "
             "type an email, a phone number or a code. One order is shown at once; several: "
             "offer them by number. identity_required, as a guest: the "
             "card beneath your reply offers to sign in to the store or to verify the email or "
