@@ -13,8 +13,7 @@ logged, never shown (CLAUDE.md 8, 16).
 from __future__ import annotations
 
 import asyncio
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -24,6 +23,7 @@ from app.core.config import StoreKnowledgeSettings
 from app.core.logging import get_logger
 from app.integrations.embeddings import QueryEmbedder
 from app.integrations.store_knowledge import KnowledgeIndex
+from app.repositories.store_topics import StoreTopicsCache
 from app.schemas.retailer import RetailerContext
 from app.schemas.store_knowledge import KnowledgePassage, StoreKnowledgeGrounding
 
@@ -54,24 +54,24 @@ class StoreKnowledgeService:
         embedder: QueryEmbedder,
         index: KnowledgeIndex,
         settings: StoreKnowledgeSettings,
-        clock: Callable[[], float] = time.monotonic,
+        topics_cache: StoreTopicsCache | None = None,
     ) -> None:
         self._embedder = embedder
         self._index = index
         self._settings = settings
-        self._clock = clock
+        self._topics_cache = topics_cache
         self._questions: dict[str, tuple[float, ...]] = {}
-        self._covered: dict[int, tuple[float, tuple[str, ...]]] = {}
 
     async def topics_covered(self, context: RetailerContext) -> tuple[str, ...]:
         """Which of `TOPICS` this store's documents speak of - none for a store
         that uploaded nothing. Raises as `lookup` does when it cannot be read."""
-        kept = self._covered.get(context.store_id)
-        if kept is not None and self._clock() < kept[0]:
-            return kept[1]
+        cache = self._topics_cache
+        if cache is not None and (kept := await cache.load(context.store_id)) is not None:
+            return kept
         found = await asyncio.gather(*(self._covers(context, topic) for topic in TOPICS))
         topics = tuple(topic for topic, covers in zip(TOPICS, found, strict=True) if covers)
-        self._covered[context.store_id] = (self._clock() + self._settings.topics_ttl_s, topics)
+        if cache is not None:
+            await cache.save(context.store_id, topics)
         return topics
 
     async def _covers(self, context: RetailerContext, topic: str) -> bool:

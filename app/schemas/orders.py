@@ -65,6 +65,15 @@ class OrderRequest(StrEnum):
 ShopperIdentity = Literal["anonymous", "signed_in", "phone_verified"]
 """Who the shopper is, as the gateway read it from their widget session."""
 
+WAYS_IN = ("email", "phone")
+"""How a shopper may prove an order is theirs, as the platform names them."""
+
+
+def ways_in_of(raw: object) -> tuple[str, ...]:
+    """The ways in a platform answer names, only those known here."""
+    return tuple(str(w) for w in raw if w in WAYS_IN) if isinstance(raw, list | tuple) else ()
+
+
 ReturnReason = Literal[
     "changed_my_mind",
     "not_as_described",
@@ -342,13 +351,10 @@ class OrderSupportState(_Frozen):
 
 class OrdersFound(_Frozen):
     """A list of the shopper's orders found by their own contacts: the
-    summaries, the one order read whole when it was the only one, and
-    `store_unavailable` - the platform's code when the store could not be read
-    for them."""
+    summaries, and the one order read whole when it was the only one."""
 
     orders: tuple[OrderSummary, ...] = ()
     order: OrderSupportState | None = None
-    store_unavailable: str | None = None
     ways_in: tuple[str, ...] = ()
     """With no orders: the contacts this store can find orders by ("email",
     "phone"), for proving another one."""

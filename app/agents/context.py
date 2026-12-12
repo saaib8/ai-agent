@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.schemas.card_comparison import CardRef
 from app.schemas.furniture_finder import ShopperCredentials
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import ShopperIdentity
 from app.schemas.retailer import RetailerContext
 from app.schemas.visualization import VISUALIZATION_ALLOWED
 
@@ -51,7 +52,7 @@ class ToolContext:
     shopper: ShopperCredentials | None = None
     """The shopper's widget session the gateway forwarded - what the finder
     runs as on the platform; never shown to a model."""
-    shopper_identity: str | None = None
+    shopper_identity: ShopperIdentity | None = None
     """Who the shopper is, as the gateway read it (`ChatRequest.shopper_identity`):
     `anonymous`, `signed_in` or `phone_verified`; None without a gateway. Faysal
     offers a sign-in or a phone check before an order lookup only to an

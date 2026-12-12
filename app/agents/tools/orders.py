@@ -394,7 +394,7 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                         facts={
                             "orders_on_record": [],
                             "nothing_on_what_they_proved": True,
-                            "ways_in": [w for w in exc.ways_in or () if w in ("email", "phone")],
+                            "ways_in": list(exc.ways_in or ()),
                         },
                         state=list_orders(work.staged, ()),
                     ),

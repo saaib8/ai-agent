@@ -15,7 +15,7 @@ from types import MappingProxyType
 from urllib.parse import quote
 
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import OrderAccessPresentation
+from app.schemas.orders import WAYS_IN, OrderAccessPresentation
 from app.schemas.support import (
     SupportChannel,
     SupportChannelView,
@@ -77,7 +77,7 @@ def order_access_for(
     the application, never by a model; the widget handles signing in and
     verifying itself."""
     sign_in, email, phone = ORDER_ACCESS_LABELS[language]
-    ways = ("email", "phone") if ways_in is None else tuple(ways_in)
+    ways = WAYS_IN if ways_in is None else tuple(ways_in)
     if not ways:
         return None
     try_again, contact_store = NOTHING_FOUND_LABELS[language] if then_store else (None, None)

@@ -44,6 +44,7 @@ from app.integrations.zory_orders import ZoryOrdersClient
 from app.integrations.zory_preferences import ZoryPreferencesClient
 from app.orchestration.graph import NODE_ORDER, ChatGraphRunner
 from app.repositories.preferences_pending import PendingPreferences
+from app.repositories.store_topics import StoreTopicsCache
 from app.repositories.type_profiles import TypeProfileStore
 from app.repositories.vocabulary_copy import VocabularyCopy
 from app.services.history_summary import HistorySummarizer
@@ -269,6 +270,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             shared,
             PineconeKnowledgeIndex(settings.store_knowledge),
             settings.store_knowledge,
+            topics_cache=(
+                StoreTopicsCache(
+                    redis_client.client,
+                    settings.store_knowledge.topics_ttl_s,
+                    settings.session.operation_timeout_s,
+                )
+                if settings.store_knowledge.topics_ttl_s
+                else None
+            ),
         )
     zory_finder: ZoryFinderClient | None = None
     if settings.furniture_finder is not None:

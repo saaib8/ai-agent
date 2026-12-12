@@ -40,6 +40,7 @@ from app.schemas.orders import (
     OrderCodePresentation,
     OrderFormPresentation,
     OrderPresentation,
+    ShopperIdentity,
 )
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
@@ -148,7 +149,7 @@ class ChatRequest(BaseModel):
     `visualization`, read the same way, overwriting what the widget sent
     (docs/photos-and-cart-pictures-plan.md D7)."""
 
-    shopper_identity: Literal["anonymous", "signed_in", "phone_verified"] | None = None
+    shopper_identity: ShopperIdentity | None = None
     """Who the shopper is, as the gateway read it from their widget session:
     `anonymous` (a browser id with nothing proved), `signed_in` (a store
     account, a Continue-with-Salla sign-in or a verified email) or

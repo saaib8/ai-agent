@@ -157,18 +157,38 @@ async def test_an_embedding_failure_is_reported_before_any_search() -> None:
     assert handle.requests == []
 
 
-async def test_the_topics_a_stores_documents_cover_are_kept_for_a_while() -> None:
-    handle, embedder, now = FakeHandle([hit(RETURNS, 0.55)]), FakeEmbedder(), [0.0]
+class FakeTopicsCache:
+    """Enough of `StoreTopicsCache`: `kept` is what Redis holds per store."""
+
+    def __init__(self) -> None:
+        self.kept: dict[int, tuple[str, ...]] = {}
+
+    async def load(self, store_id: int) -> tuple[str, ...] | None:
+        return self.kept.get(store_id)
+
+    async def save(self, store_id: int, topics: tuple[str, ...]) -> None:
+        self.kept[store_id] = topics
+
+
+async def test_the_topics_a_stores_documents_cover_are_kept_for_every_worker() -> None:
+    handle, embedder, cache = FakeHandle([hit(RETURNS, 0.55)]), FakeEmbedder(), FakeTopicsCache()
     knowledge = StoreKnowledgeService(
-        embedder, adapter(handle), settings(topics_ttl_s=60), clock=lambda: now[0]
+        embedder, adapter(handle), settings(topics_ttl_s=60), topics_cache=cast(Any, cache)
     )
 
     assert await knowledge.topics_covered(STORE) == tuple(TOPICS)
     await knowledge.topics_covered(STORE)
     assert len(handle.requests) == len(TOPICS)
 
-    # A policy taken down is no longer offered, and no question is embedded twice.
-    handle.matches, now[0] = [], 61.0
+    # Another worker reads what this one kept, asking the documents nothing.
+    other = StoreKnowledgeService(
+        FakeEmbedder(), adapter(handle), settings(topics_ttl_s=60), topics_cache=cast(Any, cache)
+    )
+    assert await other.topics_covered(STORE) == tuple(TOPICS)
+    assert len(handle.requests) == len(TOPICS)
+
+    # Once it expires, a policy taken down is no longer offered, and no question is embedded twice.
+    handle.matches, cache.kept = [], {}
     assert await knowledge.topics_covered(STORE) == ()
     assert len(embedder.calls) == len(TOPICS)
 

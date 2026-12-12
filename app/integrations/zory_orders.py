@@ -23,6 +23,7 @@ from app.core.exceptions import OrderRefusedError, OrdersUnavailableError
 from app.core.logging import get_logger
 from app.integrations.zory_finder import shopper_headers
 from app.schemas.furniture_finder import ShopperCredentials
+from app.schemas.orders import ways_in_of
 
 logger = get_logger(__name__)
 
@@ -33,9 +34,6 @@ CHANGE_CONFIRM_PATH = "/ecommerce-stores/orders/changes/confirm/"
 TICKET_PATH = "/ecommerce-stores/orders/tickets/"
 
 JsonObject = dict[str, Any]
-
-WAYS_IN = ("email", "phone")
-"""How a guest may prove who they are, as the platform names them."""
 
 
 class ZoryOrdersClient:
@@ -145,5 +143,5 @@ def _refusal(
         code[:64],
         detail if isinstance(detail, str) else None,
         detail_arabic if isinstance(detail_arabic, str) else None,
-        tuple(w for w in ways if w in WAYS_IN) if isinstance(ways, list) else None,
+        ways_in_of(ways) if isinstance(ways, list) else None,
     )

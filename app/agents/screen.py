@@ -32,7 +32,7 @@ from app.agents.work import ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import ORDER_TOOLS, PROVE_IT_FIRST
+from app.schemas.orders import ORDER_TOOLS, PROVE_IT_FIRST, WAYS_IN, ShopperIdentity
 from app.schemas.product_action import CompanionAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.text_choice import TextReplyChoice
@@ -102,7 +102,7 @@ def presentation(
     choices: Sequence[TextReplyChoice],
     language: ReplyLanguage,
     show: str | None = None,
-    shopper_identity: str | None = None,
+    shopper_identity: ShopperIdentity | None = None,
     asks: bool = False,
 ) -> ChatPresentation | None:
     """`choices` are the reply's chips as the customer receives them - only
@@ -232,7 +232,7 @@ def presentation(
         ways = asked.facts.get("ways_in")
         platform_ways = [str(w) for w in ways] if isinstance(ways, list) else None
         combined = (
-            ["sign_in", *(platform_ways if platform_ways is not None else ["email", "phone"])]
+            ["sign_in", *(platform_ways if platform_ways is not None else WAYS_IN)]
             if shopper_identity == "anonymous"
             else platform_ways
         )

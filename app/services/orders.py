@@ -38,6 +38,7 @@ from app.schemas.orders import (
     OrderSupportState,
     PendingOrderChange,
     ReadOrder,
+    ways_in_of,
 )
 from app.schemas.retailer import RetailerContext
 from app.services.order_words import (
@@ -103,7 +104,7 @@ class OrderService:
             ),
             proved=bool(answer.get("proved")),
             view_only=bool(answer.get("view_only")),
-            ways_in=tuple(w for w in answer.get("ways_in") or () if w in ("email", "phone")),
+            ways_in=ways_in_of(answer.get("ways_in")),
             # The platform gives it only for an order they proved; held to here too.
             delivery_address=_text(answer.get("delivery_address"))
             if answer.get("proved")
@@ -119,8 +120,7 @@ class OrderService:
         return await self._listed(await self._client.mine(shopper), retailer)
 
     async def _listed(self, answer: Mapping[str, Any], retailer: RetailerContext) -> OrdersFound:
-        """A `{orders, lookup?, orders_unavailable?}` answer as typed."""
-        unavailable = answer.get("orders_unavailable")
+        """A `{orders, lookup?}` answer as typed."""
         lookup = answer.get("lookup")
         return OrdersFound(
             orders=tuple(
@@ -131,10 +131,7 @@ class OrderService:
                 if isinstance(lookup, Mapping)
                 else None
             ),
-            store_unavailable=unavailable if isinstance(unavailable, str) and unavailable else None,
-            ways_in=tuple(
-                str(way) for way in answer.get("ways_in") or () if way in ("email", "phone")
-            ),
+            ways_in=ways_in_of(answer.get("ways_in")),
         )
 
     # ── changing ───────────────────────────────────────────────────────────

@@ -79,7 +79,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.discovery import DimensionConstraint, PlanarDimensionConstraint, ProductSort
 from app.schemas.language import ReplyLanguage
-from app.schemas.orders import KNOWN_CHANGES, OrderRequest, in_short
+from app.schemas.orders import KNOWN_CHANGES, in_short
 from app.schemas.product import ProductCandidate
 from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
@@ -767,9 +767,7 @@ def order_brief(state: AgentStateV1) -> OrderBrief | None:
         address_on_file=record.address_on_file is not None,
         reply_contact_on_file=record.reply_on_file.channel if record.reply_on_file else None,
         only_the_store_can=() if record.view_only else tuple(sorted(KNOWN_CHANGES - set(possible))),
-        requests_to_the_store=None
-        if record.view_only
-        else tuple(k for k in record.support if k in set(OrderRequest)),
+        requests_to_the_store=None if record.view_only else record.support,
         changed_since_read=record.stale,
         changes_made_in_this_chat=tuple(str(c) for c in record.changes_made),
         only_asked_the_store_for=tuple(str(c) for c in record.asked_of_store),
