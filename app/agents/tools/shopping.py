@@ -189,7 +189,8 @@ def grounded(products: tuple[ProductCandidate, ...]) -> tuple[GroundedProduct, .
 UNAVAILABLE = ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")
 
 
-def _focused(state: AgentStateV1, product_id: int) -> AgentStateV1:
+def focused(state: AgentStateV1, product_id: int) -> AgentStateV1:
+    """The product being discussed, so "it" and "order it again" mean it."""
     return apply_update(
         state,
         AgentStateUpdate(
@@ -1193,28 +1194,39 @@ STORE_WORDS_NOTE = (
 )
 
 
+async def closer_look(
+    services: AgentServices, product_id: int, context: ToolContext
+) -> tuple[dict[str, Any], GroundedProduct] | None:
+    """Every listed fact about one product and the store's words on it, with
+    the card to draw; None when the catalog cannot be read."""
+    found = await hydrated(services, (product_id,), context)
+    if not found:
+        return None
+    facts = {
+        "product": product_facts(found[0], None),
+        "arabic_name": found[0].name_arabic,
+        **_listed_extras(found[0]),
+        **await _store_words(
+            services,
+            product_id,
+            context,
+            warranty_listed=bool(found[0].listing.warranty_months),
+        ),
+    }
+    return facts, to_grounded_product(found[0], grounding_ref=1)
+
+
 def details_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
     async def details(args: ProductRef, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
         product_id = await resolve_product(services, args.which, work, context)
         if isinstance(product_id, ToolOutcome):
             return product_id
-        found = await hydrated(services, (product_id,), context)
-        if not found:
+        look = await closer_look(services, product_id, context)
+        if look is None:
             return UNAVAILABLE
-        product = to_grounded_product(found[0], grounding_ref=1)
-        facts = {
-            "product": product_facts(found[0], None),
-            "arabic_name": found[0].name_arabic,
-            **_listed_extras(found[0]),
-            **await _store_words(
-                services,
-                product_id,
-                context,
-                warranty_listed=bool(found[0].listing.warranty_months),
-            ),
-        }
-        state = _focused(work.staged, product_id)
+        facts, product = look
+        state = focused(work.staged, product_id)
         if product_id in state.product_interaction.turned_down_product_ids:
             # Asking to see one they turned down takes the "no" back.
             state = take_back(state, (product_id,))
@@ -1704,7 +1716,7 @@ def visualize_product_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
                 "staged": product_facts(found[0], None),
                 "offer": "offer to add this piece to the cart, or to explore more options",
             },
-            state=record_render(_focused(work.staged, product_id), render_record(render)),
+            state=record_render(focused(work.staged, product_id), render_record(render)),
             payload=RenderShown(render=render),
         )
 

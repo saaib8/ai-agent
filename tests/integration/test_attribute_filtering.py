@@ -132,9 +132,7 @@ def _ids(result: ProductSearchResult) -> list[int]:
 
 
 def _request(**kwargs: Any) -> ProductSearchRequest:
-    return ProductSearchRequest(
-        commerce_category="seating", commerce_subcategory="sofa", **kwargs
-    )
+    return ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa", **kwargs)
 
 
 # ── colour ──────────────────────────────────────────────────────────────────
@@ -156,12 +154,8 @@ async def test_a_null_colour_never_satisfies_a_colour_requirement(
     assert 6 not in _ids(result)
 
 
-async def test_several_colours_are_alternatives(
-    database: Database, catalog: None
-) -> None:
-    result = await _search(
-        database, _request(colors_any_of=("Taupe", "Navy")), CONTEXT_A
-    )
+async def test_several_colours_are_alternatives(database: Database, catalog: None) -> None:
+    result = await _search(database, _request(colors_any_of=("Taupe", "Navy")), CONTEXT_A)
 
     assert _ids(result) == [2, 8]
 
@@ -169,26 +163,20 @@ async def test_several_colours_are_alternatives(
 # ── style token membership ──────────────────────────────────────────────────
 
 
-async def test_an_exact_style_matches_by_token(
-    database: Database, catalog: None
-) -> None:
+async def test_an_exact_style_matches_by_token(database: Database, catalog: None) -> None:
     result = await _search(database, _request(styles_all_of=("Modern",)), CONTEXT_A)
 
     assert _ids(result) == [1, 4, 8]
 
 
-async def test_modern_does_not_match_modern_classic(
-    database: Database, catalog: None
-) -> None:
+async def test_modern_does_not_match_modern_classic(database: Database, catalog: None) -> None:
     """A substring filter would wrongly include product 2."""
     result = await _search(database, _request(styles_all_of=("Modern",)), CONTEXT_A)
 
     assert 2 not in _ids(result)
 
 
-async def test_modern_does_not_match_rustic_modern(
-    database: Database, catalog: None
-) -> None:
+async def test_modern_does_not_match_rustic_modern(database: Database, catalog: None) -> None:
     """A substring filter would wrongly include product 3."""
     result = await _search(database, _request(styles_all_of=("Modern",)), CONTEXT_A)
 
@@ -215,12 +203,8 @@ async def test_style_matching_survives_missing_comma_spacing(
     assert _ids(result) == [8]
 
 
-async def test_several_styles_are_all_required(
-    database: Database, catalog: None
-) -> None:
-    result = await _search(
-        database, _request(styles_all_of=("Modern", "Contemporary")), CONTEXT_A
-    )
+async def test_several_styles_are_all_required(database: Database, catalog: None) -> None:
+    result = await _search(database, _request(styles_all_of=("Modern", "Contemporary")), CONTEXT_A)
 
     assert _ids(result) == [4]
     assert 1 not in _ids(result)  # Modern but not Contemporary
@@ -283,18 +267,14 @@ async def test_sorting_is_unaffected_by_attribute_filters(
     assert _ids(result)[0] == 9
 
 
-async def test_an_unapproved_attribute_never_reaches_sql(
-    database: Database, catalog: None
-) -> None:
+async def test_an_unapproved_attribute_never_reaches_sql(database: Database, catalog: None) -> None:
     with pytest.raises(UnknownCatalogAttributeError):
         await _search(database, _request(colors_any_of=("Crimson",)), CONTEXT_A)
     with pytest.raises(UnknownCatalogAttributeError):
         await _search(database, _request(styles_all_of=("Brutalist",)), CONTEXT_A)
 
 
-async def test_a_colour_offered_as_a_style_is_rejected(
-    database: Database, catalog: None
-) -> None:
+async def test_a_colour_offered_as_a_style_is_rejected(database: Database, catalog: None) -> None:
     with pytest.raises(UnknownCatalogAttributeError):
         await _search(database, _request(styles_all_of=("Beige",)), CONTEXT_A)
     with pytest.raises(UnknownCatalogAttributeError):
@@ -304,9 +284,7 @@ async def test_a_colour_offered_as_a_style_is_rejected(
 # ── relaxation preserves them ───────────────────────────────────────────────
 
 
-async def _relaxed(
-    database: Database, resolved: ResolvedSearch, context: RetailerContext
-) -> Any:
+async def _relaxed(database: Database, resolved: ResolvedSearch, context: RetailerContext) -> Any:
     async with database.session() as session:
         policy = RelaxationSettings()
         service = ControlledRelaxationService(
@@ -346,9 +324,7 @@ async def test_a_strict_colour_survives_every_price_widening(
     assert {c.product.product_id for c in result.candidates} == {1, 4, 7}
 
 
-async def test_a_strict_style_survives_every_widening(
-    database: Database, catalog: None
-) -> None:
+async def test_a_strict_style_survives_every_widening(database: Database, catalog: None) -> None:
     result = await _relaxed(
         database,
         ResolvedSearch(

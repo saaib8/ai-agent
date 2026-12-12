@@ -34,6 +34,14 @@ from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import (
+    OrderAccessPresentation,
+    OrderAction,
+    OrderCodePresentation,
+    OrderFormPresentation,
+    OrderPresentation,
+    ShopperIdentity,
+)
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
@@ -58,9 +66,9 @@ caller can act on rather than an error discovered deeper in.
 class ChatRequest(BaseModel):
     """One customer message, and where it belongs.
 
-    No authentication fields: V1 has no identity, and adding a slot for one
-    before it exists would invite callers to send something nothing verifies
-    (CLAUDE.md 25).
+    No authentication fields: the shopper's identity is the gateway's, forwarded
+    as headers it verified; `shopper_identity` only says what it found
+    (CLAUDE.md 25, 38).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -114,6 +122,11 @@ class ChatRequest(BaseModel):
     """
 
     room_form_action: RoomFormAction | None = None
+    order_action: OrderAction | None = None
+    """What the widget's order cards send back - the code emailed for a change,
+    a new address, where the store should reply, or the card dismissed - never
+    as chat text, so none of it reaches the transcript or a model
+    (CLAUDE.md 38, widget contract 6.4)."""
     """The answers to the room form, sent with one tap on Design it - the
     budget, the room's size and its look, each a key the form offered or the
     shopper's own words (docs/room-form-plan.md). The budget and size are
@@ -135,6 +148,15 @@ class ChatRequest(BaseModel):
     it out from the finder's own check - the same five values as
     `visualization`, read the same way, overwriting what the widget sent
     (docs/photos-and-cart-pictures-plan.md D7)."""
+
+    shopper_identity: ShopperIdentity | None = None
+    """Who the shopper is, as the gateway read it from their widget session:
+    `anonymous` (a browser id with nothing proved), `signed_in` (a store
+    account, a Continue-with-Salla sign-in or a verified email) or
+    `phone_verified` (an anonymous shopper who proved a phone for their
+    orders). Faysal offers sign-in or a phone check before an order lookup only
+    to an anonymous shopper (CLAUDE.md 38). None where the request came without
+    a gateway (the console): orders cannot be looked up then anyway."""
 
     locale: ReplyLanguage | None = None
     """The storefront's language, when it has one. It answers only a turn
@@ -206,6 +228,7 @@ class ChatRequest(BaseModel):
                 self.product_action,
                 self.support_action,
                 self.room_form_action,
+                self.order_action,
             )
             if action is not None
         ]
@@ -369,6 +392,22 @@ class ChatPresentation(BaseModel):
     this reply is a record of how it was designed, no longer edited
     (CLAUDE.md 36)."""
 
+    order: OrderPresentation | None = None
+    """The shopper's own order after purchase, once they proved it is theirs:
+    its status, parcels, refunds and lines, as the platform read it from the
+    store (CLAUDE.md 38). Drawn as an order card; a client without one shows the
+    reply alone, which already says what matters."""
+
+    order_access: OrderAccessPresentation | None = None
+    order_code: OrderCodePresentation | None = None
+    """The card for the code emailed for a change, while the change waits on it."""
+    order_form: OrderFormPresentation | None = None
+    """A form for a new address or where the store should reply, when a change
+    or a request needs it."""
+    """For an anonymous shopper who wants their orders: a card with the two ways
+    in, the store's sign-in and a phone verified by code - both the widget's own
+    calls, never the chat's (CLAUDE.md 38, widget contract 6.3)."""
+
     support: SupportPresentation | None = None
     """The store's own support channels beneath the reply - WhatsApp, email -
     on a turn about the store, built from the contacts its owner set. Never
@@ -404,6 +443,10 @@ class ChatPresentation(BaseModel):
             and self.support is None
             and self.room_form is None
             and self.photo_pieces is None
+            and self.order is None
+            and self.order_access is None
+            and self.order_code is None
+            and self.order_form is None
         )
 
 

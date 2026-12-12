@@ -29,12 +29,13 @@ from app.agents.reply import customer_response, fallback, repaired, unsupported_
 from app.agents.screen import presentation as build_presentation
 from app.agents.screen_actions import tap_of
 from app.agents.services import AgentServices
-from app.agents.team import AgentTeam, TeamResult, TeamTurn
+from app.agents.team import AgentTeam, TeamResult, TeamTurn, last_agent
 from app.agents.tools.common import RespondArgs
 from app.agents.trace import TraceEvent, TurnTrace
 from app.core.config import SessionSettings
 from app.core.exceptions import (
     AgentTurnIncompleteError,
+    AgentTurnOutOfTimeError,
     ConfigurationError,
     IntegrationUnavailableError,
     LLMResponseInvalidError,
@@ -56,12 +57,13 @@ from app.schemas.language import ReplyLanguage
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product import ProductCandidate
 from app.schemas.retailer import RetailerContext
+from app.schemas.text_choice import asks_a_question
 from app.schemas.visualization import (
     VISUALIZATION_ALLOWED,
     VISUALIZATION_UNRECOGNISED,
     visualization_access,
 )
-from app.services.agent_state import apply_update, keep_screen, record_room_form
+from app.services.agent_state import apply_update, file_order_action, keep_screen, record_room_form
 from app.services.card_labels import card_labels
 from app.services.chat_signals import counted
 from app.services.cross_store_preferences import CrossStorePreferences
@@ -160,6 +162,7 @@ class ChatRuntime:
         )
         loaded = await self._with_store_cart(request, context, loaded)
         loaded = _with_room_form(request, loaded)
+        loaded = _with_order_action(request, loaded)
         return await self._with_photo(request, context, loaded)
 
     async def _with_photo(
@@ -285,6 +288,7 @@ class ChatRuntime:
                 photo_sent_now=request.photo is not None and not plan_now,
                 floor_plan_sent_now=plan_now,
                 shopper=self._shopper,
+                shopper_identity=request.shopper_identity,
                 finder_access=self.finder_access(request),
                 customer_said=request.message if tap is None else None,
                 visualization=self.visualization(request),
@@ -292,6 +296,8 @@ class ChatRuntime:
             ),
             tap=tap,
         )
+        # Who a fixed reply speaks as: the agent they were talking to.
+        spoke_last = last_agent(loaded.envelope.conversation) or AgentPersona.SARA
         trace = TurnTrace(
             store_id=context.store_id, path="tap" if tap else "typed", listener=self.on_event
         )
@@ -308,9 +314,9 @@ class ChatRuntime:
             return await self._finished(
                 pre_turn,
                 pre_turn,
-                fallback(language.value),
+                fallback(language.value, out_of_time=True),
                 None,
-                AgentPersona.SARA,
+                spoke_last,
                 (),
                 language,
                 context,
@@ -322,9 +328,9 @@ class ChatRuntime:
             return await self._finished(
                 pre_turn,
                 pre_turn,
-                fallback(language.value),
+                fallback(language.value, out_of_time=isinstance(exc, AgentTurnOutOfTimeError)),
                 None,
-                AgentPersona.SARA,
+                spoke_last,
                 (),
                 language,
                 context,
@@ -342,7 +348,13 @@ class ChatRuntime:
             state = state.model_copy(update={"reply_language": language})
         trace.finish(owner=result.owner.value)
         screen = build_presentation(
-            result.work, state, customer_response(reply).choices, language, reply.show
+            result.work,
+            state,
+            customer_response(reply).choices,
+            language,
+            reply.show,
+            shopper_identity=request.shopper_identity,
+            asks=asks_a_question(reply.message, reply.follow_up_question),
         )
         return await self._finished(
             pre_turn, state, reply, screen, result.owner, result.handoffs, language, context
@@ -591,6 +603,18 @@ def offered(turn: AgentTurn) -> tuple[str, ...]:
     channels = support.channels if support is not None else ()
     labels = (*(c.label for c in turn.response.choices), *(c.label for c in channels))
     return tuple(dict.fromkeys(labels))[:12]
+
+
+def _with_order_action(request: ChatRequest, loaded: LoadedSession) -> LoadedSession:
+    """The loaded session with what an order card sent - the code for a change,
+    a new address, where the store should reply - kept where Faysal's tools read
+    it, before any model runs, so none of it is ever words in the chat
+    (CLAUDE.md 38)."""
+    action = request.order_action
+    if action is None:
+        return loaded
+    state = file_order_action(loaded.envelope.state, action)
+    return replace(loaded, envelope=loaded.envelope.model_copy(update={"state": state}))
 
 
 def _with_room_form(request: ChatRequest, loaded: LoadedSession) -> LoadedSession:

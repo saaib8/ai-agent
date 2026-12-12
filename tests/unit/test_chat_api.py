@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from app.agents.reply import FALLBACK_REPLY
+from app.agents.reply import FALLBACK_REPLY, OUT_OF_TIME_REPLY
 from app.agents.team import AgentTeam
 from app.api.dependencies import (
     chat_graph,
@@ -33,6 +33,7 @@ from app.api.errors import register_exception_handlers
 from app.api.routes.chat import router as chat_router
 from app.core.config import AgentsSettings, HistorySummarySettings, SessionSettings
 from app.core.exceptions import (
+    AgentTurnOutOfTimeError,
     LLMUnavailableError,
     SessionStateInvalidError,
     SessionStoreUnavailableError,
@@ -383,6 +384,38 @@ async def test_a_turn_the_agents_cannot_finish_gets_the_fixed_reply_and_keeps_no
     stored = harness.sessions.saved[(STORE, SESSION)]
     assert stored.state.product_interaction.presented_product_ids == ()
     assert stored.state.active_search is None
+
+
+@pytest.mark.parametrize(
+    "stopped", [TimeoutError(), AgentTurnOutOfTimeError(reason="out of working time")]
+)
+async def test_a_turn_out_of_time_never_blames_the_customers_words(
+    client_for: Any, monkeypatch: pytest.MonkeyPatch, stopped: Exception
+) -> None:
+    """A slow model is our delay: they are asked to send it again, by the agent
+    they were talking to, and nothing of the turn is kept."""
+    harness = Harness(an_answer("We sell furniture for every room."))
+    client = await client_for(harness)
+    await client.post("/v1/chat", json=body("what do you sell?"))
+    saved = harness.sessions.saved[(STORE, SESSION)]
+    asked, answered = saved.conversation.messages
+    by_faysal = answered.model_copy(update={"agent": AgentPersona.FAYSAL})
+    harness.sessions.saved[(STORE, SESSION)] = saved.model_copy(
+        update={
+            "conversation": saved.conversation.model_copy(update={"messages": (asked, by_faysal)})
+        }
+    )
+
+    async def never_finishes(*_: Any, **__: Any) -> None:
+        raise stopped
+
+    monkeypatch.setattr(harness.team, "run", never_finishes)
+
+    reply = (await client.post("/v1/chat", json=body("Show order #900003"))).json()
+
+    assert reply["response"]["message"] == OUT_OF_TIME_REPLY["en"]
+    assert reply["agent"] == "faysal"
+    assert reply["presentation"] is None
 
 
 async def test_a_stopped_turn_is_worded_by_the_agent_and_keeps_its_work(

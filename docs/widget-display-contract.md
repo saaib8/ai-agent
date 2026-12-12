@@ -463,6 +463,247 @@ chip. Nothing else
 on the request changes. A form whose `number` is not the newest is stale: send
 nothing from it.
 
+## 6.2 An order after purchase (new, 2026-12-07)
+
+A reply about an order the shopper placed carries `presentation.order`
+(`OrderPresentation`): `number`, `placed_at`, `status`, `payment_status`,
+`total`, `currency`, `items` (position, title, variant, quantity, image_url,
+available, warranty_until), `shipments` (status, carrier, tracking_number,
+tracking_url, shipped_at, estimated_delivery_at, delivered_at), `refunds`,
+`changes_possible_here` and `requests_to_the_store`. Draw it as an order card
+beneath the reply; the reply's words already say what matters, so a client that
+does not draw it loses nothing. Status words are the store's own and are not
+in `labels`. Nothing in it is an id of the store's, and no request ever names
+one: a line is always its `position`.
+
+**An order opened by its number alone** (2026-12-10). A guest who gives only an
+order number, or a shopper signed in with an account it was not placed with, gets the same card to read: no address, no tracking number or
+link, and `changes_possible_here` and `requests_to_the_store` empty. Asking to
+change it brings `order_access` (sign in, or verify the email or phone).
+Nothing new to draw.
+
+**The delivery address** (2026-12-10). For a shopper signed in, or verified,
+with the order's own email or phone, the card carries `delivery_address` (one
+line, where the store has the order going now) and `delivery_address_label`,
+in the reply's language. Absent for anyone else, and where the store gives
+none. Draw it above the new address; no agent is shown it.
+
+**The new address** (2026-12-10). After a shopper changed the delivery address
+in this chat, the card also carries `new_address` (one line, as they entered
+it) and `new_address_label` ("New delivery address", or "New address sent to
+the store" where the store applies it itself), in the reply's language. Draw
+both; no agent is shown the address.
+
+The agent reads orders only as the shopper, so the widget must be signed in and
+the gateway must forward the three `X-Zory-Widget-*` headers on every chat turn
+(it already does for chat, section 5). The console cannot look orders up.
+
+## 6.3 Who the shopper is, and proving the orders are theirs (2026-12-08)
+
+The gateway tells the agent who the shopper is on every chat turn
+(`shopper_identity`: `anonymous`, `signed_in` or `phone_verified`, read from
+the widget token - the widget sends nothing for it). The agent first looks for
+the orders placed with what the shopper has already proved. The order number
+is never asked for: it proves nobody.
+
+When nothing is proved yet, or nothing was placed with what is proved, a reply
+carries `presentation.order_access` (`OrderAccessPresentation`, labels in the
+reply's language):
+
+```json
+{"reason": "orders",
+ "sign_in_label": "Sign in to the store",
+ "email_label": "Verify the email used for my order",
+ "phone_label": "Verify the phone number used for my order"}
+```
+
+Draw it as a card with a button for each label present. `sign_in_label` is
+only for a shopper who has proved nothing yet (`shopper_identity: anonymous`):
+one already signed in or phone-verified is never asked to sign in again, so a
+reply about their own missing orders carries only `email_label` /
+`phone_label`. Each of those appears only where the store's platform finds
+orders by it (BigCommerce: no phone), and a store that cannot read orders at
+all sends no card at all. All three are the widget's own work; the chat and
+the agent are not involved, so the email, the phone number and the code never
+appear in the conversation and cost no model call.
+
+`sign_in_label` opens the widget's own store sign-in (Continue with Salla, or
+that platform's equivalent) - the same flow "Logged in to the store but not to
+the widget" describes - and resends the pending turn once it returns with the
+new token; the agent sees the next turn as `shopper_identity: signed_in`. For
+`email_label` / `phone_label`, show an input, then a code input, and call the
+platform directly with the widget's bearer token and the usual `X-Zory-*`
+headers (section 5):
+
+```text
+POST /ecommerce-stores/orders/email/challenge/   {"email": "ali@example.com"}
+  -> {"challenge_id", "sent_to": "a**@example.com", "expires_at"}
+POST /ecommerce-stores/orders/email/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "email_verified": true, ...}
+POST /ecommerce-stores/orders/phone/challenge/   {"phone": "+966 55 123 4567"}
+  -> {"challenge_id", "sent_to": "+966*****4567", "expires_at"}
+POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "phone_verified": true, ...}
+```
+
+The email code comes by email, the phone code on WhatsApp. Refusals are the
+platform's `{code, detail, detail_arabic}`: `no_orders_for_contact`, `invalid_email`, `invalid_phone`,
+`email_not_supported`, `phone_not_supported`, `code_recently_sent` (60 s
+before a resend), `code_not_sent`, `code_incorrect` (let them retry),
+`code_expired` and `too_many_code_attempts` (offer a new code),
+`verification_not_found`, `too_many_order_lookups`. A verified email or phone
+is a proved contact for a week. A code is sent only where the store has
+orders placed with that email or phone; with none, the challenge answers
+`no_orders_for_contact` (404) and no code is sent. Close the card and send a
+chat turn in the shopper's words ("That phone number has no orders here")
+with `{"order_action": {"kind": "contact_not_found"}}`: Faysal answers that no
+orders were found, and his card offers "Try again" or "Contact the store".
+
+**Nothing found again.** From the second search in a chat that finds no
+orders, the card also carries `try_again_label` ("Try again") and
+`contact_store_label` ("Contact the store"), and the reply carries
+`presentation.support`. Show those two first: "Try again" opens the card's
+usual buttons (email, phone), "Contact the store" opens the store's WhatsApp
+and Email buttons from `support`, drawn as everywhere else. Don't draw
+`support` separately under that reply.
+
+Once verified, do not wait for the shopper to type again: send one chat
+message on their behalf, worded by the widget ("Show my orders"), so the
+agent lists or shows the orders at once. Draw the card only when a reply
+carries `order_access`: the server sends it only where the store's orders can
+be read, so it is never offered where it cannot help.
+
+A number or a code typed into the chat is not handled: the agent points at
+the card. There is no chat path for them.
+
+**Where in the widget** (branch `ai-agent-widget`, `frontend/src/widget/`):
+`types.ts` for `OrderAccessPresentation`; `components/AssistantTurn.tsx` to
+draw the card beneath the reply, beside the support buttons; a small
+`orderPhone.ts` for the two direct calls; `useAgent.ts` unchanged. Keep
+drawing `presentation.order` (6.2) as the order card.
+
+## 6.4 Order cards: the change code, a new address, where the store should reply (2026-12-08)
+
+Three things an order flow needs from the shopper must never be typed into the
+chat, where they would sit in the history and reach the model on every turn:
+the code emailed to confirm a change, a new delivery address, and the WhatsApp
+number or email the store's team should answer a request on. The server draws a
+card for each, beneath the reply, with every word in the reply's language; the
+widget sends what the shopper enters as `order_action` on the chat request,
+with a `message` the widget writes itself that holds none of the values. The
+agent is told only that it arrived.
+
+**What the server sends**
+
+- `presentation.order_code` - on every reply while a change waits on its code
+  and the code can still be used (an expired one's card is gone):
+
+```json
+{"sent_to": "a***@example.com", "expires_at": "2026-12-08T10:10:00+00:00",
+ "label": "Enter the code we emailed to a***@example.com",
+ "submit_label": "Confirm", "cancel_label": "Cancel"}
+```
+
+- `presentation.order_form` - when a change needs a new address, or a request
+  needs where the store should reply:
+
+```json
+{"kind": "address", "title": "New delivery address",
+ "fields": [{"name": "address1", "label": "Street and number", "required": true, "format": "text", "choices": []},
+            {"name": "city", "label": "City", "required": true, "format": "text", "choices": []},
+            {"name": "country_code", "label": "Country", "required": true, "format": "country", "choices": []},
+            "... first_name, last_name, address2, province_code, zip, phone (optional)"],
+ "submit_label": "Use this address", "cancel_label": "Cancel"}
+
+{"kind": "reply_contact", "title": "Where should the store reply?",
+ "fields": [{"name": "channel", "label": "Reply on", "required": true, "format": "choice",
+             "choices": [["whatsapp", "WhatsApp"], ["email", "Email"]]},
+            {"name": "contact", "label": "Number or email", "required": true, "format": "text", "choices": []}],
+ "submit_label": "Send", "cancel_label": "Cancel"}
+```
+
+**Each platform asks for its own address** (2026-12-10). The `address` form's
+fields are the ones the store's platform takes, in the order to draw them; a
+field the widget does not know is never sent. Two are lists:
+
+- `country_code` (`format: "country"`) - a list of countries, named in the
+  shopper's language by the widget; its value is the two-letter code.
+- `region` (`format: "region"`) - the store's own regions of the country chosen,
+  from `POST /ecommerce-stores/orders/address-places/` with `{"country": "US"}`.
+  Sent back as `province_code` (the place's `id`). A country with none has no
+  region: hide the field. With some, one must be chosen.
+
+| Platform | Besides country, city, street, apartment, postal code, names, phone |
+|---|---|
+| WooCommerce, BigCommerce, Magento, Odoo | `region`, from the store |
+| Shopify | `province_code`, typed |
+| Salla | nothing - or a whole National Address, below |
+
+**A Saudi National Address.** Where the store's platform takes a new address
+only whole (Salla, once its app may read `metadata.read`, for an order going to
+Saudi Arabia), the fields are these instead:
+
+```json
+[{"name": "short_address", "format": "code", "length": 8, "required": true},
+ {"name": "listed_city", "format": "city"}, {"name": "listed_district", "format": "district"},
+ {"name": "street", "format": "text"},
+ {"name": "building_number", "format": "digits", "length": 4},
+ {"name": "additional_number", "format": "digits", "length": 4},
+ {"name": "postal_code", "format": "digits", "length": 5},
+ {"name": "address2", "format": "text", "required": false},
+ {"name": "location", "format": "location"}]
+```
+
+The city and district are pickers filled from
+`POST /ecommerce-stores/orders/address-places/` (`{}` for the cities,
+`{"city_id": 10}` for one city's districts; it answers
+`{"places": [{"id": 10, "name": "Riyadh", "name_ar": "الرياض"}]}`), called by
+the widget with its own session headers. `location` is a pin on a map. The
+answer is
+
+```json
+{"kind": "address", "address": {
+  "address1": "<street>", "city": "<city name>", "country_code": "SA", "zip": "12222", "address2": "...",
+  "national": {"city_id": 10, "district_id": 20, "district": "<its Arabic name>", "short_address": "RHOA6045",
+               "building_number": "6045", "additional_number": "2334", "latitude": 24.69, "longitude": 46.687}}}
+```
+
+A wrong value comes back as the same form again, so check before sending: the
+short address is four letters and four digits and ends in the building number.
+
+Draw the fields in the order given; `format` is a hint (`country`: a two-letter
+code picker; `phone`: with country code; `choice`: radio buttons from
+`choices`). A card belongs to the latest reply only.
+
+**What the widget sends back** on `POST /api/widgets/ai-agent/chat/` (the
+gateway passes `order_action` through unchanged):
+
+```json
+{"session_id": "...", "message": "Code entered", "order_action": {"kind": "code", "code": "167166"}}
+{"session_id": "...", "message": "Address submitted",
+ "order_action": {"kind": "address", "address": {"address1": "...", "city": "...", "country_code": "SA"}}}
+{"session_id": "...", "message": "Contact details submitted",
+ "order_action": {"kind": "reply_contact", "reply": {"channel": "whatsapp", "contact": "+966551234567"}}}
+{"session_id": "...", "message": "Cancel", "order_action": {"kind": "cancel", "card": "code"}}
+```
+
+The code is 4 to 8 digits, sent as 0-9 (convert an Arabic keyboard's ٠-٩).
+`cancel` names its card: the code card's drops the change waiting on its code;
+a form's (`"card": "address"` or `"reply_contact"`) closes only that form. A
+refused value (a wrong code, an address or contact the store refuses) comes
+back as an ordinary reply with the same card again.
+
+**Where in the widget** (`frontend/src/widget/`): `types.ts` for
+`OrderCodePresentation`, `OrderFormPresentation` and `OrderAction`;
+`useAgent.ts` `send(...)` to put `order_action` on the body the way
+`room_form_action` is; `components/AssistantTurn.tsx` to draw the code card and
+the form beneath the reply, next to the room form.
+
+**Order statuses** on the order card (6.2) now come worded: `status_label`,
+`payment_status_label` and each shipment's `status_label`, in the reply's
+language. Show the label; fall back to the raw value only when it is absent.
+Both absent: the store gave no status we can read, so draw none.
+
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 
 Read-only check on 2026-10-13 (branch `feat/agent-timed-sessions`):

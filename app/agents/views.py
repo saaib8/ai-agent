@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -32,6 +33,11 @@ from app.schemas.agent_brief import (
     GoalMember,
     KnownFromBefore,
     NoteBrief,
+    OrderBrief,
+    OrderChangeBrief,
+    OrderLineBrief,
+    OrderRefundBrief,
+    OrderShipmentBrief,
     OverBudgetOffer,
     PendingBrief,
     PhotoBrief,
@@ -73,6 +79,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.discovery import DimensionConstraint, PlanarDimensionConstraint, ProductSort
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import KNOWN_CHANGES, in_short
 from app.schemas.product import ProductCandidate
 from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
@@ -185,6 +192,18 @@ async def session_brief(
         known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
+        shopper_identity=context.shopper_identity,
+        orders_on_record=(
+            tuple(o.number for o in state.order_support.orders_listed)
+            if state.order_support is not None and state.order_support.orders_listed
+            else None
+        ),
+        orders_in_short=(
+            (in_short(state.order_support.orders_listed) or None)
+            if state.order_support is not None
+            else None
+        ),
+        order=order_brief(state),
         pending=_pending(state, by_id, room_plan),
     )
 
@@ -704,6 +723,60 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
     )
 
 
+VIEW_ONLY_NEXT = (
+    "call change_order (cancel, change_address, edit, return) or ask_store_about_order for it now: "
+    "that draws the buttons to sign in or verify. It is possible once they do - never say it is "
+    "not available, and never send them to contact_store for it"
+)
+
+
+def order_brief(state: AgentStateV1) -> OrderBrief | None:
+    """The order this chat is about, as read - never the contact it was proved
+    with. `still_sold_here` is answered when the order is looked up."""
+    record = state.order_support
+    if record is None or record.order is None:
+        return None
+    order = record.order
+    possible = record.changes_possible
+    return OrderBrief(
+        number=order.number,
+        placed_at=order.placed_at,
+        status=order.status,
+        payment_status=order.payment_status,
+        total=order.total,
+        currency=order.currency,
+        lines=tuple(
+            OrderLineBrief(
+                position=n,
+                name=item.title,
+                variant=item.variant,
+                quantity=item.quantity,
+                warranty_until=item.warranty_until,
+                still_sold_here=item.available,
+            )
+            for n, item in enumerate(order.items, start=1)
+        ),
+        shipments=tuple(
+            OrderShipmentBrief(**s.model_dump(exclude_none=True)) for s in order.shipments
+        ),
+        refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
+        view_only=record.view_only,
+        if_they_want_more_than_to_read_it=VIEW_ONLY_NEXT if record.view_only else None,
+        changes_possible_here=None if record.view_only else possible,
+        change_needs_code=not record.proved and not record.view_only,
+        address_on_file=record.address_on_file is not None,
+        reply_contact_on_file=record.reply_on_file.channel if record.reply_on_file else None,
+        only_the_store_can=() if record.view_only else tuple(sorted(KNOWN_CHANGES - set(possible))),
+        requests_to_the_store=None if record.view_only else record.support,
+        changed_since_read=record.stale,
+        changes_made_in_this_chat=tuple(str(c) for c in record.changes_made),
+        only_asked_the_store_for=tuple(str(c) for c in record.asked_of_store),
+        new_address_on_the_card=record.address_sent is not None,
+        delivery_address_on_the_card=record.delivery_address is not None and not record.stale,
+        delivery_address_needs_their_own_contact=not record.proved,
+    )
+
+
 def _pending(
     state: AgentStateV1,
     by_id: Mapping[int, ProductCandidate],
@@ -744,10 +817,23 @@ def _pending(
             stage=str(held.stage),
         )
     swap = state.room_swap
+    change = state.order_support.pending_change if state.order_support is not None else None
     pending = PendingBrief(
         seating=seating,
         over_budget_offer=over_budget,
         options_on_screen_for_room_piece=swap.bundle_ordinal if swap is not None else None,
+        order_change=(
+            OrderChangeBrief(
+                change=str(change.change),
+                code_sent_to=change.sent_to,
+                code_entered=state.order_support is not None
+                and state.order_support.code_entered is not None,
+                expires_at=change.expires_at.isoformat() if change.expires_at else None,
+                code_expired=change.expired(datetime.now(UTC)),
+            )
+            if change is not None
+            else None
+        ),
     )
     return pending if pending.model_dump(exclude_none=True) else None
 

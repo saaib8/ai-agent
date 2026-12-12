@@ -173,9 +173,7 @@ async def test_a_rejected_request_is_never_retried_by_us() -> None:
 def _filtered() -> APIStatusError:
     request = httpx.Request("POST", "https://api.openai.test/v1/responses")
     response = httpx.Response(status_code=400, request=request, text=PROVIDER_DETAIL)
-    return BadRequestError(
-        PROVIDER_DETAIL, response=response, body={"code": "content_filter"}
-    )
+    return BadRequestError(PROVIDER_DETAIL, response=response, body={"code": "content_filter"})
 
 
 async def test_a_content_filter_block_is_tried_once_more() -> None:
@@ -374,9 +372,10 @@ async def test_a_validation_failure_says_nothing_about_the_payload() -> None:
 @pytest.mark.parametrize(
     ("exc_factory", "expected"),
     [
-        (lambda: APITimeoutError(
-            httpx.Request("POST", "https://api.openai.test/v1/responses")
-        ), LLMUnavailableError),
+        (
+            lambda: APITimeoutError(httpx.Request("POST", "https://api.openai.test/v1/responses")),
+            LLMUnavailableError,
+        ),
         (lambda: _status_error(BadRequestError, 400), LLMRequestError),
         (lambda: _status_error(RateLimitError, 429), LLMUnavailableError),
         (lambda: OpenAIError("other"), LLMUnavailableError),
@@ -480,9 +479,7 @@ async def test_each_failure_maps_to_its_own_status(
 
 
 @pytest.mark.parametrize("path", ["/unavailable", "/rejected", "/invalid"])
-async def test_no_provider_detail_reaches_the_caller(
-    api: AsyncClient, path: str
-) -> None:
+async def test_no_provider_detail_reaches_the_caller(api: AsyncClient, path: str) -> None:
     response = await api.get(path)
     error = response.json()["error"]
     carried = f"{error['code']} {error['message']}"

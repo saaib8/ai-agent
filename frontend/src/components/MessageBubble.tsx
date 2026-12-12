@@ -31,6 +31,7 @@ import { PiecePicker } from './PiecePicker'
 import { QuickReplies } from './QuickReplies'
 import { RawJson } from './RawJson'
 import { SupportChannels } from './SupportChannels'
+import { OrderCard } from './presentation/OrderCard'
 import { cardWords } from '../lib/cardWords'
 import { agentLook } from '../lib/agents'
 
@@ -305,6 +306,8 @@ export function AssistantBubble({
             <div className="text-sm leading-relaxed text-ink">{response.follow_up_question}</div>
           </div>
         )}
+
+        {presentation?.order && <OrderCard order={presentation.order} labels={data.labels} />}
 
         <SupportChannels support={presentation?.support} />
 

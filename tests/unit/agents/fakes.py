@@ -217,7 +217,6 @@ class FakeCapabilities:
 
         return CatalogOverview(store_id=context.store_id, currency=self.currency)
 
-
     async def capabilities(self, context: Any) -> Any:
         self.calls.append(context)
         if self.error is not None:

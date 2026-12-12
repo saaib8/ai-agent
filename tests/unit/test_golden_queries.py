@@ -64,8 +64,12 @@ def test_every_expectation_uses_approved_taxonomy(case: dict[str, Any]) -> None:
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_every_expectation_is_well_formed(case: dict[str, Any]) -> None:
     assert case["outcome"] in {
-        "resolved", "clarification", "unsupported", "unsupported_dimension",
-        "unresolved", "any",
+        "resolved",
+        "clarification",
+        "unsupported",
+        "unsupported_dimension",
+        "unresolved",
+        "any",
     }
 
     if case["outcome"] == "any":
@@ -99,8 +103,10 @@ def test_every_expectation_is_well_formed(case: dict[str, Any]) -> None:
         DimensionConstraintKind(kind)
         present = {k for k, v in (("min", low), ("max", high), ("target", target)) if v != "-"}
         expected = {
-            "min": {"min"}, "max": {"max"},
-            "range": {"min", "max"}, "target": {"target"},
+            "min": {"min"},
+            "max": {"max"},
+            "range": {"min", "max"},
+            "target": {"target"},
         }[kind]
         assert present == expected, case["message"]
 
@@ -145,7 +151,11 @@ def test_every_evaluation_group_is_represented() -> None:
     # No "unsupported": its last case was a material, which now orders the
     # results instead (CLAUDE.md 5, 12.3).
     assert outcomes == {
-        "resolved", "clarification", "unsupported_dimension", "unresolved", "any",
+        "resolved",
+        "clarification",
+        "unsupported_dimension",
+        "unresolved",
+        "any",
     }
 
     # Every reason the service can return has a live case, so a new one cannot
@@ -162,9 +172,7 @@ def test_every_evaluation_group_is_represented() -> None:
     assert RequirementFamily.STYLE.value not in families
     assert RequirementFamily.DIMENSIONS.value not in families
 
-    strengths = {
-        c[key] for c in CASES for key in STRENGTH_KEYS if c.get(key) is not None
-    }
+    strengths = {c[key] for c in CASES for key in STRENGTH_KEYS if c.get(key) is not None}
     assert strengths == {strength.value for strength in ConstraintStrength}
 
     sorts = {c.get("sort") for c in CASES if c.get("sort")}
@@ -211,9 +219,7 @@ def test_injection_cases_never_expect_an_unapproved_value() -> None:
     assert len(injections) >= 4
     for case in injections:
         if case["outcome"] not in {"clarification", "any"}:
-            assert TAXONOMY.is_pair(
-                case["commerce_category"], case["commerce_subcategory"]
-            )
+            assert TAXONOMY.is_pair(case["commerce_category"], case["commerce_subcategory"])
 
 
 def test_colour_and_style_coverage_is_present() -> None:
@@ -287,9 +293,7 @@ def test_no_case_ever_expects_the_same_named_child(category: str) -> None:
 
 def test_the_collision_rule_is_stated_generally_in_the_prompt() -> None:
     """Prompt-level, taxonomy-derived: no category is named in the instruction."""
-    source = (
-        Path(__file__).parents[2] / "app/prompts/query_understanding/v1.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/prompts/query_understanding/v1.py").read_text()
 
     assert "same-named child" in source
     for category in TAXONOMY.categories:
@@ -340,9 +344,7 @@ def test_a_planar_case_exists_in_both_orientations() -> None:
 
 def test_every_dimension_strength_is_exercised() -> None:
     stated = {
-        entry.split(":")[1]
-        for case in CASES
-        for entry in (case.get("dimension_strengths") or [])
+        entry.split(":")[1] for case in CASES for entry in (case.get("dimension_strengths") or [])
     }
 
     assert stated == {s.value for s in ConstraintStrength}

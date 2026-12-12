@@ -8,6 +8,7 @@ from app.agents.tools.design import design_tools
 from app.agents.tools.floor_plan import floor_plan_tools
 from app.agents.tools.goals import update_goal_tool
 from app.agents.tools.notes import note_about_them_tool
+from app.agents.tools.orders import order_tools
 from app.agents.tools.pick_rooms import pick_room_tool
 from app.agents.tools.registry import ToolRegistry
 from app.agents.tools.room_form import ask_room_form_tool
@@ -29,6 +30,7 @@ def build_registry(schemas: ToolSchemas) -> ToolRegistry:
             *floor_plan_tools(schemas),
             *sales_tools(schemas),
             *support_tools(schemas),
+            *order_tools(schemas),
             shelf_tool(schemas),
             remember_taste_tool(schemas),
             forget_me_tool(),

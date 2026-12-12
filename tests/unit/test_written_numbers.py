@@ -41,9 +41,3 @@ def test_words_and_k_amounts_are_read_exactly(text: str, figures: set[int]) -> N
 )
 def test_nothing_is_read_where_no_figure_is_written_in_words(text: str) -> None:
     assert written_figures(text) == ()
-
-
-
-
-
-

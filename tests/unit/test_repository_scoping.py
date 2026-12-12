@@ -87,6 +87,9 @@ PRODUCT_QUERIES: dict[str, Callable[[ProductRepository], Awaitable[Any]]] = {
     ),
     "store_identities": lambda repo: repo.store_identities([1, 2], CONTEXT),
     "ids_for_salla_products": lambda repo: repo.ids_for_salla_products(["9001", "9002"], CONTEXT),
+    "ids_for_public_ids": lambda repo: repo.ids_for_public_ids(
+        ["0b6c0b6c-0b6c-4b6c-8b6c-0b6c0b6c0b6c"], CONTEXT
+    ),
     "ids_for_external_products": lambda repo: repo.ids_for_external_products(
         ["opencart-50", "opencart-51"], CONTEXT
     ),

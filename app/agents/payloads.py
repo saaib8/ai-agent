@@ -15,6 +15,7 @@ from app.schemas.bundle_presentation import GroundedBundlePresentation
 from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct, SearchExecutionGrounding
+from app.schemas.orders import OrderPresentation
 from app.schemas.room_form import RoomForm
 from app.schemas.seating_solution import SeatingSolution
 from app.schemas.store_knowledge import StoreKnowledgeGrounding
@@ -97,12 +98,19 @@ class SupportShown(_Payload):
     support: SupportGrounding
 
 
+class OrderShown(_Payload):
+    """The shopper's order after purchase, drawn beside the reply."""
+
+    order: OrderPresentation
+
+
 class KnowledgeShown(_Payload):
     knowledge: StoreKnowledgeGrounding
 
 
 ScreenPayload = (
     SearchShown
+    | OrderShown
     | ProductShown
     | SelectionShown
     | ComparisonShown

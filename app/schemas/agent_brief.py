@@ -359,10 +359,104 @@ class DesignerPlanBrief(_Brief):
     kinds: tuple[PlannedKindBrief, ...]
 
 
+class OrderLineBrief(_Brief):
+    """One line of the shopper's order, named by its place on it."""
+
+    position: int = Field(ge=1)
+    name: str
+    variant: str | None = None
+    quantity: int
+    warranty_until: str | None = None
+    still_sold_here: bool = False
+    """The store still lists it: ordered_product_details can show it, and Sara
+    can add it to the cart again from there."""
+
+
+class OrderShipmentBrief(_Brief):
+    status: str | None = None
+    carrier: str | None = None
+    tracking_number: str | None = None
+    tracking_url: str | None = None
+    shipped_at: str | None = None
+    estimated_delivery_at: str | None = None
+    delivered_at: str | None = None
+
+
+class OrderRefundBrief(_Brief):
+    amount: str | None = None
+    currency: str | None = None
+    refunded_at: str | None = None
+
+
+class OrderBrief(_Brief):
+    """The order after purchase this chat is about, as it was read from the
+    store - never the contact it was proved with (CLAUDE.md 38)."""
+
+    number: str
+    placed_at: str | None = None
+    status: str | None = None
+    """Absent where the store gave none the platform can read: said to be
+    unavailable, never guessed."""
+    payment_status: str | None = None
+    total: str | None = None
+    currency: str | None = None
+    lines: tuple[OrderLineBrief, ...] = ()
+    shipments: tuple[OrderShipmentBrief, ...] = ()
+    refunds: tuple[OrderRefundBrief, ...] = ()
+    view_only: bool = False
+    """Opened by its number alone: they may read it."""
+    if_they_want_more_than_to_read_it: str | None = None
+    """What to do then, on a `view_only` order: said here because an empty list
+    of changes reads as "cannot be changed", which nobody knows yet."""
+    changes_possible_here: tuple[str, ...] | None = ()
+    """What change_order may do now, as the platform said when it was read; None
+    on a `view_only` order, where it is not known until they prove it."""
+    address_on_file: bool = False
+    """The shopper filled in a new address on the form: change_order uses it."""
+    reply_contact_on_file: str | None = None
+    """"whatsapp" or "email": where the store should reply, from the form."""
+    change_needs_code: bool = True
+    """Whether a change waits on a code emailed to the order's address - False
+    for a shopper who proved the order by a contact of their own: say so
+    before their yes."""
+    only_the_store_can: tuple[str, ...] = ()
+    """Changes the platform knows but will not make here: the store's team."""
+    requests_to_the_store: tuple[str, ...] | None = ()
+    """What ask_store_about_order may send about it; None as above."""
+    changed_since_read: bool = False
+    """A change was made here since: look it up again before saying its status."""
+    changes_made_in_this_chat: tuple[str, ...] = ()
+    """Changes made to it in this chat: done, and never denied later."""
+    only_asked_the_store_for: tuple[str, ...] = ()
+    """Changes the store was asked for in this chat and makes itself: never said
+    to be done."""
+    new_address_on_the_card: bool = False
+    """The order card beneath the reply shows the new address they entered; no
+    agent is shown it."""
+    delivery_address_on_the_card: bool = False
+    """The order card shows where the order goes now; no agent is shown it."""
+    delivery_address_needs_their_own_contact: bool = False
+    """It is hidden: they opened the order without being signed in or verified
+    with its own email or phone."""
+
+
+class OrderChangeBrief(_Brief):
+    """A change whose code went to the order's email, waiting on the code."""
+
+    change: str
+    code_sent_to: str
+    expires_at: str | None = None
+    code_entered: bool = False
+    """The shopper entered the code in the card: confirm_order_change sends it."""
+    code_expired: bool = False
+    """Its code can no longer be used and its card is gone: offer to send a new one."""
+
+
 class PendingBrief(_Brief):
     seating: SeatingBrief | None = None
     over_budget_offer: OverBudgetOffer | None = None
     options_on_screen_for_room_piece: int | None = None
+    order_change: OrderChangeBrief | None = None
 
 
 class RoomInDoubt(_Brief):
@@ -492,6 +586,18 @@ class SessionBrief(_Brief):
     """Nora's plan beside their newest pick, while it is their newest: a
     planned kind is searched in its look without asking about the look."""
     saved_sizes: tuple[SavedSizes, ...] | None = None
+    shopper_identity: str | None = None
+    """Who the shopper is to the store: `anonymous`, `signed_in` or
+    `phone_verified` (CLAUDE.md 38). An anonymous shopper is offered a sign-in
+    or a phone check before an order is looked up; the others give only the
+    order number. None where no gateway said (orders cannot be looked up)."""
+    orders_on_record: tuple[str, ...] | None = None
+    """Order numbers the platform listed for this shopper - proved before, or
+    placed with their verified phone - each a look_up_order with no contact."""
+    orders_in_short: tuple[str, ...] | None = None
+    """Each of several orders with its status and lines, so "the carpet I
+    ordered" is known for the order that holds it."""
+    order: OrderBrief | None = None
     pending: PendingBrief | None = None
 
     def context(self) -> dict[str, Any]:

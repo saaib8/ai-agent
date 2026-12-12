@@ -306,8 +306,6 @@ async def test_a_quantity_past_one_orders_limit_is_refused_by_tap() -> None:
 # ── what a refused room says ────────────────────────────────────────────────
 
 
-
-
 async def test_a_tap_salla_could_not_confirm_says_to_try_again() -> None:
     sessions = FakeSessionStore()
     await _stored(sessions, _state(picks=()))
