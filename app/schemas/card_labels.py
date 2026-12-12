@@ -133,6 +133,23 @@ class CardLabels(BaseModel):
     """No total: the pieces are priced in more than one currency."""
     total_nothing_priced: str
     """No total: nothing in the room is being bought."""
+    # ── the order card ──────────────────────────────────────────────────────
+    order: str
+    """"Order" - the card's heading beside the number."""
+    order_shipment: str
+    order_delivered_on: str
+    """"Delivered {date}"."""
+    order_expected_on: str
+    """"Expected {date}" - only where the carrier gave a date."""
+    order_shipped_on: str
+    """"Shipped {date}"."""
+    order_refunded: str
+    """"Refunded {amount}"."""
+    order_warranty_until: str
+    """"Warranty until {date}"."""
+    order_no_longer_sold: str
+    order_quantity: str
+    """"x {count}"."""
     camera_view: str
     view_corner: str
     view_eye_level: str

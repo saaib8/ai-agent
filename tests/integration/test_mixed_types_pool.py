@@ -38,45 +38,65 @@ def _product(
     store_id: int = STORE,
 ) -> dict[str, Any]:
     return {
-        "id": product_id, "uuid": uuid4(), "store_id": store_id,
-        "name_english": f"Piece {product_id}", "name_arabic": f"قطعة {product_id}",
-        "price_amount": Decimal(price), "price_unit": "SAR",
+        "id": product_id,
+        "uuid": uuid4(),
+        "store_id": store_id,
+        "name_english": f"Piece {product_id}",
+        "name_arabic": f"قطعة {product_id}",
+        "price_amount": Decimal(price),
+        "price_unit": "SAR",
         "image_url": f"https://example.test/{product_id}.jpg",
         "product_url": f"https://example.test/{product_id}",
-        "category": "sofa", "commerce_category": "seating",
-        "commerce_subcategory": subcategory, "seating_capacity": seats,
-        "main_color": "Beige", "styles": "Modern",
-        "length": None, "width": None, "height": None, "dimension_unit": None,
-        "is_active": True, "detection": False,
+        "category": "sofa",
+        "commerce_category": "seating",
+        "commerce_subcategory": subcategory,
+        "seating_capacity": seats,
+        "main_color": "Beige",
+        "styles": "Modern",
+        "length": None,
+        "width": None,
+        "height": None,
+        "dimension_unit": None,
+        "is_active": True,
+        "detection": False,
     }
 
 
 @pytest.fixture
 async def catalog(writable_engine: AsyncEngine) -> None:
     async with writable_engine.begin() as connection:
-        await connection.execute(core_store.insert(), [
-            {"id": s, "uuid": uuid4(), "name_english": f"Store {s}",
-             "name_arabic": None, "active_status": True}
-            for s in (STORE, OTHER_STORE)
-        ])
-        await connection.execute(core_product.insert(), [
-            _product(1, "sofa", seats=5, price="4550.00"),
-            _product(2, "sofa", seats=3),
-            _product(3, "sofa-set", seats=5, price="4850.00"),
-            _product(4, "sofa-set", seats=7, price="9000.00"),
-            _product(5, "sectional-sofa", seats=4),
-            # Never searched beside a sofa: not one of the reviewed types.
-            _product(6, "sofa-bed", seats=5),
-            _product(7, "chair", seats=None),
-            # Another store's set never reaches this store's search.
-            _product(8, "sofa-set", seats=5, store_id=OTHER_STORE),
-        ])
+        await connection.execute(
+            core_store.insert(),
+            [
+                {
+                    "id": s,
+                    "uuid": uuid4(),
+                    "name_english": f"Store {s}",
+                    "name_arabic": None,
+                    "active_status": True,
+                }
+                for s in (STORE, OTHER_STORE)
+            ],
+        )
+        await connection.execute(
+            core_product.insert(),
+            [
+                _product(1, "sofa", seats=5, price="4550.00"),
+                _product(2, "sofa", seats=3),
+                _product(3, "sofa-set", seats=5, price="4850.00"),
+                _product(4, "sofa-set", seats=7, price="9000.00"),
+                _product(5, "sectional-sofa", seats=4),
+                # Never searched beside a sofa: not one of the reviewed types.
+                _product(6, "sofa-bed", seats=5),
+                _product(7, "chair", seats=None),
+                # Another store's set never reaches this store's search.
+                _product(8, "sofa-set", seats=5, store_id=OTHER_STORE),
+            ],
+        )
 
 
 def _sofas(**kwargs: Any) -> ProductSearchRequest:
-    return ProductSearchRequest(
-        commerce_category="seating", commerce_subcategory="sofa", **kwargs
-    )
+    return ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa", **kwargs)
 
 
 async def test_the_types_beside_a_sofa_search_are_searched_with_it(

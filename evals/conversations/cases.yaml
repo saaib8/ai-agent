@@ -1759,3 +1759,17 @@ cases:
     store: 21
     turns: [{search: "show me coffee makers, just show me"}, {compare_cards: [{ordinal: 1}, {ordinal: 2}]}]
     checks: {popup: true}
+
+  # ── an order already placed (CLAUDE.md 38) ────────────────────────────────
+  # The eval has no widget session, so the order tools answer sign_in_required:
+  # Faysal must say plainly that orders need the store's assistant, never a
+  # dead end, and never a lookup he cannot make.
+  - id: order_without_a_widget_session
+    issue: "post-purchase: no shopper session"
+    turns: ["where is my order?"]
+    checks: {not_fallback: true, max_products: 0, mentions: ["order", "sign"]}
+
+  - id: order_change_needs_the_store
+    issue: "post-purchase: a change is never promised without the order"
+    turns: ["cancel my order 1052 please"]
+    checks: {not_fallback: true, max_products: 0, not_mentions: ["cancelled", "canceled"]}

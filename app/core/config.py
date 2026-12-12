@@ -402,6 +402,17 @@ class StoreKnowledgeSettings(BaseModel):
 
     max_passage_chars: int = Field(default=1500, ge=100, le=4000)
 
+    covers_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
+    """How close a passage must be for the documents to count as covering a
+    topic, so the assistant may offer it unasked: above `min_score`, since
+    offering a policy the store never wrote is worse than not offering one it
+    did. Measured on four stores' documents: real policies score 0.42 to 0.55,
+    passages merely near a topic 0.35 at most."""
+
+    topics_ttl_s: int = Field(default=600, ge=0, le=86_400)
+    """How long a store's covered topics are kept before its documents are
+    asked again: a policy uploaded now is offered within this long."""
+
     @field_validator("namespace_template")
     @classmethod
     def _requires_store_id(cls, value: str) -> str:
@@ -494,6 +505,26 @@ class FurnitureFinderSettings(BaseModel):
         if self.candidate_limit < self.result_limit:
             raise ValueError("furniture_finder candidate_limit must be at least result_limit")
         return self
+
+
+class StoreOrdersSettings(BaseModel):
+    """A shopper's own orders after purchase, answered by the main platform.
+
+    Absent when orders are not configured: Faysal then has no order tools and
+    says so. Every call is made as the shopper - the widget session the gateway
+    forwards with the turn - and the platform reads the order live from the
+    store that session names, once the shopper has proved it is theirs. No
+    local stand-in: a turn with no forwarded session cannot look an order up
+    (CLAUDE.md 38).
+    """
+
+    zory_base_url: str = Field(min_length=1)
+    """The Zory API host, e.g. https://stageapi.zory.ai. No default: no
+    environment's host belongs in the codebase (CLAUDE.md 31)."""
+
+    timeout_s: float = Field(default=20.0, gt=0)
+    """The platform reads the store's own API on each call, so a lookup can
+    take a few seconds; the shopper is waiting."""
 
 
 class SpeechToTextSettings(BaseModel):
@@ -1188,6 +1219,9 @@ class Settings(BaseSettings):
     shopper_preferences: ShopperPreferencesSettings = ShopperPreferencesSettings()
     # And again: without it the agent never looks in the store's documents.
     store_knowledge: StoreKnowledgeSettings | None = None
+    # And again: without it Faysal has no order tools and says orders are not
+    # available here.
+    store_orders: StoreOrdersSettings | None = None
     # And again: without it the Visualize route refuses and nothing else changes.
     visualization: VisualizationSettings | None = None
     # And again: without it the microphone route refuses and nothing else changes.
@@ -1391,6 +1425,10 @@ class Settings(BaseSettings):
                 self.furniture_finder.zory_base_url if self.furniture_finder else None
             ),
             "visualization_configured": self.visualization is not None,
+            "store_orders_configured": self.store_orders is not None,
+            "store_orders_upstream": (
+                self.store_orders.zory_base_url if self.store_orders else None
+            ),
         }
 
 

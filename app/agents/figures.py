@@ -50,11 +50,15 @@ _NOT_FIGURES = frozenset(
         "matching_in_store",
         "exact_matches",
         "sku",
+        "number",
+        "order_number",
+        "tracking_number",
     }
 )
 """Fields that are not figures to say: an object's own number, how many
-products the store holds (never said, CLAUDE.md 10.2), and a product's SKU - a
-code, which "001234" must stay, never a figure written as 1,234."""
+products the store holds (never said, CLAUDE.md 10.2), and a product's SKU, an
+order number or a tracking number - codes, which "001234" must stay, never a
+figure written as 1,234. A code is said as the tool's words hold it."""
 FREE_TEXT_KEYS = frozenset({"store_description", "said", "written_on", "note"})
 """The store's description and customers' reviews, the date a review was written
 and the note fencing them: words to quote, never a source of figures. A

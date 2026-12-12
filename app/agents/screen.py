@@ -9,6 +9,7 @@ store's support channels are drawn from its contacts.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from app.agents.operations.rooms import open_room_options
 from app.agents.payloads import (
@@ -16,6 +17,7 @@ from app.agents.payloads import (
     GridChip,
     KnowledgeShown,
     OptionsShown,
+    OrderShown,
     PhotoPiecesShown,
     ProductShown,
     RenderShown,
@@ -30,15 +32,17 @@ from app.agents.work import ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import ORDER_TOOLS, PROVE_IT_FIRST, WAYS_IN, ShopperIdentity
 from app.schemas.product_action import CompanionAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.text_choice import TextReplyChoice
 from app.services.agent_state import room_key
 from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
+from app.services.order_words import code_card, order_action_chips, order_form
 from app.services.room_cart import room_in_cart
 from app.services.seating_presentation import present_seating_solution
-from app.services.support_channels import channels_for
+from app.services.support_channels import channels_for, order_access_for
 
 _REVIEWED_BEFORE_SHOWN = frozenset({"design_room"})
 """Tools whose result is checked by the agent before the customer sees it."""
@@ -52,8 +56,15 @@ _SHOWN_AS: dict[str, tuple[type, ...]] = {
     "cart": (SelectionShown,),
     "liked": (SelectionShown,),
     "render": (RenderShown,),
+    "order": (OrderShown,),
     "unchanged": (),
 }
+
+_CHANGES_AN_ORDER = frozenset({"change_order", "confirm_order_change", "ask_store_about_order"})
+"""A turn in which one ran is about that change: no other is offered beside it."""
+
+# The order form each refusal asks for.
+FORM_FOR = {"address_needed": "address", "reply_contact_needed": "reply_contact"}
 
 
 def _chip_key(label: str) -> str:
@@ -91,11 +102,14 @@ def presentation(
     choices: Sequence[TextReplyChoice],
     language: ReplyLanguage,
     show: str | None = None,
+    shopper_identity: ShopperIdentity | None = None,
+    asks: bool = False,
 ) -> ChatPresentation | None:
     """`choices` are the reply's chips as the customer receives them - only
     those that answer a question the reply asks. `show` is what the replying
     agent chose to put on screen, from what this turn's tools produced; the
-    last thing a tool showed when it chose nothing this turn produced."""
+    last thing a tool showed when it chose nothing this turn produced. `asks`:
+    the reply asks the customer something, so no buttons answer anything else."""
     shown = [r.payload for r in work.records if r.status is ToolStatus.OK and r.payload is not None]
     screens = [p for p in shown if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown)]
     # A room just designed is a draft until Nora has read it: it is drawn only
@@ -121,7 +135,16 @@ def presentation(
     # "unchanged": the agent judged this turn's results wrong to show - they
     # were drafts, and the screen stays as the customer last saw it.
     screen = candidates[-1] if candidates and show != "unchanged" else None
-    support = next((p for p in reversed(shown) if isinstance(p, SupportShown)), None)
+    # The store's contacts: asked for, or beside an order change the agent
+    # could not make here.
+    support = next(
+        (
+            p
+            for p in reversed([*shown, *(r.beside for r in work.records if r.tool in ORDER_TOOLS)])
+            if isinstance(p, SupportShown)
+        ),
+        None,
+    )
     form = next((p for p in reversed(shown) if isinstance(p, RoomFormShown)), None)
     pieces = next(
         (
@@ -173,6 +196,8 @@ def presentation(
             fields.update(seating_bundles=present_seating_solution(solution))
         case RenderShown(render=render):
             fields.update(render=render)
+        case OrderShown(order=order):
+            fields.update(order=order)
         case _:
             pass
     if form is not None:
@@ -183,6 +208,62 @@ def presentation(
     if support is not None:
         offered = support.support
         fields["support"] = channels_for(offered.contacts, language, handover=offered.handover)
+    # Nothing proved yet, or nothing on what was proved: the card to verify the
+    # email or phone the order was placed with.
+    asked = next(
+        (
+            r
+            for r in reversed(work.records)
+            if r.tool in ORDER_TOOLS
+            and (
+                (r.code == "identity_required" and shopper_identity == "anonymous")
+                or (r.code == "no_orders_on_record" and "ways_in" in r.facts)
+                or r.code == PROVE_IT_FIRST
+            )
+        ),
+        None,
+    )
+    if asked is not None:
+        # The platform asked who they are: the ways in its platform supports
+        # are drawn by code, never by a model, and none where it supports none.
+        # A shopper who has proved nothing yet is also offered the store's own
+        # sign-in; one already signed in or phone-verified is never asked to
+        # sign in again.
+        ways = asked.facts.get("ways_in")
+        platform_ways = [str(w) for w in ways] if isinstance(ways, list) else None
+        combined = (
+            ["sign_in", *(platform_ways if platform_ways is not None else WAYS_IN)]
+            if shopper_identity == "anonymous"
+            else platform_ways
+        )
+        # Nothing found again, with the store's buttons beside: the card offers
+        # "Try again" or "Contact the store" first.
+        then_store = asked.facts.get("store_contacts_shown_beneath") is True and support is not None
+        fields["order_access"] = order_access_for(language, combined, then_store=then_store)
+    record = state.order_support
+    if (
+        record is not None
+        and record.pending_change is not None
+        and record.code_entered is None
+        and not record.pending_change.expired(datetime.now(UTC))
+    ):
+        # A change waits on the code emailed for it: the card stays until it
+        # comes, or until the code can no longer be used.
+        fields["order_code"] = code_card(record.pending_change, language)
+    # A form when one is needed, or again when the store refused what was entered.
+    needs = next(
+        (
+            FORM_FOR.get(r.code or "") or r.facts.get("enter_again")
+            for r in reversed(work.records)
+            if r.tool in ORDER_TOOLS
+            and (r.code in FORM_FOR or r.facts.get("enter_again") in FORM_FOR.values())
+        ),
+        None,
+    )
+    if isinstance(needs, str):
+        fields["order_form"] = order_form(
+            needs, language, asked=record.address_fields if record is not None else ()
+        )
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the
@@ -190,6 +271,19 @@ def presentation(
         fields["choices"] = _grid_choices(beside_grid, language)
         built = ChatPresentation.model_validate(fields)
         return None if built.is_empty() else built
+    if (
+        isinstance(screen, OrderShown)
+        and not (choices or asks)
+        and not fields.keys() & {"order_form", "order_code"}
+        and not any(r.tool in _CHANGES_AN_ORDER for r in work.records)
+    ):
+        # An order just shown: what may be done with it, from the platform's
+        # own answer, never from the reply's words.
+        fields["choices"] = tuple(
+            ReplyChoice(label=label, value=value)
+            for label, value in order_action_chips(screen.order, language)
+        )
+        return ChatPresentation.model_validate(fields)
     fields["choices"] = tuple(
         ReplyChoice(label=c.label, value=c.value, product_action=kinds.get(_chip_key(c.label)))
         for c in choices

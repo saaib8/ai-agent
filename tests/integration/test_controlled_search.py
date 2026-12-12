@@ -211,9 +211,7 @@ async def test_approximate_price_widens_in_two_steps_and_stops(
     assert result.final_request.price.max_amount == Decimal("6000.00")
 
 
-async def test_preferred_price_widens_the_same_way(
-    database: Database, catalog: None
-) -> None:
+async def test_preferred_price_widens_the_same_way(database: Database, catalog: None) -> None:
     result = await _run(
         database,
         _resolved(
@@ -224,9 +222,7 @@ async def test_preferred_price_widens_the_same_way(
     )
 
     assert result.stop_reason is StopReason.TARGET_REACHED
-    assert all(
-        c.strength is PREFERRED for a in result.attempts for c in a.changes
-    )
+    assert all(c.strength is PREFERRED for a in result.attempts for c in a.changes)
 
 
 async def test_the_product_beyond_the_ceiling_is_never_reached(
@@ -307,9 +303,7 @@ async def test_unverified_capacity_is_never_released_by_widening(
 # ── retailer isolation ──────────────────────────────────────────────────────
 
 
-async def test_widening_never_reaches_another_retailer(
-    database: Database, catalog: None
-) -> None:
+async def test_widening_never_reaches_another_retailer(database: Database, catalog: None) -> None:
     """Store B holds five matching products; store A must never see them."""
     result = await _run(
         database,
@@ -323,9 +317,7 @@ async def test_widening_never_reaches_another_retailer(
     assert all(product_id < 20 for product_id in _ids(result))
 
 
-async def test_each_retailer_gets_its_own_outcome(
-    database: Database, catalog: None
-) -> None:
+async def test_each_retailer_gets_its_own_outcome(database: Database, catalog: None) -> None:
     resolved = _resolved(
         price=PriceConstraint(currency=SAR, max_amount=Decimal("5000")),
         price_max=APPROXIMATE,
@@ -358,9 +350,7 @@ async def test_price_sorting_is_preserved_through_widening(
     assert _ids(result)[0] == 2
 
 
-async def test_every_generated_request_stays_valid(
-    database: Database, catalog: None
-) -> None:
+async def test_every_generated_request_stays_valid(database: Database, catalog: None) -> None:
     result = await _run(
         database,
         _resolved(

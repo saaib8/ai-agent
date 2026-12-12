@@ -96,8 +96,6 @@ def _types(model: type[BaseModel]) -> set[str]:
 # ── the walker must actually walk ───────────────────────────────────────────
 
 
-
-
 # ── retailer scope ──────────────────────────────────────────────────────────
 
 
@@ -113,10 +111,6 @@ def test_retailer_context_is_not_reachable_from_model_input(
     model: type[BaseModel],
 ) -> None:
     assert not any("RetailerContext" in t for t in _types(model)), model.__name__
-
-
-
-
 
 
 # ── product identity ────────────────────────────────────────────────────────
@@ -167,9 +161,7 @@ def test_the_decision_cannot_carry_a_state_update() -> None:
 # ── service and provider objects ────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "model", (*MODEL_FACING, *GROUNDING_FACING), ids=lambda m: m.__name__
-)
+@pytest.mark.parametrize("model", (*MODEL_FACING, *GROUNDING_FACING), ids=lambda m: m.__name__)
 def test_no_service_or_provider_object_reaches_a_contract(
     model: type[BaseModel],
 ) -> None:
@@ -196,8 +188,6 @@ def test_grounding_carries_no_similarity_score() -> None:
 # ── durable search text ─────────────────────────────────────────────────────
 
 
-
-
 # ── English reasoning, language only for presentation ───────────────────────
 
 APPROVED_LANGUAGE_FIELDS = frozenset({"reply_language", "switch_reply_language"})
@@ -221,8 +211,6 @@ def test_only_the_reply_language_is_a_language_field(model: type[BaseModel]) -> 
             assert name in APPROVED_LANGUAGE_FIELDS, f"{model.__name__}.{name}"
 
 
-
-
 def test_grounded_products_reason_in_english_and_display_arabic() -> None:
     """English is what every decision reads; the Arabic is display only, and
     nothing grounds a turn with it attached."""
@@ -232,8 +220,6 @@ def test_grounded_products_reason_in_english_and_display_arabic() -> None:
 
 
 # ── immutability and closure ────────────────────────────────────────────────
-
-
 
 
 # ── both reasoning agents, and nothing left unguarded (M12F 6) ──────────────
@@ -248,16 +234,6 @@ DURABLE_IDENTITY = (
 )
 """Persistence bookkeeping. A model that can see one can start reasoning about
 it, and one that can emit one is authoring state."""
-
-
-
-
-
-
-
-
-
-
 
 
 def test_the_design_request_never_reaches_plan_records() -> None:

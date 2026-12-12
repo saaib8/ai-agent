@@ -77,8 +77,17 @@ from app.schemas.agent_updates import (
 from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placement
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
+from app.schemas.orders import (
+    AddressSent,
+    OrderAction,
+    OrderChange,
+    OrderSummary,
+    OrderSupportState,
+    PendingOrderChange,
+)
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
+from app.services.order_words import address_line
 from app.taxonomy.attributes import AttributeFamily
 
 NO_RESULTS_REVISION = 0
@@ -108,6 +117,7 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -202,6 +212,7 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -276,6 +287,7 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -427,11 +439,121 @@ def _wiped(state: AgentStateV1) -> AgentStateV1:
                 update={"turned_down_product_ids": (), "seen_product_ids": ()}
             ),
             "from_before": None,
+            "order_support": None,
             "signals": (),
             "streaks": Streaks(),
             "going_in_circles": (),
         }
     )
+
+
+def remember_order(state: AgentStateV1, record: OrderSupportState) -> AgentStateV1:
+    """The order the shopper just proved is theirs: the one this chat is about.
+    A new order replaces the last, and a change waiting on the old one's code
+    goes with it - its code was for that order."""
+    return state.model_copy(update={"order_support": record})
+
+
+def list_orders(state: AgentStateV1, listed: tuple[OrderSummary, ...]) -> AgentStateV1:
+    """The orders the platform listed for this shopper, by number, so one can be
+    looked up without a contact; the order in hand stays."""
+    record = state.order_support or OrderSupportState()
+    empty = 0 if listed else record.empty_searches + 1
+    return remember_order(
+        state, record.model_copy(update={"orders_listed": listed, "empty_searches": empty})
+    )
+
+
+def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> AgentStateV1:
+    """A change whose code is on its way: kept until the code comes back."""
+    record = state.order_support
+    if record is None or record.order is None:
+        raise InvalidRequestError(reason="cannot hold an order change without an order on record")
+    return remember_order(state, record.model_copy(update={"pending_change": pending}))
+
+
+def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
+    """What the widget's order cards sent with this turn, kept on the session
+    and shown to no model: the code for the change waiting on it, a new
+    address, where the store should reply - or a card dismissed: a form's
+    Cancel forgets only that form's value, the code card's drops the change
+    waiting on its code. A contact the card found no orders for counts as a
+    search that found nothing."""
+    record = state.order_support or OrderSupportState()
+    match action.kind:
+        case "code" if record.pending_change is not None and action.code is not None:
+            update: dict[str, object] = {"code_entered": action.code.strip()}
+        case "address":
+            update = {"address_on_file": action.address}
+        case "reply_contact":
+            update = {"reply_on_file": action.reply}
+        case "cancel" if action.card == "address":
+            update = {"address_on_file": None}
+        case "cancel" if action.card == "reply_contact":
+            update = {"reply_on_file": None}
+        case "cancel":
+            update = {"pending_change": None, "code_entered": None, "address_on_file": None}
+        case "contact_not_found":
+            # A search of theirs already found nothing: the next one, empty
+            # too, brings "Try again" and "Contact the store".
+            update = {"empty_searches": max(record.empty_searches, 1)}
+        case _:
+            return state
+    return remember_order(state, record.model_copy(update=update))
+
+
+def forget_entered_code(state: AgentStateV1) -> AgentStateV1:
+    """The code the shopper entered was refused: they enter it again in the card."""
+    record = state.order_support
+    if record is None or record.code_entered is None:
+        return state
+    return remember_order(state, record.model_copy(update={"code_entered": None}))
+
+
+def forget_reply_contact(state: AgentStateV1) -> AgentStateV1:
+    """The request went to the store, or the store refused the contact: it is
+    not kept beyond it (refused, the form is drawn again)."""
+    record = state.order_support
+    if record is None or record.reply_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"reply_on_file": None}))
+
+
+def forget_address(state: AgentStateV1) -> AgentStateV1:
+    """The store refused the new address: the form is drawn again for another."""
+    record = state.order_support
+    if record is None or record.address_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"address_on_file": None}))
+
+
+def settle_order_change(
+    state: AgentStateV1, *, made: OrderChange | None = None, asked_only: bool = False
+) -> AgentStateV1:
+    """The held change is over - `made`, or its code given up. Made, the order as
+    read no longer holds (`stale`) and nothing may change until it is read
+    again, so `can` is emptied; which change it was is kept, so it is never
+    denied later. `asked_only`: the store was only asked for it, kept so it is
+    never told as done."""
+    record = state.order_support
+    if record is None:
+        return state
+    update: dict[str, object] = {"pending_change": None, "code_entered": None}
+    if made is not None:
+        others_made = tuple(c for c in record.changes_made if c is not made)
+        others_asked = tuple(c for c in record.asked_of_store if c is not made)
+        update.update(
+            stale=True,
+            can={},
+            address_on_file=None,
+            changes_made=others_made if asked_only else (*others_made, made),
+            asked_of_store=(*others_asked, made) if asked_only else others_asked,
+        )
+        if made is OrderChange.CHANGE_ADDRESS and record.address_on_file is not None:
+            update["address_sent"] = AddressSent(
+                text=address_line(record.address_on_file), made=not asked_only
+            )
+    return remember_order(state, record.model_copy(update=update))
 
 
 def note_signal(state: AgentStateV1, signal: ChatSignal) -> AgentStateV1:
@@ -1291,6 +1413,16 @@ def remember_placements(state: AgentStateV1, placements: Sequence[Placement]) ->
     kept = [p for p in room.placements if p.piece.casefold() not in named]
     merged = (*kept, *named.values())[-MAX_PLACEMENTS:]
     return state.model_copy(update={"room_project": room.model_copy(update={"placements": merged})})
+
+
+def record_seen(state: AgentStateV1, product_id: int) -> AgentStateV1:
+    """A product shown on its own card outside a list - a line of their order -
+    counted as seen, so it can be kept in focus like any card."""
+    interaction = state.product_interaction
+    seen = _newest((*interaction.seen_product_ids, product_id), MAX_SEEN)
+    return state.model_copy(
+        update={"product_interaction": interaction.model_copy(update={"seen_product_ids": seen})}
+    )
 
 
 def record_render(state: AgentStateV1, record: RenderRecord | None) -> AgentStateV1:

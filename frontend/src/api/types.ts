@@ -313,6 +313,16 @@ export interface CardLabels {
   room_form_budget_needed: string
   room_form_sent: string
   room_form_no_preference: string
+  /** The order card (widget contract 6.2). */
+  order?: string
+  order_shipment?: string
+  order_delivered_on?: string
+  order_expected_on?: string
+  order_shipped_on?: string
+  order_refunded?: string
+  order_warranty_until?: string
+  order_no_longer_sold?: string
+  order_quantity?: string
 }
 
 export interface GroundedProduct {
@@ -490,6 +500,20 @@ export interface ChatPresentation {
   room_in_cart?: boolean
   /** The store's own support channels beneath a reply about the store. */
   support?: SupportPresentation | null
+  /** The shopper's own order, once they proved it is theirs; drawn as an order card. */
+  order?: OrderPresentation | null
+  /** How to get to the shopper's orders: sign in to the store, or verify the email/phone it was placed with. */
+  order_access?: OrderAccessPresentation | null
+}
+
+export interface OrderAccessPresentation {
+  reason: 'orders'
+  /** Only for a shopper who has proved nothing yet; never for one already signed in or phone-verified. */
+  sign_in_label?: string | null
+  /** Absent where the store's platform cannot find orders by email. */
+  email_label?: string | null
+  /** Absent where the store's platform cannot find orders by phone. */
+  phone_label?: string | null
 }
 
 export type SupportChannel = 'whatsapp' | 'email'
@@ -508,6 +532,48 @@ export interface SupportChannelView {
 
 export interface SupportPresentation {
   channels: SupportChannelView[]
+}
+
+/** One line of the shopper's order, named by its place on it. */
+export interface OrderItemView {
+  position: number
+  title: string
+  variant?: string | null
+  quantity: number
+  image_url?: string | null
+  available: boolean
+  warranty_until?: string | null
+}
+
+export interface OrderShipmentView {
+  status?: string | null
+  carrier?: string | null
+  tracking_number?: string | null
+  tracking_url?: string | null
+  shipped_at?: string | null
+  estimated_delivery_at?: string | null
+  delivered_at?: string | null
+}
+
+export interface OrderRefundView {
+  amount?: string | null
+  currency?: string | null
+  refunded_at?: string | null
+}
+
+/** The shopper's own order after purchase, as the platform read it from the store. */
+export interface OrderPresentation {
+  number: string
+  placed_at?: string | null
+  status?: string | null
+  payment_status?: string | null
+  total?: string | null
+  currency?: string | null
+  items: OrderItemView[]
+  shipments: OrderShipmentView[]
+  refunds: OrderRefundView[]
+  changes_possible_here: string[]
+  requests_to_the_store: string[]
 }
 
 export interface RoomSwapContext {

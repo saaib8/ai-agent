@@ -118,11 +118,7 @@ def _search(
 # ── which branches reach a model ────────────────────────────────────────────
 
 
-
-
 # ── what the projection carries ─────────────────────────────────────────────
-
-
 
 
 # ── the authority walk ──────────────────────────────────────────────────────
@@ -154,21 +150,7 @@ def _reachable_names(model: type[BaseModel], seen: set[type] | None = None) -> l
 # to the backend", and that is what these guards enforce.
 
 
-
-
-
-
-
-
-
-
 # ── view invariants ─────────────────────────────────────────────────────────
-
-
-
-
-
-
 
 
 # ── the response output is unchanged ────────────────────────────────────────
@@ -183,15 +165,11 @@ def test_the_existing_response_output_contract_is_reused() -> None:
     }
 
 
-
-
 def test_a_follow_up_is_a_single_scalar() -> None:
     """One question maximum, structurally."""
     annotation = str(CustomerResponse.model_fields["follow_up_question"].annotation)
 
     assert "tuple" not in annotation and "list" not in annotation
-
-
 
 
 # ── the retired carry-forward ───────────────────────────────────────────────
@@ -215,12 +193,6 @@ def test_original_request_summary_exists_nowhere() -> None:
 # arriving beside results can only be the optional interaction's.
 
 
-
-
-
-
-
-
 # ── valid grounding references ──────────────────────────────────────────────
 
 
@@ -241,12 +213,6 @@ def test_original_request_summary_exists_nowhere() -> None:
 # ── the model still sees nothing new ────────────────────────────────────────
 
 
-
-
-
-
-
-
 # ── the words must match the cards ──────────────────────────────────────────
 #
 # Three defects from the conversational UAT, all of the same shape: the reply
@@ -254,9 +220,3 @@ def test_original_request_summary_exists_nowhere() -> None:
 # while the five products on screen stayed put; an internal taxonomy key read
 # back as if it were English; and an errand the agent chose to run reported as
 # a search that had failed.
-
-
-
-
-
-

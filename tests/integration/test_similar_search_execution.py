@@ -78,9 +78,7 @@ async def catalog(writable_engine: AsyncEngine) -> None:
                 }
             ],
         )
-        await connection.execute(
-            core_product.insert(), [_product(i) for i in PRICES]
-        )
+        await connection.execute(core_product.insert(), [_product(i) for i in PRICES])
 
 
 async def _seed(database: Database) -> SimilarSearchSeed:
@@ -168,9 +166,7 @@ async def test_an_identically_specified_product_is_still_returned(
     assert 2 in {c.product.product_id for c in result.candidates}
 
 
-async def test_colour_and_style_never_became_filters(
-    database: Database, catalog: None
-) -> None:
+async def test_colour_and_style_never_became_filters(database: Database, catalog: None) -> None:
     seed = await _seed(database)
 
     assert seed.resolved.request.colors_any_of == ()
