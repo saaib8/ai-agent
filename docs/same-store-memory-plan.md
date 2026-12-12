@@ -95,10 +95,32 @@ they are.
   every turn; 0 switches both off. No new setting.
 - **Never fails a turn.** A record that cannot be read or written leaves the
   chat as it is today, logged.
-- **Signing in keeps it.** When a guest signs in (`conversation_adoption`),
-  their memory joins the account's: the account's own values win, the guest's
-  fill the gaps. It is merged and kept for the account the way the cart is
-  (`merged_cart`, `ConversationMoves.keep_cart`).
+- **Signing in keeps it** (known issue 43, fixed 2026-12-10). When a guest
+  signs in (`conversation_adoption`), their memory joins the account's
+  (`merged_memory`), thing by thing:
+  - Each colour, style, material, size kind, room, note and the first name
+    keeps when it was said (`ShopperMemory.said_at`, stamped by `applied`),
+    and so does each one taken back (kept for the newest `MAX_TAKEN_BACK`).
+    The newer word wins - a like, an avoid or a take-back alike; a tie goes to
+    the guest; a thing with no time (kept before times) counts as the older.
+  - Each side's "forget everything" has a time (`forgotten_at`). What the
+    other side said before it stays out: an account forget in another chat
+    after the guest's words drops them, and a guest's forget drops what the
+    account said before it - the account forgets too (its forgets count goes
+    up, so its other chats forget their copies), and the forget waits to be
+    told to their cross-store copy (`forget_to_share`). When the guest forgot
+    last, what the account passed on and was shown goes too (`merged_cart`
+    `guest_forgot_last`).
+  - The moved chat joins it on its next load (`joined_chat`, found by
+    `signed_in_guest`): the account's taste, sizes, notes and name come into
+    the chat, the newer word winning against what the chat said (timed from
+    the guest's record), what the chat said before an account forget leaves
+    it - its messages too, from what the agents read - and its raw words and
+    the room being worked on stay as they are. What
+    the account brought shows as `from_before`, and the next reply - whoever
+    writes it - welcomes them back in one line, once
+    (`known_from_before.just_signed_in`, cleared when a chat reply is saved).
+  It is kept for the account the way the cart is (`ConversationMoves.keep_cart`).
 - **Forgetting.** "Forget that" on a taste value is `remember_taste forget`.
   "Forget everything about me" is `forget_me`, which every agent has (Faysal
   too): the record is deleted when the turn is saved, and this chat's taste,
@@ -106,7 +128,19 @@ they are.
   and liked items stay, and the reply says so. The record keeps a count of
   forgets, and every open chat forgets its own copy when it next loads; a
   forget whose write failed is finished on the chat's next save, and a chat a
-  guest brings in at sign-in counts from the account's forgets, wiping nothing. Notes join it in step 2.
+  guest brings in at sign-in counts from the account's forgets, wiping only
+  what came before a forget it had not heard of. Notes join it in step 2.
+  The chat's messages from before the forget go too, from what the agents
+  read: otherwise an agent reading "I love grey" in the history learnt it
+  again and saved it back, here and to their cross-store copy (found in the
+  sign-in test, 2026-12-10). Each saved message keeps when it was saved
+  (`ConversationMessage.at`) and the summary when its oldest message was said
+  (`ConversationContext.summary_from`); the chat that asked keeps only the
+  exchange that asked, and any other chat - open elsewhere, in another store's
+  forget reaching this one, or brought in at sign-in - drops what was said
+  before the forget as it next loads (`said_since`), the summary with it unless
+  all it holds came after. A message or summary saved before times were kept
+  counts as said before. The shopper's own screen still shows the whole chat.
 - **Just for this one.** "For this one, ignore my usual taste" forgets nothing:
   `search_products` `without_their_taste` sets their taste aside for that
   search and its pages, and it stays saved.
@@ -136,7 +170,7 @@ take the rest, in short sentences, under fixed topics:
   "third floor", not "3rd"), `forget` by place, `first_name`,
   `forget_first_name`. Notes are the shopper's (`CustomerPreferenceState`),
   carried into a new chat like their taste, written back as changes, merged on
-  sign-in (the account's name wins), and wiped by `forget_me`.
+  sign-in (the newer name and note wins), and wiped by `forget_me`.
 - **Only from their own words**, about their home and shopping. Never health
   details beyond what furniture needs, religion, money troubles, or anything
   about other people beyond "elderly mother" / "small kids".

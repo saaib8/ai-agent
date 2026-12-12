@@ -1303,6 +1303,19 @@ MAX_REMEMBERED_TASTE = 12
 with use (docs/same-store-memory-plan.md)."""
 MAX_REMEMBERED_SIZES = 12
 MAX_REMEMBERED_DESIGN = 30
+MAX_TAKEN_BACK = 24
+"""Things they took back ("not beige after all") whose time is kept, the
+newest: so an older word elsewhere never puts one back."""
+MAX_SAID_AT = (
+    6 * MAX_REMEMBERED_TASTE
+    + MAX_REMEMBERED_SIZES
+    + MAX_REMEMBERED_ROOMS
+    + MAX_NOTES
+    + 1
+    + MAX_TAKEN_BACK
+)
+"""Every thing a record can hold - each taste value, size, room, note and the
+name - plus what was taken back: one time each."""
 
 
 class RememberedRoom(BaseModel):
@@ -1369,6 +1382,22 @@ class ShopperMemory(BaseModel):
     """How many times they asked us to forget everything. Kept when all else is
     gone, so a chat opened before the last ask - holding its own copy - knows
     to forget it too (`AgentStateV1.forgets_seen`)."""
+    said_at: dict[str, datetime] = Field(
+        default_factory=dict, max_length=MAX_SAID_AT, exclude_if=lambda v: not v
+    )
+    """When each thing it holds was last said, by what it is about
+    (`services/shopper_record.py` `told_key`: "color:Beige", "size:sofa",
+    "room:living room", "note:pets:two cats", "first_name") - and, for a thing
+    no longer held, when they took it back. When two records meet - a guest
+    signing in, another store's copy - the newest word wins, thing by thing;
+    a thing with no time (kept before times were) counts as the older."""
+    forgotten_at: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """When they last asked us to forget everything, here or - once this store
+    has read it - in another store: anything another record holds from before
+    it is not brought in."""
+    forget_to_share: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """A forget the copy Zory keeps for every store has not yet been told of:
+    told on their next chat turn that carries their sign-in, then cleared."""
 
     @property
     def empty(self) -> bool:
@@ -1377,9 +1406,20 @@ class ShopperMemory(BaseModel):
 
     @property
     def remembers_nothing(self) -> bool:
-        """Nothing they told us, though it may still carry a forget and the
-        signals kept for analytics."""
-        return self.model_copy(update={"forgets": 0, "events": ()}) == ShopperMemory()
+        """Nothing they told us, though it may still carry a forget, the times
+        of what they took back and the signals kept for analytics."""
+        return (
+            self.model_copy(
+                update={
+                    "forgets": 0,
+                    "events": (),
+                    "said_at": {},
+                    "forgotten_at": None,
+                    "forget_to_share": None,
+                }
+            )
+            == ShopperMemory()
+        )
 
 
 class AgentStateV1(BaseModel):
@@ -1493,7 +1533,19 @@ class AgentStateV1(BaseModel):
     """What this shopper had told us in earlier chats in this store, as it
     stood when this chat began - shown to every agent as known from before.
     Their taste and sizes were also put into this chat's own state then; a
-    room becomes this chat's only when they say it is the same room."""
+    room becomes this chat's only when they say it is the same room. A chat a
+    guest brings into their account takes the account's in its place."""
+
+    signed_in_from: str | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+    """The guest this chat belonged to before they signed in mid-chat, until
+    the next chat reply is saved: until then every load joins what the account
+    knows into this chat (`services/shopper_record.py` `joined_chat`), and the
+    chat turn reads their cross-store preferences as a new chat would."""
+    welcome_back: bool = Field(default=False, exclude_if=lambda v: not v)
+    """Set with `signed_in_from` when the account brought something this chat
+    did not know: the next reply welcomes them back, once."""
 
     @model_validator(mode="after")
     def _presented_matches_the_executed_search(self) -> Self:

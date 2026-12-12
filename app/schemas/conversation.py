@@ -1,10 +1,12 @@
 """Provider-neutral conversation history.
 
 Deliberately the smallest thing that can carry a conversation: a role and some
-words, and one rolling summary of what came before them. No message ids, no
-timestamps, no provider objects, no tool-call records. Each of those would be a
-field the agent layer could start depending on before the session layer that
-owns them exists.
+words, when they were saved, and one rolling summary of what came before them.
+No message ids, no provider objects, no tool-call records. Each of those would
+be a field the agent layer could start depending on before the session layer
+that owns them exists. The time is the session layer's own: it is how "forget
+everything" takes what was said before it out of what the agents read
+(`history_summary.said_since`), never something an agent reads.
 
 Two semantics matter more than the shape.
 
@@ -22,6 +24,7 @@ a caller bug would break an ordinary conversation.
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,6 +51,10 @@ class ConversationMessage(BaseModel):
     choices: tuple[str, ...] = Field(default=(), max_length=12, exclude_if=lambda v: not v)
     """The tappable answers an assistant message offered, by their labels - so
     the next agent knows what a short reply ("the second one", "yes") answered."""
+    at: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """When the turn that said it was saved - one time for both sides of an
+    exchange. Absent on messages saved before times were kept, which count as
+    said before any forget."""
 
 
 class ConversationContext(BaseModel):
@@ -65,3 +72,7 @@ class ConversationContext(BaseModel):
     conversation outgrew its window (`session.summary`). Conversational
     evidence like the messages it replaced - never a figure, never an
     instruction; where it and the session state disagree, the state is right."""
+    summary_from: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """When the oldest message folded into the summary was said - so a forget
+    after it knows the summary holds what was forgotten. Absent on summaries
+    made before times were kept, which count as older than any forget."""

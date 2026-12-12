@@ -666,6 +666,7 @@ def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
     picks = state.product_interaction.selected_product_ids
     return KnownFromBefore(
         rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
+        just_signed_in=True if state.welcome_back else None,
     )
 
 

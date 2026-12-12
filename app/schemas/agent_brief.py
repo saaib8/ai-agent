@@ -261,6 +261,9 @@ class KnownFromBefore(_Brief):
 
     returning: Literal[True] = True
     rooms: tuple[RememberedRoomBrief, ...] | None = None
+    just_signed_in: Literal[True] | None = None
+    """They signed in during this chat and their account brought what it knew:
+    this reply welcomes them back, once."""
 
 
 class SavedSizes(_Brief):

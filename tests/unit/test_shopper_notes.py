@@ -6,6 +6,7 @@ ranking the cards."""
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from app.agents.views import session_brief
@@ -162,17 +163,22 @@ def test_forgetting_everything_takes_notes_and_name_too() -> None:
 
     assert forgotten.customer_preferences.notes == ()
     assert forgotten.customer_preferences.first_name is None
-    assert applied(state.from_before, turn_changes(state, forgotten)) == ShopperMemory(forgets=1)
+    record = applied(state.from_before, turn_changes(state, forgotten))
+    assert (record.notes, record.first_name, record.forgets) == ((), None, 1)
+    assert record.remembers_nothing
 
 
-def test_a_guest_who_signs_in_brings_their_notes_and_the_account_keeps_its_name() -> None:
-    account = ShopperMemory(notes=(RENTED,), first_name="Huda")
-    guest = ShopperMemory(notes=(CATS, RENTED), first_name="H")
+def test_a_guest_who_signs_in_brings_their_notes_and_the_newer_name_wins() -> None:
+    earlier, later = datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 2, tzinfo=UTC)
+    account = ShopperMemory(notes=(RENTED,), first_name="Huda", said_at={"first_name": later})
+    guest = ShopperMemory(notes=(CATS, RENTED), first_name="H", said_at={"first_name": earlier})
 
     merged = merged_memory(account, guest)
 
-    assert merged.notes == (CATS, RENTED)
+    assert {n.key() for n in merged.notes} == {CATS.key(), RENTED.key()}
     assert merged.first_name == "Huda"
+    renamed = guest.model_copy(update={"said_at": {"first_name": later + timedelta(days=1)}})
+    assert merged_memory(account, renamed).first_name == "H"
 
 
 async def test_a_committed_note_reaches_their_next_chat() -> None:
@@ -383,7 +389,9 @@ async def test_forgetting_in_one_chat_reaches_a_chat_already_open() -> None:
     await commit_state(
         _typed(sessions), store_id=STORE, session_id=CHAT, loaded=reopened, state=state
     )
-    assert sessions.memories[(STORE, SHOPPER)] == ShopperMemory(first_name="Huda", forgets=1)
+    record = sessions.memories[(STORE, SHOPPER)]
+    assert (record.first_name, record.forgets) == ("Huda", 1)
+    assert record.forgotten_at is not None
 
     again = await load_for_turn(
         _typed(sessions), store_id=STORE, session_id=other, expected_revision=1

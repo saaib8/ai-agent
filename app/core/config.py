@@ -659,6 +659,33 @@ class VisualizationSettings(BaseModel):
         return self
 
 
+class TypeProfileSettings(BaseModel):
+    """Profiles of live product types no reviewed file names, written by a
+    model at runtime (`app/services/type_profiles.py`, CLAUDE.md 14.1).
+
+    Kept in Redis for `ttl_s`, renewed at every vocabulary check that still
+    finds the type live - so a type's profile stays the same while it is sold
+    and leaves on its own `ttl_s` after its last product goes. A type with no
+    profile gets one at a later check, at most `per_refresh` a check, never at
+    startup; until then it has only its own name and family."""
+
+    enabled: bool = True
+    model: str | None = Field(default=None, min_length=1)
+    """Absent: the platform's own model (`llm.model`)."""
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = "low"
+    timeout_s: float = Field(default=45.0, gt=0, le=180)
+    """One profile's model call; past it the type is tried again later."""
+    ttl_s: int = Field(default=30 * 24 * 3600, ge=3600)
+    """How long a profile outlives the last check that found its type live."""
+    per_refresh: int = Field(default=12, ge=0, le=100)
+    """New profiles written at most in one check; 0 writes none and only keeps
+    those already written."""
+    concurrency: int = Field(default=4, ge=1, le=16)
+    retry_after_s: int = Field(default=3600, ge=60)
+    """A type whose profile could not be written - or that another process is
+    writing - is not tried again before this."""
+
+
 class VocabularySettings(BaseModel):
     """The vocabulary, read from the database (CLAUDE.md 14.1).
 
@@ -672,6 +699,12 @@ class VocabularySettings(BaseModel):
     refresh_every_s: float = Field(default=300.0, gt=0)
     startup_wait_s: float = Field(default=120.0, gt=0)
     retry_every_s: float = Field(default=5.0, gt=0)
+    observed_types_max: int = Field(default=300, ge=0)
+    """Product types read from the products beyond the tables, at most - a
+    family and type the pipeline filed a product under because none of the
+    families could hold it (`ObservedRow`). The most stocked come first; 0 reads
+    none, and the vocabulary is the tables alone."""
+    type_profiles: TypeProfileSettings = TypeProfileSettings()
 
 
 class RoomFormSettings(BaseModel):
@@ -1114,6 +1147,41 @@ class SallaSettings(BaseModel):
     Off, what the widget sends is ignored and our cart stays our own record."""
 
 
+class ShopperPreferencesSettings(BaseModel):
+    """A verified shopper's preferences, kept by Zory and carried across
+    stores (`services/cross_store_preferences.py`, docs/cross-store-preferences.md).
+
+    On by default, needing no setting of its own: it uses the platform host the
+    finder uses. A new chat reads the shopper's preferences with their
+    forwarded widget token; what a turn changes waits in Redis and is saved for
+    many shoppers at once. Where the platform has no such routes yet, every call
+    is refused, logged, and the chat goes on with this store's own memory.
+    `enabled=false` switches it off.
+    """
+
+    enabled: bool = True
+    zory_base_url: str | None = Field(default=None, min_length=1)
+    """The Zory API host. None uses `furniture_finder.zory_base_url`: the
+    same platform, so one setting is enough."""
+    timeout_s: float = Field(default=3.0, gt=0, le=30)
+    """A new chat waits for its read at most this long; past it the chat goes
+    on with this store's own memory."""
+    flush_every_s: int = Field(default=300, ge=10, le=3600)
+    """How long a change waits in Redis at most before it is saved."""
+    flush_at_pending: int = Field(default=500, ge=1, le=500)
+    """Saved sooner once this many shoppers are waiting - and never more
+    than this many in one request (the platform takes at most 500)."""
+    check_every_s: float = Field(default=10.0, gt=0, le=300)
+    """How often the waiting count is looked at."""
+    pending_ttl_s: int = Field(default=7 * 24 * 3600, ge=3600)
+    """A change the platform never took is given up after this long."""
+    flush_timeout_s: float = Field(default=20.0, gt=0, le=120)
+    """One save of many shoppers waits for the platform at most this long."""
+    retry_read_after_s: int = Field(default=60, ge=0, le=3600)
+    """A read or forget the platform did not answer is asked again on a later
+    turn, at most this often - nothing is saved until it is answered."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix=ENV_PREFIX,
@@ -1147,6 +1215,8 @@ class Settings(BaseSettings):
     # Optional for the same reason: without it the finder routes refuse and
     # everything else is unaffected.
     furniture_finder: FurnitureFinderSettings | None = None
+    # Off by default: a verified shopper's preferences carried across stores.
+    shopper_preferences: ShopperPreferencesSettings = ShopperPreferencesSettings()
     # And again: without it the agent never looks in the store's documents.
     store_knowledge: StoreKnowledgeSettings | None = None
     # And again: without it Faysal has no order tools and says orders are not

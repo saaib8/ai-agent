@@ -306,8 +306,11 @@ The approved V1 commerce taxonomy defines the `commerce_category` ->
 authoritative vocabulary of product types for both product data and query
 understanding.
 
-Nothing - neither a classifier nor a conversational model - may introduce a new
-category or subcategory at runtime. See section 14.
+The conversational model never introduces a new category or subcategory. The
+product-data pipeline may: when none of the families can hold a product (a pen,
+a drill), it files the product under a family and type it proposes itself, and
+the vocabulary reads that pair from the products at runtime (section 14.1). See
+section 14.
 
 `seating_capacity` is numeric capacity only when explicitly known; a sofa with
 unknown capacity is `NULL`. Never guess it, and never infer it from appearance
@@ -453,6 +456,26 @@ Reviewed domain data, loaded and validated at startup:
 
 `app/taxonomy/briefs_v1.yaml` is kept but no longer loaded; only its question
 kinds (`BriefQuestionKind`) are still imported.
+
+**A type none of these files names gets a profile written by a model**
+(`app/services/type_profiles.py`, instructions `app/prompts/type_profile/v1.py`):
+its Arabic name and its family's (used only while the tables give none), the
+types of its family it compares with, up to six types offered beside it with
+their chip words, the one room it belongs to, bought once, flat, and - for a
+seating type - one seat or several. The files are never edited: the profile is
+folded in beside them (`app/taxonomy/type_profiles.py`), only for that type - it
+may join a reviewed compare family, but a reviewed type never moves and never
+gains a companion, room or seat count - and every value is checked against the
+live vocabulary each time, what no longer holds left out and logged. Profiles
+live in Redis (`zory:vocabulary:type_profile:{instructions}:{family}:{type}`)
+with a rolling expiry (`vocabulary.type_profiles.ttl_s`, 30 days): every
+vocabulary check that finds the type live renews it, so a type keeps the same
+profile while it is sold and its profile leaves on its own after its last
+product goes. Missing ones are written at checks, never at startup - at most
+`per_refresh` a check, those still without Arabic first, one process each
+(`:claim`) - and carried in the vocabulary's tables, so a new profile is a new
+version. Redis that cannot be read keeps the profiles in use. New instructions
+(a new `VERSION`) write new profiles the same gradual way.
 
 ### 10.1 A whole room (Nora)
 
@@ -1463,7 +1486,15 @@ Requirements:
   saved after every good read); during a check, or a change that clashes with
   a reviewed file, the vocabulary in use stays. Only a first start with no
   database and no copy waits (`vocabulary.startup_wait_s`) and then fails. Only
-  the tables and the waiting list are read, never the products. Its
+  the tables and the waiting list are read - and, beyond them, the family and
+  type pairs live products carry that no table names (`ObservedRow`, at most
+  `vocabulary.observed_types_max`, most stocked first, 0 for none): kinds the
+  pipeline filed a product under because no family could hold it. Those are
+  live like any type, in English until they have a row; a placeholder
+  ("other"), a non-slug, or a type the tables file under another family is left
+  out. Names only - no product, price or count is read. The types no
+  reviewed file names also carry their model-written profiles (section 10),
+  read beside the tables. Its
   version is a fingerprint of what was read (`db-...`), so the caches keyed by
   it (the store's shelf) change exactly when the vocabulary does; a kept
   cross-sell plan is keyed by Nora's instructions alone, since the vocabulary
@@ -2075,10 +2106,24 @@ never puts back what they changed since. A new chat starts with their taste and
 sizes in its own state and the record as `from_before`, shown to every agent as
 `known_from_before`; a room becomes the chat's room only when they say it is the
 same one (`use_room_from_before`), and its budget only once they confirm it. A
-guest who signs in brings theirs, the account's own values winning. "Forget
+guest who signs in brings theirs (known issue 43): each colour, style, material,
+size kind, room, note and the name keeps when it was said (`said_at`), and
+the newer word wins, a thing with no time counting as the older; what either
+side said before the other's "forget everything" stays out, and a guest's
+forget forgets the account too, here and in their cross-store copy. The chat
+they bring joins what the account knows on its next load, reads their
+cross-store copy, and its next reply welcomes them back once
+(`known_from_before.just_signed_in`). "Forget
 everything about me" is `forget_me` (every agent): the record is deleted when
 the turn is saved, and this chat's taste, sizes, record and what they passed on
-or were shown go with it - their cart and liked items stay. What they tell us
+or were shown go with it - their cart and liked items stay. What was said before
+it leaves what the agents read (each saved message keeps when it was saved,
+`ConversationMessage.at`; the summary when its oldest message was,
+`summary_from`): this chat keeps only the exchange that asked, and a chat open
+elsewhere, or one brought in at sign-in, drops what it said before the forget as
+it next loads (`history_summary.said_since`), so an agent never learns the
+forgotten again from old messages. The shopper's own screen keeps the whole
+chat; a message saved before times were kept counts as said before. What they tell us
 about their home and life - who lives there, the home, practical needs, other
 likes, the delivery city - is kept as short notes in their own words
 (`note_about_them`, every agent; no figures), with their first name: shown to
@@ -2959,7 +3004,10 @@ keeps a cart of its own.
   overwritten, and asked twice the chat is already moved. The guest's cart
   joins the account's after its own lines, a product in both keeping the larger
   quantity, so every account chat loads it; their likes follow the
-  account's, each once.
+  account's, each once. When the guest said "forget everything" after the
+  account's last forget, what the account passed on and was shown goes too.
+  Their memory joins the account's the newest-wins way (19), and the moved
+  chat joins it on its next load.
 - **Which room each product is for is known only from a fact, never from its
   kind** - a sofa may be for a bedroom (`ProductInteractionState.pick_rooms`,
   `app/services/room_cart.py`). A product gets a room when the customer says it
