@@ -43,9 +43,7 @@ def _row(product_id: int, *, unit: str | None = "cm") -> ProductRow:
         image_url=f"https://example.test/{product_id}.jpg",
         product_url=f"https://example.test/{product_id}",
         visual_category="3-seater-sofa",
-        commerce=CommerceClassification(
-            category="seating", subcategory="sofa", seating_capacity=3
-        ),
+        commerce=CommerceClassification(category="seating", subcategory="sofa", seating_capacity=3),
         dimensions=RawDimensions(
             length=Decimal("90"), width=Decimal("220"), height=Decimal("85"), unit=unit
         ),
@@ -70,15 +68,11 @@ class RecordingRepository:
         limit: int,
         **resolved: Any,
     ) -> list[ProductRow]:
-        self.calls.append(
-            {"request": request, "context": context, "limit": limit, **resolved}
-        )
+        self.calls.append({"request": request, "context": context, "limit": limit, **resolved})
         return self.rows[:limit]
 
 
-def _service(
-    repository: RecordingRepository, **settings: int
-) -> ProductDiscoveryService:
+def _service(repository: RecordingRepository, **settings: int) -> ProductDiscoveryService:
     return ProductDiscoveryService(
         cast(ProductRepository, repository),
         load_taxonomy(),
@@ -107,9 +101,7 @@ async def test_an_unapproved_subcategory_fails_before_any_query() -> None:
 
     with pytest.raises(UnknownCommerceSubcategoryError):
         await _service(repository).search(
-            ProductSearchRequest(
-                commerce_category="seating", commerce_subcategory="luxury-couch"
-            ),
+            ProductSearchRequest(commerce_category="seating", commerce_subcategory="luxury-couch"),
             CONTEXT,
         )
 
@@ -121,9 +113,7 @@ async def test_a_subcategory_under_the_wrong_category_fails_before_any_query() -
 
     with pytest.raises(UnknownCommerceSubcategoryError):
         await _service(repository).search(
-            ProductSearchRequest(
-                commerce_category="lighting", commerce_subcategory="sofa"
-            ),
+            ProductSearchRequest(commerce_category="lighting", commerce_subcategory="sofa"),
             CONTEXT,
         )
 
@@ -136,9 +126,7 @@ async def test_superseded_tokens_never_reach_sql(superseded: str) -> None:
 
     with pytest.raises(UnknownCommerceSubcategoryError):
         await _service(repository).search(
-            ProductSearchRequest(
-                commerce_category="seating", commerce_subcategory=superseded
-            ),
+            ProductSearchRequest(commerce_category="seating", commerce_subcategory=superseded),
             CONTEXT,
         )
 
@@ -273,8 +261,13 @@ async def test_candidates_expose_no_internal_fields() -> None:
     payload = result.candidates[0].model_dump()
 
     for forbidden in (
-        "store_id", "pinecone_id", "file_id", "is_active",
-        "visual_category", "category", "uuid",
+        "store_id",
+        "pinecone_id",
+        "file_id",
+        "is_active",
+        "visual_category",
+        "category",
+        "uuid",
     ):
         assert forbidden not in payload, forbidden
 

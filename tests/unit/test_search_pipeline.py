@@ -234,6 +234,19 @@ async def test_the_limit_never_reaches_the_pool() -> None:
     assert result.grounding.presented_count == 1
 
 
+async def test_a_chat_search_shows_its_own_number_above_the_configured_one() -> None:
+    """Show more (docs/show-more-plan.md): 9 found where every list shows 5,
+    while a room piece's lower number still only lowers it."""
+    depths = dict.fromkeys(range(1, 21), 0)
+    pipeline = _pipeline(FakeRelaxation(depths), FakeRanking(), FakeHydration(), limit=5)
+
+    chat = await pipeline.execute(_resolved(), CONTEXT, show_up_to=9)
+    room = await pipeline.execute(_resolved(), CONTEXT, presentation_limit=9)
+
+    assert chat.grounding.presented_count == 9
+    assert room.grounding.presented_count == 5
+
+
 # ── identity of ids and grounding ══════════════════════════════════════════
 
 

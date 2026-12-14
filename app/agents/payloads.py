@@ -15,6 +15,7 @@ from app.schemas.bundle_presentation import GroundedBundlePresentation
 from app.schemas.comparison import ProductComparisonResult
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct, SearchExecutionGrounding
+from app.schemas.product_form import ProductForm
 from app.schemas.room_form import RoomForm
 from app.schemas.seating_solution import SeatingSolution
 from app.schemas.store_knowledge import StoreKnowledgeGrounding
@@ -40,9 +41,9 @@ class GridChip(_Payload):
 
 class SearchShown(_Payload):
     grounding: SearchExecutionGrounding
-    more_options: bool = True
-    """False for a list with nothing more to page through - Salman's grid of one
-    product per kind, whose kind chips are how to see more of any one."""
+    shown_first: int | None = None
+    """A product search in the chat: how many cards the screen shows first,
+    Show more revealing as many more each tap. None: all at once."""
     kind_cards: bool = False
     """True for that grid: each card stands for its kind, drawn small - an image
     and the kind's name - and a tap opens that kind's page."""
@@ -80,6 +81,13 @@ class RenderShown(_Payload):
     """One product staged in a room of its own - the picture this turn made."""
 
     render: RoomRenderPresentation
+
+
+class ProductFormShown(_Payload):
+    """The product form Sara showed: drawn beneath her reply, whatever else the
+    turn shows (docs/product-form-plan.md)."""
+
+    form: ProductForm
 
 
 class RoomFormShown(_Payload):

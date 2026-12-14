@@ -329,10 +329,6 @@ def test_the_derived_view_is_not_a_stored_field() -> None:
 # ── the model-facing view ───────────────────────────────────────────────────
 
 
-
-
-
-
 # ── model authority ─────────────────────────────────────────────────────────
 
 

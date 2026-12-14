@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from app.agents.context import ToolContext
 from app.agents.facts import brief_product, cart_brief, next_size_facts, plain
 from app.agents.figures import figure_table, shown
+from app.agents.operations.search import SearchRunner
 from app.agents.services import AgentServices
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
@@ -39,6 +40,7 @@ from app.schemas.agent_brief import (
     PlannedKindBrief,
     PlanRoomBrief,
     RememberedBudget,
+    RememberedKindBudgetBrief,
     RememberedRoomBrief,
     RoomBrief,
     RoomInDoubt,
@@ -91,6 +93,24 @@ async def turn_view(
 ) -> dict[str, Any]:
     """The session brief as the agents read it this turn."""
     return (await session_brief(services, state, context)).context()
+
+
+def _cards_shown_first(state: AgentStateV1, services: AgentServices) -> int | None:
+    """How many of the cards on screen show first: only while the list on
+    screen is a chat search's that shows a few at a time and holds more."""
+    search = state.active_search
+    interaction = state.product_interaction
+    runner: SearchRunner | None = getattr(services, "search", None)
+    shown_first = runner.shown_first if runner is not None else None
+    if (
+        shown_first is None
+        or search is None
+        or not search.in_threes
+        or interaction.presented_search_revision != search.revision
+        or len(interaction.presented_product_ids) <= shown_first
+    ):
+        return None
+    return shown_first
 
 
 async def session_brief(
@@ -162,6 +182,7 @@ async def session_brief(
         rooms_store_cannot_design=cannot_design or None,
         catalog_unavailable=unavailable or None,
         cards_on_screen=numbered(interaction.presented_product_ids),
+        cards_shown_first=_cards_shown_first(state, services),
         comparison_columns=numbered(interaction.compared_product_ids) or None,
         in_focus=(brief_product(by_id[focused], None, arabic=arabic) if focused in by_id else None),
         cart=cart_brief(products, state, room_names(state, ReplyLanguage.EN), arabic=arabic),
@@ -375,6 +396,17 @@ def _budgets(state: AgentStateV1) -> tuple[Budget, ...]:
                 at_most=_money(room.budget.max_amount),
             )
         )
+    for saved in state.customer_preferences.measurements_by_type:
+        if saved.price is not None:
+            found.append(
+                Budget(
+                    applies_to="kind",
+                    kind=customer_words(saved.commerce_subcategory),
+                    currency=saved.price.currency,
+                    at_least=_money(saved.price.min_amount),
+                    at_most=_money(saved.price.max_amount),
+                )
+            )
     seating = state.seating_offer
     if seating is not None and seating.budget_amount is not None and seating.currency:
         found.append(
@@ -647,6 +679,16 @@ def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
     picks = state.product_interaction.selected_product_ids
     return KnownFromBefore(
         rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
+        budgets=tuple(
+            RememberedKindBudgetBrief(
+                kind=customer_words(b.kind),
+                currency=b.budget.currency,
+                at_least=_money(b.budget.min_amount),
+                at_most=_money(b.budget.max_amount),
+            )
+            for b in record.budgets
+        )
+        or None,
         just_signed_in=True if state.welcome_back else None,
     )
 
@@ -701,6 +743,7 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
             size_pair=_pair(saved.planar_dimensions),
         )
         for saved in state.customer_preferences.measurements_by_type
+        if saved.has_sizes
     )
 
 

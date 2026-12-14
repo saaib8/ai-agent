@@ -34,6 +34,7 @@ from typing import Any
 from app.schemas.acquisition import BundleAcquisition
 from app.schemas.agent_state import (
     MAX_NOTES,
+    MAX_REMEMBERED_BUDGETS,
     MAX_REMEMBERED_DESIGN,
     MAX_REMEMBERED_ROOMS,
     MAX_REMEMBERED_SIZES,
@@ -42,6 +43,7 @@ from app.schemas.agent_state import (
     AgentStateV1,
     ChatSignal,
     CustomerPreferenceState,
+    RememberedKindBudget,
     RememberedRoom,
     RoomProjectState,
     SavedMeasurements,
@@ -97,6 +99,10 @@ class MemoryChanges:
     taste: tuple[TasteChange, ...] = ()
     sizes_given: tuple[SavedMeasurements, ...] = ()
     sizes_dropped: tuple[str, ...] = ()
+    budgets_given: tuple[RememberedKindBudget, ...] = ()
+    budgets_dropped: tuple[str, ...] = ()
+    """Budgets given or changed for a kind, and kinds whose budget they
+    dropped - kept to be said back, never applied in a later chat."""
     rooms: tuple[RoomChange, ...] = ()
     notes_added: tuple[ShopperNote, ...] = ()
     notes_gone: frozenset[tuple[str, str]] = frozenset()
@@ -120,6 +126,8 @@ class MemoryChanges:
             or self.taste
             or self.sizes_given
             or self.sizes_dropped
+            or self.budgets_given
+            or self.budgets_dropped
             or self.rooms
             or self.notes_added
             or self.notes_gone
@@ -131,6 +139,7 @@ class MemoryChanges:
 def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
     """What this turn changed of what a shopper's record keeps."""
     sizes_given, sizes_dropped = _size_changes(before, after)
+    budgets_given, budgets_dropped = _budget_changes(before, after)
     was, now = before.customer_preferences, after.customer_preferences
     had = {n.key() for n in was.notes}
     has = {n.key() for n in now.notes}
@@ -140,6 +149,8 @@ def turn_changes(before: AgentStateV1, after: AgentStateV1) -> MemoryChanges:
         taste=_taste_changes(was, now),
         sizes_given=sizes_given,
         sizes_dropped=sizes_dropped,
+        budgets_given=budgets_given,
+        budgets_dropped=budgets_dropped,
         rooms=_room_changes(before, after),
         notes_added=tuple(n for n in now.notes if n.key() not in had),
         notes_gone=frozenset(had - has),
@@ -191,6 +202,10 @@ def _written(base: ShopperMemory, changes: MemoryChanges, events_kept: int) -> S
         )
         kept = tuple(s for s in base.sizes if s.commerce_subcategory not in replaced)
         fields["sizes"] = (*kept, *changes.sizes_given)[-MAX_REMEMBERED_SIZES:]
+    if changes.budgets_given or changes.budgets_dropped:
+        replaced = {b.kind for b in changes.budgets_given} | set(changes.budgets_dropped)
+        kept_budgets = tuple(b for b in base.budgets if b.kind not in replaced)
+        fields["budgets"] = (*kept_budgets, *changes.budgets_given)[-MAX_REMEMBERED_BUDGETS:]
     if changes.rooms:
         rooms = list(base.rooms)
         for change in changes.rooms:
@@ -230,6 +245,8 @@ def _stamped(
         taken_back |= {taste_key(family, v) for v in taste.gone}
     said |= {size_key(s.commerce_subcategory) for s in changes.sizes_given}
     taken_back |= {size_key(kind) for kind in changes.sizes_dropped}
+    said |= {budget_key(b.kind) for b in changes.budgets_given}
+    taken_back |= {budget_key(kind) for kind in changes.budgets_dropped}
     said |= {room_told_key(change.room) for change in changes.rooms}
     said |= {note_key(n) for n in changes.notes_added}
     taken_back |= {_note_key_of(topic, words) for topic, words in changes.notes_gone}
@@ -306,7 +323,11 @@ def starting_chat(state: AgentStateV1, record: ShopperMemory | None) -> AgentSta
             "semantic_preferences": (*own.semantic_preferences, *likes),
             "measurements_by_type": (
                 *own.measurements_by_type,
-                *(s for s in record.sizes if s.commerce_subcategory not in kinds),
+                *(
+                    sized
+                    for s in record.sizes
+                    if s.commerce_subcategory not in kinds and (sized := sizes_only(s)) is not None
+                ),
             ),
             "avoid_colours": avoided(
                 AttributeFamily.COLOR, own.avoid_colours, record.avoid_colours
@@ -485,6 +506,10 @@ def size_key(kind: str) -> str:
     return f"size:{kind}"
 
 
+def budget_key(kind: str) -> str:
+    return f"budget:{kind}"
+
+
 def room_told_key(words: str) -> str:
     return f"room:{room_key(words)}"
 
@@ -513,6 +538,8 @@ def told_of(record: ShopperMemory | None) -> dict[str, Told]:
                 put(taste_key(family, value), (side, value), place)
     for place, size in enumerate(record.sizes):
         put(size_key(size.commerce_subcategory), size, place)
+    for place, budget in enumerate(record.budgets):
+        put(budget_key(budget.kind), budget, place)
     for place, room in enumerate(record.rooms):
         put(room_told_key(room.room), room, place)
     for place, note in enumerate(record.notes):
@@ -552,6 +579,7 @@ def record_with(
             held.update(chosen)
     for prefix, name, limit in (
         ("size:", "sizes", MAX_REMEMBERED_SIZES),
+        ("budget:", "budgets", MAX_REMEMBERED_BUDGETS),
         ("room:", "rooms", MAX_REMEMBERED_ROOMS),
         ("note:", "notes", MAX_NOTES),
     ):
@@ -653,8 +681,10 @@ def _chat_told(state: AgentStateV1, guest: ShopperMemory | None) -> dict[str, To
             put(taste_key(family, value), ("liked", value), place)
         for place, value in enumerate(getattr(preferences, avoided)):
             put(taste_key(family, value), ("avoided", value), place)
-    for place, size in enumerate(preferences.measurements_by_type):
+    for place, size in enumerate(_sizes_by_kind(preferences).values()):
         put(size_key(size.commerce_subcategory), size, place)
+    for place, budget in enumerate(_budgets_by_kind(preferences).values()):
+        put(budget_key(budget.kind), budget, place)
     for place, note in enumerate(preferences.notes):
         put(note_key(note), note, place)
     if preferences.first_name:
@@ -708,9 +738,13 @@ def _preferences_holding(
         )
     sizes = {key: t.value for key, t in ordered if key.startswith("size:")}
     own_kinds = [size_key(s.commerce_subcategory) for s in own.measurements_by_type]
-    fields["measurements_by_type"] = (
-        *(sizes[key] for key in own_kinds if key in sizes),
-        *(size for key, size in sizes.items() if key not in own_kinds),
+    fields["measurements_by_type"] = _with_chat_budgets(
+        (
+            *(sizes[key] for key in own_kinds if key in sizes),
+            *(size for key, size in sizes.items() if key not in own_kinds),
+        ),
+        own,
+        told,
     )
     notes = {key: t.value for key, t in ordered if key.startswith("note:")}
     own_notes = [note_key(n) for n in own.notes]
@@ -721,6 +755,46 @@ def _preferences_holding(
     first_name = told.get(FIRST_NAME_KEY)
     fields["first_name"] = first_name.value if first_name is not None else None
     return CustomerPreferenceState.model_validate({**dict(own), **fields})
+
+
+def _with_chat_budgets(
+    sizes: tuple[SavedMeasurements, ...],
+    own: CustomerPreferenceState,
+    told: Mapping[str, Told],
+) -> tuple[SavedMeasurements, ...]:
+    """The sizes joined at sign-in, each kind keeping the budget this chat gave
+    it - only where that budget survived the join (`told`: the newest word
+    wins, nothing from before a forget) - and never a size of this chat's that
+    did not."""
+    budgets = {
+        kind: budget
+        for kind, budget in _budgets_by_kind(own).items()
+        if (kept := told.get(budget_key(kind))) is not None and _same(kept.value, budget)
+    }
+    strengths = {s.commerce_subcategory: s for s in own.measurements_by_type}
+
+    def priced(kind: str) -> dict[str, Any]:
+        return {
+            "price": budgets[kind].budget,
+            "price_min_strength": strengths[kind].price_min_strength,
+            "price_max_strength": strengths[kind].price_max_strength,
+        }
+
+    kept_sizes = tuple(
+        size.model_copy(update=priced(size.commerce_subcategory))
+        if size.commerce_subcategory in budgets
+        else size
+        for size in sizes
+    )
+    sized = {s.commerce_subcategory for s in sizes}
+    return (
+        *kept_sizes,
+        *(
+            SavedMeasurements(commerce_subcategory=kind, **priced(kind))
+            for kind in budgets
+            if kind not in sized
+        ),
+    )
 
 
 def _known_from_before(
@@ -806,14 +880,55 @@ def _taste_changes(
     return tuple(changes)
 
 
+def sizes_only(saved: SavedMeasurements) -> SavedMeasurements | None:
+    """A kind's saved sizes without its budget: a budget is kept for this chat
+    only and never carried into the next (CLAUDE.md 13.5). None when the kind
+    has a budget and no sizes."""
+    if not saved.has_sizes:
+        return None
+    return saved.model_copy(
+        update={"price": None, "price_min_strength": None, "price_max_strength": None}
+    )
+
+
+def _sizes_by_kind(preferences: CustomerPreferenceState) -> dict[str, SavedMeasurements]:
+    return {
+        sized.commerce_subcategory: sized
+        for saved in preferences.measurements_by_type
+        if (sized := sizes_only(saved)) is not None
+    }
+
+
 def _size_changes(
     before: AgentStateV1, after: AgentStateV1
 ) -> tuple[tuple[SavedMeasurements, ...], tuple[str, ...]]:
     """Sizes given or changed for a kind, and kinds whose sizes they dropped
     ("any size is fine" sticks)."""
-    was = {s.commerce_subcategory: s for s in before.customer_preferences.measurements_by_type}
-    now = {s.commerce_subcategory: s for s in after.customer_preferences.measurements_by_type}
+    was = _sizes_by_kind(before.customer_preferences)
+    now = _sizes_by_kind(after.customer_preferences)
     given = tuple(s for kind, s in now.items() if was.get(kind) != s)
+    dropped = tuple(kind for kind in was if kind not in now)
+    return given, dropped
+
+
+def _budgets_by_kind(preferences: CustomerPreferenceState) -> dict[str, RememberedKindBudget]:
+    return {
+        saved.commerce_subcategory: RememberedKindBudget(
+            kind=saved.commerce_subcategory, budget=saved.price
+        )
+        for saved in preferences.measurements_by_type
+        if saved.price is not None
+    }
+
+
+def _budget_changes(
+    before: AgentStateV1, after: AgentStateV1
+) -> tuple[tuple[RememberedKindBudget, ...], tuple[str, ...]]:
+    """Budgets given or changed for a kind this turn, and kinds whose budget
+    they dropped ("price doesn't matter")."""
+    was = _budgets_by_kind(before.customer_preferences)
+    now = _budgets_by_kind(after.customer_preferences)
+    given = tuple(b for kind, b in now.items() if was.get(kind) != b)
     dropped = tuple(kind for kind in was if kind not in now)
     return given, dropped
 

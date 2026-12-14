@@ -691,6 +691,14 @@ class RoomFormSettings(BaseModel):
     """How many of the store's looks are offered as chips."""
 
 
+class ProductFormSettings(BaseModel):
+    """Sara's product form (docs/product-form-plan.md). Its options, sizes and
+    budget come from the store's own data; only how many options a question
+    shows is set here."""
+
+    max_options: int = Field(default=10, ge=2, le=20)
+
+
 class CatalogSettings(BaseModel):
     """Browsing the store's catalog and rendering a room from what was picked.
 
@@ -877,6 +885,16 @@ class CustomerAgentSettings(BaseModel):
     max_likes: int = Field(default=20, ge=2, le=50)
     """How many products the liked list keeps. Past this the oldest like is
     let go: a like is a taste signal, not a commitment to keep."""
+
+    search_fetch: int = Field(default=9, ge=1, le=50)
+    """How many products a product search in the chat finds (Sara's
+    `search_products` and its pages): shown `search_shown_first` at a time,
+    Show more revealing the rest (docs/show-more-plan.md). Never filled up by
+    widening: relaxation's target is its own (`relaxation.target_candidates`)."""
+
+    search_shown_first: int = Field(default=3, ge=1, le=50)
+    """How many of a chat search's cards show first, and how many more each
+    Show more reveals. At most `search_fetch`."""
 
     presentation_limit: int | None = Field(default=None, ge=1)
     """How many products one turn shows, applied only after ranking.
@@ -1196,6 +1214,7 @@ class Settings(BaseSettings):
     floor_plan: FloorPlanSettings | None = None
     catalog: CatalogSettings = CatalogSettings()
     room_form: RoomFormSettings = RoomFormSettings()
+    product_form: ProductFormSettings = ProductFormSettings()
     vocabulary: VocabularySettings = VocabularySettings()
     products: ProductDataSettings = ProductDataSettings()
     salla: SallaSettings = SallaSettings()
@@ -1309,6 +1328,14 @@ class Settings(BaseSettings):
             )
         if self.azure_openai_endpoint is not None:
             azure_v1_base(self.azure_openai_endpoint)
+        return self
+
+    @model_validator(mode="after")
+    def _search_shows_what_it_finds(self) -> Settings:
+        """A chat search cannot show more first than it finds."""
+        agent = self.customer_agent
+        if agent.search_shown_first > agent.search_fetch:
+            raise ValueError("customer_agent search_shown_first cannot exceed search_fetch")
         return self
 
     @model_validator(mode="after")

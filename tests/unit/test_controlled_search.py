@@ -200,9 +200,7 @@ async def test_the_request_sequence_follows_the_policy_order() -> None:
         (c["request"].seating_capacity.min_capacity, c["request"].seating_capacity.max_capacity)
         for c in fake.calls
     ]
-    assert ceilings == [
-        Decimal("5000"), Decimal("5500.00"), Decimal("6000.00"), Decimal("6000.00")
-    ]
+    assert ceilings == [Decimal("5000"), Decimal("5500.00"), Decimal("6000.00"), Decimal("6000.00")]
     assert seats == [(4, 4), (4, 4), (4, 4), (3, 5)]
 
 
@@ -365,9 +363,7 @@ async def test_an_unsupported_requirement_cannot_enter_relaxation() -> None:
 
 async def test_a_clarification_cannot_enter_relaxation() -> None:
     service, fake = _service([[1]])
-    clarification = ClarificationRequired(
-        reason=ClarificationReason.MULTIPLE_PRODUCT_TYPES
-    )
+    clarification = ClarificationRequired(reason=ClarificationReason.MULTIPLE_PRODUCT_TYPES)
 
     with pytest.raises(InvalidRequestError):
         await service.search(cast(ResolvedSearch, clarification), CONTEXT)

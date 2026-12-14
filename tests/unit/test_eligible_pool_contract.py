@@ -120,9 +120,7 @@ async def test_an_unapproved_colour_fails_before_any_query() -> None:
 
     with pytest.raises(UnknownCatalogAttributeError):
         await _service(repository).eligible_pool(
-            ProductSearchRequest(
-                commerce_category="seating", colors_any_of=("Neon",)
-            ),
+            ProductSearchRequest(commerce_category="seating", colors_any_of=("Neon",)),
             CONTEXT,
         )
 

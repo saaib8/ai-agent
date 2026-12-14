@@ -8,7 +8,7 @@ revision they belong to. A search that cannot run leaves the state as it was.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.exceptions import IntegrationUnavailableError, LLMResponseInvalidError
 from app.core.logging import get_logger
@@ -46,6 +46,12 @@ class SearchRun:
     continued: bool = False
     """A search stated again exactly as the one on screen: its next page, so
     "show me more" never brings back what was just shown."""
+    earlier_budget_applied: bool = False
+    """The budget they gave for this kind before was brought back, since this
+    search named none - said in the reply, never a silent limit."""
+    shown_first: int | None = None
+    """How many of its cards the screen shows first, Show more revealing as
+    many more each tap - only on a product search in the chat."""
 
 
 class SearchRunner:
@@ -54,10 +60,22 @@ class SearchRunner:
         pipeline: ProductSearchPipeline,
         composer: SearchRefinementComposer,
         seating: SeatingSemantics | None,
+        *,
+        in_threes: tuple[int, int] | None = None,
     ) -> None:
+        """`in_threes` is how many a product search in the chat finds and how
+        many of them it shows first (`customer_agent.search_fetch`,
+        `search_shown_first`); None, and it finds as many as every list."""
         self._pipeline = pipeline
         self._composer = composer
         self._seating = seating
+        self._in_threes = in_threes
+
+    @property
+    def shown_first(self) -> int | None:
+        """How many cards a product search in the chat shows first, None when
+        every list shows all it finds."""
+        return self._in_threes[1] if self._in_threes else None
 
     @property
     def composer(self) -> SearchRefinementComposer:
@@ -73,6 +91,9 @@ class SearchRunner:
         *,
         alongside: bool,
         earlier_sizes: bool = True,
+        earlier_budget: bool = True,
+        save_budget: bool = True,
+        in_threes: bool = False,
         asked: bool = True,
         with_taste: bool = True,
     ) -> SearchRun:
@@ -84,7 +105,11 @@ class SearchRunner:
         sizes they gave for this type before, when this search states none
         (CLAUDE.md 13.5); false when they said any size is fine. `asked` is
         false for a search that is ours, not theirs - what goes with a pick -
-        which neither brings back nor saves anyone's sizes.
+        which neither brings back nor saves anyone's sizes. `earlier_budget`
+        does the same for the budget they gave for this type: a budget for a
+        sofa comes back on sofas, never on a rug. `save_budget` false keeps the
+        type's budget as it was - a search whose limit is not the shopper's
+        (Nora's or Salman's, often the room's budget left).
         """
         room = state.room_project
         subcategory = resolved.request.commerce_subcategory
@@ -96,6 +121,25 @@ class SearchRunner:
             ),
             None,
         )
+        budget_back = (
+            earlier_budget
+            and asked
+            and saved is not None
+            and saved.price is not None
+            and resolved.request.price is None
+        )
+        if budget_back and saved is not None:
+            resolved = resolved.model_copy(
+                update={
+                    "request": resolved.request.model_copy(update={"price": saved.price}),
+                    "semantics": resolved.semantics.model_copy(
+                        update={
+                            "price_min": saved.price_min_strength,
+                            "price_max": saved.price_max_strength,
+                        }
+                    ),
+                }
+            )
         composed = self._composer.seed_new_task(
             resolved,
             room_preferences=room.design_preferences if room else (),
@@ -128,17 +172,37 @@ class SearchRunner:
             # The same search stated again is its next page, never its first
             # page again: only a change of criteria starts a fresh set (13.5).
             again = await self.again_excluding(
-                state.product_interaction.presented_product_ids, state, context
+                state.product_interaction.presented_product_ids, state, context, in_threes=in_threes
             )
             if again is not None:
-                return SearchRun(state=again.state, grounding=again.grounding, continued=True)
-        return await self.run(composed, state, context, save_sizes=asked)
+                return SearchRun(
+                    state=again.state,
+                    grounding=again.grounding,
+                    continued=True,
+                    earlier_budget_applied=budget_back,
+                )
+        run = await self.run(
+            composed,
+            state,
+            context,
+            save_sizes=asked,
+            save_budget=save_budget,
+            in_threes=in_threes,
+        )
+        return replace(run, earlier_budget_applied=budget_back) if budget_back else run
 
     async def again_excluding(
-        self, excluded: tuple[int, ...], state: AgentStateV1, context: RetailerContext
+        self,
+        excluded: tuple[int, ...],
+        state: AgentStateV1,
+        context: RetailerContext,
+        *,
+        in_threes: bool = False,
     ) -> SearchRun | None:
         """The search on screen again, leaving more products out - the next
-        page, or one card turned down. None with no search on screen."""
+        page, or one card turned down. None with no search on screen. A page
+        of a product search in the chat is shown a few at a time like its
+        first, and so is one `in_threes` asks for."""
         active = state.active_search
         if active is None or active.one_per_kind:
             # A grid of one per kind is no search to page.
@@ -163,7 +227,12 @@ class SearchRunner:
             # Every page of a sofa search shows sets and sectionals beside the
             # sofas, as its first did; "more like this" keeps to its card's type.
             composed = self._with_family(composed)
-        return await self.run(_with_avoids(composed, state), state, context)
+        return await self.run(
+            _with_avoids(composed, state),
+            state,
+            context,
+            in_threes=in_threes or active.in_threes,
+        )
 
     async def run(
         self,
@@ -172,7 +241,10 @@ class SearchRunner:
         context: RetailerContext,
         *,
         save_sizes: bool = False,
+        save_budget: bool = True,
+        in_threes: bool = False,
     ) -> SearchRun:
+        threes = self._in_threes if in_threes else None
         try:
             execution = await self._pipeline.execute(
                 _leaving_out_turned_down(composed.resolved, state),
@@ -180,6 +252,7 @@ class SearchRunner:
                 dropped_constraints=composed.dropped_constraints,
                 earlier_sizes_applied=composed.earlier_sizes_applied,
                 closest_sizes=True,
+                show_up_to=threes[0] if threes else None,
             )
         except _UNAVAILABLE:
             logger.warning("agent_search_unavailable", store_id=context.store_id)
@@ -202,11 +275,18 @@ class SearchRunner:
             ),
         )
         committed = _with_orderings(
-            commit_search_results(promoted, execution.presented_product_ids), candidate
+            commit_search_results(promoted, execution.presented_product_ids),
+            candidate,
+            in_threes=threes is not None,
         )
         return SearchRun(
-            state=remember_measurements(committed) if save_sizes else committed,
+            state=(
+                remember_measurements(committed, save_budget=save_budget)
+                if save_sizes
+                else committed
+            ),
             grounding=execution.grounding,
+            shown_first=threes[1] if threes else None,
         )
 
     def _with_family(self, composed: ComposedSearch) -> ComposedSearch:
@@ -287,9 +367,11 @@ def _with_avoids(composed: ComposedSearch, state: AgentStateV1) -> ComposedSearc
     )
 
 
-def _with_orderings(state: AgentStateV1, executed: ActiveSearchState) -> AgentStateV1:
+def _with_orderings(
+    state: AgentStateV1, executed: ActiveSearchState, *, in_threes: bool
+) -> AgentStateV1:
     """The committed search, keeping how the executed one ordered its cards,
-    so the next page is ordered the same way."""
+    so the next page is ordered the same way - and shown the same way."""
     search = state.active_search
     if search is None:
         return state
@@ -303,6 +385,7 @@ def _with_orderings(state: AgentStateV1, executed: ActiveSearchState) -> AgentSt
                     "lean": executed.lean,
                     "customer_words": executed.customer_words,
                     "without_taste": executed.without_taste,
+                    "in_threes": in_threes,
                 }
             )
         }

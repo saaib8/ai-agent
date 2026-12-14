@@ -184,4 +184,3 @@ def customer_response(reply: RespondArgs) -> CustomerResponse:
         )
     except ValidationError:
         return CustomerResponse(message=message, follow_up_question=reply.follow_up_question)
-

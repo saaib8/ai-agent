@@ -28,6 +28,8 @@ from app.repositories.products import CatalogOverviewRow, ProductRepository
 from app.schemas.catalog_overview import (
     CatalogOverview,
     SeatingSpread,
+    SideSpread,
+    SizeSpread,
     SubcategoryShelf,
 )
 from app.schemas.retailer import (
@@ -174,7 +176,7 @@ class CatalogCapabilityService:
         return self._taxonomy.is_pair(category, subcategory)
 
 
-_SHAPE = "seat-counts.price-band.by-stock"
+_SHAPE = "seat-counts.price-band.by-stock.sizes"
 """What the summary holds beyond its registries: a summary cached before seat
 counts were recorded is rebuilt rather than read without them."""
 
@@ -216,7 +218,25 @@ def _shelf_from_row(
             row.planar_measured >= size.min_measured
             and row.planar_elongated >= row.planar_measured * size.long_and_shallow_share
         ),
+        floor_sizes=_spread(row, "floor"),
+        face_sizes=_spread(row, "face"),
     )
+
+
+def _spread(row: CatalogOverviewRow, plane: str) -> SizeSpread | None:
+    """A kind's two sides on the floor or, read flat, its face - each where
+    at least one piece lists it."""
+    longer, shorter = _side(row, f"{plane}_long"), _side(row, f"{plane}_short")
+    if longer is None and shorter is None:
+        return None
+    return SizeSpread(longer=longer, shorter=shorter)
+
+
+def _side(row: CatalogOverviewRow, name: str) -> SideSpread | None:
+    measured, low, high = row.sides.get(name, (0, None, None))
+    if measured < 1 or low is None or high is None or low <= 0 or low > high:
+        return None
+    return SideSpread(measured=measured, low_cm=low, high_cm=high)
 
 
 def _single_currency(units: set[str]) -> str | None:

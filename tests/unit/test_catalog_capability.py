@@ -181,15 +181,9 @@ async def test_it_consults_no_model() -> None:
     import ast
     from pathlib import Path
 
-    source = (
-        Path(__file__).parents[2] / "app/services/catalog_capability.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/services/catalog_capability.py").read_text()
     tree = ast.parse(source)
-    imported = {
-        node.module or ""
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-    }
+    imported = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
 
     assert not any("llm" in name or "prompt" in name for name in imported)
     # The overview is cached through an injected `OverviewCache` (known issue
@@ -204,9 +198,7 @@ async def test_each_type_carries_its_own_depth() -> None:
     one it has a single example of, so the count has to travel per type rather
     than as a property of the store.
     """
-    repository = FakeRepository(
-        (("seating", "sofa", 173), ("seating", "lounge-chair", 1))
-    )
+    repository = FakeRepository((("seating", "sofa", 173), ("seating", "lounge-chair", 1)))
     service = CatalogCapabilityService(repository, TAXONOMY, SEATING)  # type: ignore[arg-type]
 
     capabilities = await service.capabilities(CONTEXT)

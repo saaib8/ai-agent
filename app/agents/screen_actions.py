@@ -14,12 +14,14 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.agent_state import AgentStateV1
 from app.schemas.bundle_action import BundleActionRequest
 from app.schemas.card_comparison import CardRef
 from app.schemas.chat import ChatRequest
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.room_form import RoomFormAction
 from app.schemas.search_action import SearchActionRequest
+from app.services.product_form import read_product_form
 
 
 class TapEvent(BaseModel):
@@ -68,8 +70,10 @@ class Tap:
         return f"[tapped: {self.event.button.replace('_', ' ')}]"
 
 
-def tap_of(request: ChatRequest) -> Tap | None:
-    """The tap this request carries, or None for a typed message."""
+def tap_of(request: ChatRequest, state: AgentStateV1 | None = None) -> Tap | None:
+    """The tap this request carries, or None for a typed message. The
+    session's state reads a product form's answers back against what it
+    offered."""
     if request.bundle_action is not None:
         action = request.bundle_action
         if action.kind == "visualize":
@@ -95,6 +99,21 @@ def tap_of(request: ChatRequest) -> Tap | None:
         return Tap(
             TapEvent(button="room_form_answers", answers=_form_answers(request.room_form_action)),
             runs="ask_room_form",
+        )
+    if request.product_form_action is not None:
+        # Sara's form, straight to her: she searches with what they chose.
+        record = state.product_form if state is not None else None
+        answers = (
+            read_product_form(record, request.product_form_action) if record is not None else None
+        )
+        return Tap(
+            TapEvent(
+                button="product_form_answers",
+                answers=answers
+                if answers is not None
+                else {"form": "an older form; read what they say or ask again"},
+            ),
+            runs="ask_product_form",
         )
     return None
 

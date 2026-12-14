@@ -682,12 +682,29 @@ products meeting it (`for_what_they_chose`, `app/agents/decided_stock.py`): a 4-
 corner sofa's colours, not every corner sofa's; when nothing meets it, it says so
 (`nothing_meets_what_they_chose`) and she searches and says so at once, asking
 nothing about the look and offering only next steps that find real products (the
-closest, or another kind she has checked has some - never "keep it under 3,000"), with the kind's values standing in, with nothing searched - then asks **two or three** before showing
-anything, **one a reply**, one after another, in her own words: two when that is all
-the kind needs, three when more would change what she shows. She chooses the
-questions herself - there is no fixed list - and asks only about what the store's
-data holds for the kind: its colours, styles, main materials, seats, the kind itself
-and its size. A shape, theme or feature the data does not hold is not asked; said
+closest, or another kind she has checked has some - never "keep it under 3,000"), with the kind's values standing in, with nothing searched - then asks the kind's open questions before showing
+anything. **Two or more open are one form** (`ask_product_form`,
+docs/product-form-plan.md): at most three questions beneath her one-line reply -
+the budget, added by code while it is unknown for the kind (one Up to box, the
+real prices of what its search shows said above it - a sofa's, a sectional's and
+a sofa set's, narrowed to what they decided: a 3-seater's when they asked for
+one), and the ones that matter most for the kind, which she
+chooses; one open is a chat question with chips; none shows at once. Code builds
+the form (`app/services/product_form.py`) from what the store stocks of the kind,
+narrowed to what was decided: options for its colours, styles, main materials,
+seats (with those of the kinds shown beside it) and type (the kinds that compare
+with it, one pick; several may be picked elsewhere, each with a box to type), and
+its size as From and To boxes within the store's range, on the floor side whose sizes vary
+most among its pieces - worded long, wide or deep from the kind's shape in the
+data, never from its name. A question the data cannot fill is left off. One
+button, nothing required: sent empty, it shows products. Its answers come as one
+tap (`ChatRequest.product_form_action`, read back against
+`AgentStateV1.product_form`) straight to Sara, naming the kind the form was for, who searches with them: the
+budget a limit as typed, seats a range, size only the boxes moved and approximate, colours, styles and materials wanted. A
+question left off the form is her follow-up once products are shown. She chooses
+the questions herself - there is no fixed list - and asks only about the budget
+and what the store's data holds for the kind: its colours, styles, main
+materials, seats, the kind itself and its size. A shape, theme or feature the data does not hold is not asked; said
 by the customer, it goes in `semantic_text` and she says which cards show it. Her
 answer options come only from what the store carries, named as the store lists them,
 and **code checks it**: a chip of Sara's naming a colour, style or material that the
@@ -704,8 +721,8 @@ Once those questions are answered she searches with everything they said and
 shows; "just show me", a decline or impatience shows at once - even when part of
 what they asked (a shape, a material) cannot be confirmed: the closest, saying which
 cards have it.
-Never the budget as an opener - budget comes once they are engaged (comparing,
-choosing, talking price). Once products are on screen the rhythm drops to **at
+Outside the form, never the budget as an opener - budget comes once they are
+engaged (comparing, choosing, talking price). Once products are on screen the rhythm drops to **at
 most one follow-up a turn, or none**, the one that narrows the results already
 shown.
 
@@ -747,7 +764,8 @@ shown.
 - **Sizes stay with their kind** (13.5): sizes given for a kind come back on
   its next search that names none (`earlier_sizes_applied`); "any size is fine"
   is `earlier_sizes: false`. A search that is ours - what goes with a pick, more
-  like this - neither restores nor saves sizes.
+  like this - neither restores nor saves sizes. **Budgets stay with their kind**
+  the same way (`earlier_budget_applied`, `earlier_budget: false`; 13.5).
 - **A sofa search shows sets and sectionals beside sofas**
   (`customer_agent.mixed_types`, `seating_v1.yaml` `shown_with`), with every
   other constraint alike, unless they asked for the type alone
@@ -761,6 +779,16 @@ shown.
   is said plainly, with what setting a requirement aside would find (13.5).
 - **Comparing** is between similar kinds (`compare_groups_v1.yaml`), up to
   `comparison_max_products`; the server refuses a mixed set.
+- **Shown three at a time** (docs/show-more-plan.md): Sara's `search_products`
+  and its pages find up to `customer_agent.search_fetch` (9) and the screen shows
+  `search_shown_first` (3) first, a Show more button revealing as many more on
+  the page only (`presentation.shown_first`, `labels.show_more`), gone once all
+  show. A card's place ("the seventh one"), "the beige one" and "the
+  cheapest" reach every card of the list, opened or not. Fewer found are shown as found - nothing is widened to fill it
+  (`relaxation.target_candidates` is its own). Sara picks out cards among those
+  showing first; all of them are the list on screen. Every other list - Nora's,
+  Salman's, more like this, a room piece's options, a photo search - shows all
+  it finds.
 - **The card buttons**: Select adds to the cart (36); Like keeps it in the
   liked list (`max_likes`, a quiet taste signal, not a pick); More like this is
   the similarity search.
@@ -795,8 +823,8 @@ the colours and styles its card leans to, what to push down, and its longer
 side as a share of the pick's (`size_ratio`) - approved values only, those the
 store does not stock for the kind left out. The plan is kept for that pick
 (`cross_sell_plan`, replaced by the next) and she hands straight to Salman.
-`what_goes_with` builds the grid from it (`more_options: false`: one product
-per kind, so no "different options" under it; `kind_cards: true`: each card
+`what_goes_with` builds the grid from it (one product per kind; no grid has a
+"different options" button - `more_options` is always false; `kind_cards: true`: each card
 stands for its kind, drawn small - its image and the kind's name in customer
 words (`kind_names`), no price or buttons - and a tap is its kind chip, that
 kind's page; the only chips beside it are code's (`grid_chips`, worded from the
@@ -1424,6 +1452,23 @@ met.
 Room measurements are a different fact - they belong to the room and always
 carry.
 
+**A budget belongs to its kind too** (docs/product-form-plan.md). 4,000 for a
+sofa says nothing about a rug: it is saved beside the kind's sizes (the same
+entry, `SavedMeasurements.price`, kept with its strength) after a search the
+customer asked Sara for (a limit Nora or Salman set is often the room's
+budget left, never saved as the shopper's), comes back on that kind's next
+search that names none (`earlier_budget_applied`, said once), and is shown to
+every agent (`budgets`, `applies_to: kind`). "Price doesn't matter" is
+`earlier_budget: false` on the search, `ask_about` and the form. It is this
+chat's only: a new chat asks it again and never searches with the old one
+(`shopper_record.sizes_only`). Their shopper record keeps the newest per kind
+(`ShopperMemory.budgets`, in this store only), shown to every agent as
+`known_from_before.budgets`: said back only when they ask what their budget
+was, and used only once they say it still holds. Each budget given is logged
+(`shopper_budget`) for analytics. Within the chat a kind with one is not asked its
+budget again (the form leaves it off, and `ask_about` narrows what it comes in
+to what that budget buys).
+
 The original request is preserved unchanged beside the final one, and every
 product records the attempt at which it first became eligible. That depth is
 provenance, not a score - **nothing in relaxation ranks anything**.
@@ -1945,7 +1990,7 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Agent | Owns | Tools (`app/agents/tools/`) |
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
-| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
+| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `ask_product_form`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
 | Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_plan_room`, `look_at_floor_plan` (the floor plan, hers alone), `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them`, `note_signal` |
@@ -2098,7 +2143,8 @@ store is carried into their next chat there**, as a trial of the shopper profile
 (`zory:store:{store_id}:shopper:{shopper}:memory`, `ShopperMemory`), kept as long
 as the cart (`session.shopper_cart_ttl_s`) and renewed with it every turn. It
 holds the taste they said (colours, styles and main materials, liked or
-avoided), the sizes they gave per kind, and their rooms (size, walls, budget,
+avoided), the sizes they gave per kind, the budget they gave per kind (said
+back when asked, never searched with - 13.5), and their rooms (size, walls, budget,
 head count, purpose, what they own, the palette it was designed in, its
 designed products, in the cart or finished). Each committed turn writes only
 what it changed (`app/services/shopper_record.py`), so an old chat reopened

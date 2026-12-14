@@ -200,6 +200,11 @@ def _check(
         failures.append(f"{len(products)} products < {minimum}")
     if (most := checks.get("max_products")) is not None and len(products) > most:
         failures.append(f"{len(products)} products > {most} - it should have asked first")
+    if (first := checks.get("shown_first")) is not None:
+        # A chat search shows a few first, Show more the rest (show-more-plan).
+        said = (turn.body.get("presentation") or {}).get("shown_first")
+        if said != first:
+            failures.append(f"shown_first {said}, expected {first}")
     if (least := checks.get("min_combinations")) and len(turn.combinations) < least:
         failures.append(f"{len(turn.combinations)} combinations < {least}")
     if checks.get("same_kind_as_previous") and previous is not None:
@@ -238,6 +243,20 @@ def _check(
         w in turn.follow_up.lower() for w in words
     ):
         failures.append(f"follow-up {turn.follow_up!r} mentions none of {words}")
+    if (floor := checks.get("some_price_above")) is not None and not any(
+        Decimal(str(p["price_amount"])) > floor for p in products
+    ):
+        failures.append(f"no card costs more than {floor} - a budget still applies")
+    if wanted := checks.get("form_asks"):
+        form = (turn.body.get("presentation") or {}).get("product_form") or {}
+        asks = [q.get("kind") for q in form.get("questions") or []]
+        if missing := [k for k in wanted if k not in asks]:
+            failures.append(f"the form asks {asks}, not {missing}")
+    if unwanted := checks.get("form_skips"):
+        form = (turn.body.get("presentation") or {}).get("product_form") or {}
+        asks = [q.get("kind") for q in form.get("questions") or []]
+        if extra := [k for k in unwanted if k in asks]:
+            failures.append(f"the form asks {extra}, already answered")
     if (ceiling := checks.get("max_price")) is not None:
         over = [p["price_amount"] for p in products if Decimal(str(p["price_amount"])) > ceiling]
         if over:
@@ -449,7 +468,8 @@ def _discovery_checks(checks: dict[str, Any], turn: TurnResult) -> list[str]:
     if (count := checks.get("opening")) is not None:
         asks_first = count > 0
     if asks_first is not None:
-        asked = _asks(turn.message) and not products
+        form = (turn.body.get("presentation") or {}).get("product_form")
+        asked = (_asks(turn.message) or bool(form)) and not products
         if asks_first and not asked:
             failures.append("it showed products without asking first")
         if not asks_first and asked:
@@ -606,6 +626,23 @@ class Conversation:
     async def play(self, turn: Any) -> TurnResult:
         if isinstance(turn, str):
             return await self.chat(turn)
+        if "form" in turn:
+            # Sara's product form on the turn before, pressed with these
+            # answers - a box left empty included, as a widget may send it.
+            form = next(
+                (
+                    f
+                    for t in reversed(self.turns)
+                    if (f := (t.body.get("presentation") or {}).get("product_form"))
+                ),
+                None,
+            )
+            if form is None:
+                return TurnResult(0, 0.0, {"error": {"code": "no_product_form"}}, "chat")
+            return await self.chat(
+                form["submit_label"],
+                product_form_action={"form": form["number"], "answers": turn["form"]},
+            )
         if "say" in turn:
             # The storefront's language, when the case sets one: per request,
             # exactly as the frontend sends it.
@@ -616,6 +653,14 @@ class Conversation:
             # questions that comes first is skipped, as its "Show me ..."
             # button does with nothing tapped. No card, and it is just said.
             result = await self.chat(turn["search"])
+            form = (result.body.get("presentation") or {}).get("product_form")
+            if result.status == 200 and form:
+                # Sara's product form: its one button, nothing filled in, as
+                # the console sends it - it shows products at once.
+                return await self.chat(
+                    form["submit_label"],
+                    product_form_action={"form": form["number"], "answers": []},
+                )
             if result.status == 200 and (result.brief or {}).get("mode") == "ask":
                 return await self._answer_card({})
             if result.status == 200 and not result.products and _asks(result.message):

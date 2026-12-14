@@ -163,9 +163,9 @@ async def remember_turn(
 ) -> None:
     """Write what a committed turn changed into the shopper's record, for
     their next chat in this store, and its signals as events for phase 2 -
-    each also one log line, so a chat with no shopper is counted too. Nothing
-    is read or written when the turn changed nothing remembered; a failure
-    never reaches the customer."""
+    each signal and each budget given also one log line, so a chat with no
+    shopper is counted too. Nothing is read or written when the turn changed
+    nothing remembered; a failure never reaches the customer."""
     changes = turn_changes(before, after)
     for event in changes.events:
         logger.info(
@@ -174,6 +174,17 @@ async def remember_turn(
             signal=event.kind,
             source=event.source,
             product_id=event.product_id,
+        )
+    for given in changes.budgets_given:
+        # A budget they gave for a kind, for phase 2's analytics - its kind and
+        # figures only, never their words.
+        logger.info(
+            "shopper_budget",
+            store_id=store_id,
+            kind=given.kind,
+            currency=given.budget.currency,
+            at_least=str(given.budget.min_amount) if given.budget.min_amount is not None else None,
+            at_most=str(given.budget.max_amount) if given.budget.max_amount is not None else None,
         )
     if changes.empty:
         return

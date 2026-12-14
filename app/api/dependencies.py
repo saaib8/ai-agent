@@ -507,6 +507,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 app_resources.attributes, app_resources.dimensions, app_resources.seating
             ),
             app_resources.seating if agent.mixed_types else None,
+            in_threes=(agent.search_fetch, agent.search_shown_first),
         ),
         hydration=hydration,
         references=ProductReferenceResolver(repository, app_resources.attributes),
@@ -585,6 +586,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
         discovery=product_discovery_service(session, app_resources),
         shelf_depth=(settings.catalog.shelf_few_max, settings.catalog.shelf_some_max),
         room_form=settings.room_form,
+        product_form=settings.product_form,
         catalog_reset=session.rollback,
         store_cart_mirror=StoreCartMirror(StoreRepository(session), repository)
         if settings.salla.mirror_store_cart

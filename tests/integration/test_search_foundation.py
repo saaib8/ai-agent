@@ -89,9 +89,7 @@ async def catalog(writable_engine: AsyncEngine) -> None:
 
 
 def _request(**kwargs: Any) -> ProductSearchRequest:
-    return ProductSearchRequest(
-        commerce_category="seating", commerce_subcategory="sofa", **kwargs
-    )
+    return ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa", **kwargs)
 
 
 async def _pool_ids(
@@ -116,7 +114,7 @@ async def test_an_inclusive_ceiling_keeps_products_at_the_bound(
 async def test_an_exclusive_ceiling_drops_products_at_the_bound(
     database: Database, catalog: None
 ) -> None:
-    """"Cheaper than 2000" must not return the products that cost 2000."""
+    """ "Cheaper than 2000" must not return the products that cost 2000."""
     request = _request(price=PriceConstraint.below(Decimal("2000"), "SAR"))
 
     assert await _pool_ids(database, request, CONTEXT_A) == [1]
@@ -125,9 +123,7 @@ async def test_an_exclusive_ceiling_drops_products_at_the_bound(
 async def test_an_inclusive_floor_keeps_products_at_the_bound(
     database: Database, catalog: None
 ) -> None:
-    request = _request(
-        price=PriceConstraint(currency="SAR", min_amount=Decimal("2000"))
-    )
+    request = _request(price=PriceConstraint(currency="SAR", min_amount=Decimal("2000")))
 
     assert await _pool_ids(database, request, CONTEXT_A) == [2, 3, 4, 5]
 
@@ -154,9 +150,7 @@ async def test_strict_comparators_reach_the_presentation_query_too(
 # ── product exclusion ───────────────────────────────────────────────────────
 
 
-async def test_an_excluded_product_is_not_eligible(
-    database: Database, catalog: None
-) -> None:
+async def test_an_excluded_product_is_not_eligible(database: Database, catalog: None) -> None:
     assert await _pool_ids(database, _request(exclude_product_ids=(2, 4)), CONTEXT_A) == [
         1,
         3,
@@ -179,9 +173,7 @@ async def test_exclusion_happens_before_the_presentation_limit(
     assert [r.id for r in rows] == [2, 3]
 
 
-async def test_exclusion_cannot_reach_another_retailer(
-    database: Database, catalog: None
-) -> None:
+async def test_exclusion_cannot_reach_another_retailer(database: Database, catalog: None) -> None:
     """Store scope still decides; exclusion only narrows within it."""
     assert await _pool_ids(database, _request(exclude_product_ids=(99,)), CONTEXT_B) == []
     assert await _pool_ids(database, _request(), CONTEXT_B) == [99]
@@ -194,25 +186,15 @@ async def test_the_pool_carries_the_price_ranking_sorts_on(
     database: Database, catalog: None
 ) -> None:
     async with database.session() as session:
-        pool = await ProductRepository(session).search_eligible_pool(
-            _request(), CONTEXT_A
-        )
+        pool = await ProductRepository(session).search_eligible_pool(_request(), CONTEXT_A)
 
-    assert {p.product_id: p.price_amount for p in pool} == {
-        i: Decimal(PRICES[i]) for i in PRICES
-    }
+    assert {p.product_id: p.price_amount for p in pool} == {i: Decimal(PRICES[i]) for i in PRICES}
 
 
-async def test_the_pool_honours_an_explicit_sort(
-    database: Database, catalog: None
-) -> None:
+async def test_the_pool_honours_an_explicit_sort(database: Database, catalog: None) -> None:
     """Ranking may be skipped, and then this order is what the customer sees."""
-    ascending = await _pool_ids(
-        database, _request(sort=ProductSort.PRICE_ASC), CONTEXT_A
-    )
-    descending = await _pool_ids(
-        database, _request(sort=ProductSort.PRICE_DESC), CONTEXT_A
-    )
+    ascending = await _pool_ids(database, _request(sort=ProductSort.PRICE_ASC), CONTEXT_A)
+    descending = await _pool_ids(database, _request(sort=ProductSort.PRICE_DESC), CONTEXT_A)
 
     assert ascending == [1, 2, 3, 4, 5]
     assert descending == [5, 4, 2, 3, 1]
@@ -263,9 +245,7 @@ async def test_python_tokens_match_what_the_sql_matcher_sees(
         assert parse_style_tokens(row.styles) == database_tokens, row.id
 
 
-async def test_the_projection_reports_colour_and_styles(
-    database: Database, catalog: None
-) -> None:
+async def test_the_projection_reports_colour_and_styles(database: Database, catalog: None) -> None:
     async with database.session() as session:
         rows = await ProductRepository(session).get_by_ids([1, 4], CONTEXT_A)
 
@@ -278,9 +258,7 @@ async def test_the_projection_reports_colour_and_styles(
 # ── exclusion and exclusivity through real relaxation ───────────────────────
 
 
-async def _relaxed(
-    database: Database, resolved: Any, context: RetailerContext
-) -> Any:
+async def _relaxed(database: Database, resolved: Any, context: RetailerContext) -> Any:
     from app.core.config import DiscoverySettings, RelaxationSettings
     from app.services.controlled_search import ControlledRelaxationService
     from app.services.discovery import ProductDiscoveryService
@@ -349,9 +327,7 @@ async def test_the_same_product_is_returned_when_it_is_not_excluded(
     assert 4 in {c.product.product_id for c in result.candidates}
 
 
-async def test_every_attempt_reads_the_complete_pool(
-    database: Database, catalog: None
-) -> None:
+async def test_every_attempt_reads_the_complete_pool(database: Database, catalog: None) -> None:
     """`eligible_count` is the catalog's answer, not a page of it."""
     result = await _relaxed(database, _approximate_price("2000"), CONTEXT_A)
 

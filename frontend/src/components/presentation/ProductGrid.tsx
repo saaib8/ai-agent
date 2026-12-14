@@ -1,11 +1,10 @@
+import { useState } from 'react'
 import type { CardLabels, GroundedProduct } from '../../api/types'
+import { cardWords } from '../../lib/cardWords'
 import { ProductCard } from './ProductCard'
 import type { AlternativePick, CardCompare, CardLike, CardSelect } from './ProductCard'
-import { cardWords } from '../../lib/cardWords'
 
 export interface SearchRefineControls {
-  /** Re-run the search, excluding everything on screen — a different page. */
-  onShowMore: () => void
   /** Drop one product and re-run, so it does not come back. */
   onExclude: (product: GroundedProduct) => void
 }
@@ -14,12 +13,9 @@ interface ProductGridProps {
   products: GroundedProduct[]
   /** Present while choosing a room replacement: each card gains a "Use this". */
   pick?: AlternativePick
-  /** Present on the latest search grid: a "different options" button and a
-   *  per-card "not this one". Absent while picking a room replacement. */
+  /** Present on the latest search grid: a per-card "not this one". Absent
+   *  while picking a room replacement. */
   refine?: SearchRefineControls
-  /** False when the list has nothing more to page through (the grid of what
-   *  goes with a pick): no "different options" button, "not this one" stays. */
-  moreOptions?: boolean
   /** Present on the search results on screen: each card can be ticked. */
   selection?: GridSelection
   /** Present on search results: each card can be checked for comparison. */
@@ -33,6 +29,9 @@ interface ProductGridProps {
   busy?: boolean
   /** The reply's words around each card (`ChatResponse.labels`). */
   labels?: CardLabels | null
+  /** A chat search: draw this many first, Show more revealing as many more
+   *  each tap (`presentation.shown_first`). Absent: draw them all. */
+  shownFirst?: number | null
 }
 
 /** Which cards are liked, by card number, and how to toggle one. */
@@ -56,7 +55,6 @@ export function ProductGrid({
   products,
   pick,
   refine,
-  moreOptions = true,
   selection,
   compare,
   likes,
@@ -64,9 +62,12 @@ export function ProductGrid({
   onVisualize,
   busy,
   labels,
+  shownFirst,
 }: ProductGridProps) {
+  const step = shownFirst && shownFirst > 0 ? shownFirst : products.length
+  const [showing, setShowing] = useState(step)
   if (products.length === 0) return null
-  const showRefine = refine && !pick && moreOptions
+  const visible = products.slice(0, showing)
   return (
     <div className="flex flex-col gap-2.5">
       {pick && !pick.adds && (
@@ -76,7 +77,7 @@ export function ProductGrid({
         </div>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {products.map((p) => (
+        {visible.map((p) => (
           <ProductCard
             key={p.grounding_ref}
             product={p}
@@ -92,13 +93,13 @@ export function ProductGrid({
           />
         ))}
       </div>
-      {showRefine && (
+      {showing < products.length && (
         <button
-          onClick={refine.onShowMore}
-          disabled={busy}
-          className="self-start rounded-lg border border-line px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-canvas focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/30 disabled:opacity-50"
+          type="button"
+          onClick={() => setShowing((n) => n + step)}
+          className="self-center rounded-full border border-ink/15 px-4 py-1.5 text-xs font-medium text-ink/80 hover:bg-ink/5"
         >
-          {cardWords(labels).differentOptions}
+          {cardWords(labels).tile.showMore}
         </button>
       )}
     </div>

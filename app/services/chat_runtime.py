@@ -265,7 +265,7 @@ class ChatRuntime:
     ) -> AgentTurn:
         pre_turn = loaded.envelope.state
         language = self._language(request, pre_turn)
-        tap = tap_of(request)
+        tap = tap_of(request, pre_turn)
         plan_now = bool(
             request.photo is not None
             and pre_turn.floor_plan is not None
@@ -503,7 +503,7 @@ class ChatRuntime:
         said = turn.response.message
         if turn.response.follow_up_question:
             said = f"{said} {turn.response.follow_up_question}"
-        tap = tap_of(request)
+        tap = tap_of(request, loaded.envelope.state)
         customer = (
             tap.recorded if tap is not None and not request.message.strip() else request.message
         )

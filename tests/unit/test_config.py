@@ -189,9 +189,7 @@ def test_pinecone_settings_load_from_the_nested_prefix(
 
 
 def test_the_pinecone_key_never_renders() -> None:
-    settings = build_settings(
-        pinecone={"api_key": "pc-super-secret", "index_name": "ai-agent"}
-    )
+    settings = build_settings(pinecone={"api_key": "pc-super-secret", "index_name": "ai-agent"})
 
     assert "pc-super-secret" not in repr(settings)
     assert "pc-super-secret" not in str(settings.redacted())
