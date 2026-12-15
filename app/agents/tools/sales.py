@@ -237,7 +237,7 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
             _without(cart, services.companion_search.build(anchor, kind)), anchor, kind_plan
         )
         run = await services.search.new(
-            resolved, work.staged, context.retailer, alongside=False, asked=False
+            resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         if run.grounding is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")

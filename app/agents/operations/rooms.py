@@ -713,6 +713,7 @@ class RoomEngine:
         *,
         cheaper: bool = False,
         limit: int = 5,
+        show_up_to: int | None = None,
         longer_at_least_cm: int | None = None,
         shorter_at_least_cm: int | None = None,
     ) -> PieceOptions:
@@ -804,7 +805,15 @@ class RoomEngine:
                 else resolved.semantics
             )
             resolved = resolved.model_copy(update={"request": request, "semantics": semantics})
-            executed = await self._pipeline.execute(resolved, context, presentation_limit=limit)
+            executed = await self._pipeline.execute(
+                resolved,
+                context,
+                **(
+                    {"show_up_to": show_up_to}
+                    if show_up_to is not None
+                    else {"presentation_limit": limit}
+                ),
+            )
             view = await self._current_view(room, context)
         except _CATALOG_FAILURES:
             logger.warning("room_engine_options_unavailable", store_id=context.store_id)
@@ -833,7 +842,15 @@ class RoomEngine:
                 )
             ),
         )
-        staged = commit_search_results(staged, executed.presented_product_ids).model_copy(
+        staged = commit_search_results(staged, executed.presented_product_ids)
+        if show_up_to is not None and staged.active_search is not None:
+            # Shown a few at a time like a search, so later turns know it too.
+            staged = staged.model_copy(
+                update={
+                    "active_search": staged.active_search.model_copy(update={"in_threes": True})
+                }
+            )
+        staged = staged.model_copy(
             update={
                 "room_swap": RoomSwapState(
                     bundle_ordinal=piece,

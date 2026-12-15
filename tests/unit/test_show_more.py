@@ -1,11 +1,13 @@
 """A product search in the chat finds 9 and shows 3 first, Show more revealing
-the rest (docs/show-more-plan.md). Every other list shows all it finds."""
+the rest (docs/show-more-plan.md) - every agent's search and its pages, more
+like this, a kind's page after a pick and a room piece's options."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from app.agents.payloads import OptionsShown
 from app.agents.screen import presentation
 from app.agents.views import session_brief
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
@@ -14,7 +16,14 @@ from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.language import ReplyLanguage
 
-from tests.unit.agents.fakes import FakePipeline, agent_services, real_loop, tool_context
+from tests.unit.agents.fakes import (
+    OFF_SCREEN,
+    FakeHydration,
+    FakePipeline,
+    agent_services,
+    real_loop,
+    tool_context,
+)
 
 SOFAS = {"commerce_category": "seating", "commerce_subcategory": "sofa"}
 NINE = tuple(range(10, 22))
@@ -31,9 +40,12 @@ async def _run(
     assert tool is not None and tool.handler is not None
     work = TurnWork.starting(state or AgentStateV1())
     work.working = agent
+    services = agent_services(
+        pipeline=pipeline, hydration=FakeHydration(available=(*NINE, OFF_SCREEN)), in_threes=(9, 3)
+    )
     outcome = await tool.handler(
         tool.args.model_validate(args),
-        tool_context(agent_services(pipeline=pipeline, in_threes=(9, 3))),
+        tool_context(services),
         work,
     )
     return outcome, work
@@ -78,16 +90,15 @@ async def test_the_next_page_is_shown_three_at_a_time_too() -> None:
     assert set(NINE[:9]) <= set(excluded)
 
 
-async def test_another_agents_search_shows_all_it_finds() -> None:
+@pytest.mark.parametrize("agent", [AgentPersona.NORA, AgentPersona.SALMAN])
+async def test_every_agents_search_shows_three_first(agent: AgentPersona) -> None:
     pipeline = FakePipeline(ids=NINE)
 
-    outcome, _ = await _run(
-        "search_products", {"search": SOFAS}, pipeline, agent=AgentPersona.SALMAN
-    )
+    outcome, _ = await _run("search_products", {"search": SOFAS}, pipeline, agent=agent)
 
-    assert pipeline.limits == [None]
-    assert outcome.payload.shown_first is None
-    assert "shown_first" not in outcome.facts
+    assert pipeline.limits == [9]
+    assert outcome.payload.shown_first == 3
+    assert outcome.facts["shown_first"] == 3
 
 
 async def test_the_screen_carries_shown_first() -> None:
@@ -129,14 +140,34 @@ async def test_a_short_list_needs_no_note() -> None:
     assert await _shown_first_on_a_later_turn(outcome.state) is None
 
 
-async def test_a_list_that_shows_all_replaces_the_note() -> None:
+async def test_more_like_this_shows_three_first() -> None:
     sara, _ = await _run("search_products", {"search": SOFAS}, FakePipeline(ids=NINE))
-    salman, _ = await _run(
-        "search_products",
-        {"search": {"commerce_category": "seating", "commerce_subcategory": "chair"}},
-        FakePipeline(ids=NINE),
+    pipeline = FakePipeline(ids=NINE)
+
+    similar, _ = await _run(
+        "more_like_this",
+        {"which": {"kind": "presented_ordinal", "position": 1}},
+        pipeline,
         sara.state,
-        agent=AgentPersona.SALMAN,
     )
 
-    assert await _shown_first_on_a_later_turn(salman.state) is None
+    assert pipeline.limits == [9]
+    assert similar.payload.shown_first == 3
+    assert await _shown_first_on_a_later_turn(similar.state) == 3
+
+
+async def test_a_room_pieces_options_show_three_first() -> None:
+    sara, work = await _run("search_products", {"search": SOFAS}, FakePipeline(ids=NINE))
+    options = sara.payload.grounding.products
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.NORA,
+            tool="room_piece_options",
+            status=ToolStatus.OK,
+            payload=OptionsShown(products=options, shown_first=3),
+        )
+    )
+
+    screen = presentation(work, sara.state, (), ReplyLanguage.EN)
+
+    assert screen is not None and len(screen.products) == 9 and screen.shown_first == 3

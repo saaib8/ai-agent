@@ -779,16 +779,17 @@ shown.
   is said plainly, with what setting a requirement aside would find (13.5).
 - **Comparing** is between similar kinds (`compare_groups_v1.yaml`), up to
   `comparison_max_products`; the server refuses a mixed set.
-- **Shown three at a time** (docs/show-more-plan.md): Sara's `search_products`
-  and its pages find up to `customer_agent.search_fetch` (9) and the screen shows
+- **Shown three at a time** (docs/show-more-plan.md): every agent's
+  `search_products` (Sara's, Nora's, Salman's) and its pages, more like this, a
+  kind's page from the grid after a pick and a room piece's options find up to `customer_agent.search_fetch` (9) and the screen shows
   `search_shown_first` (3) first, a Show more button revealing as many more on
   the page only (`presentation.shown_first`, `labels.show_more`), gone once all
   show. A card's place ("the seventh one"), "the beige one" and "the
   cheapest" reach every card of the list, opened or not. Fewer found are shown as found - nothing is widened to fill it
-  (`relaxation.target_candidates` is its own). Sara picks out cards among those
-  showing first; all of them are the list on screen. Every other list - Nora's,
-  Salman's, more like this, a room piece's options, a photo search - shows all
-  it finds.
+  (`relaxation.target_candidates` is its own). The agent picks out cards among
+  those showing first; all of them are the list on screen. Every other list -
+  Salman's grid of kinds after an add, a photo search, the cart and the liked
+  list - shows all it finds.
 - **The card buttons**: Select adds to the cart (36); Like keeps it in the
   liked list (`max_likes`, a quiet taste signal, not a pick); More like this is
   the similarity search.

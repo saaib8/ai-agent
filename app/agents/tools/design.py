@@ -1082,6 +1082,8 @@ class PieceOptionsArgs(PieceArgs):
 def piece_options_tool(schemas: ToolSchemas) -> ZoryTool[PieceOptionsArgs]:
     async def options(args: PieceOptionsArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
+        # Shown a few at a time like a search, when the chat's searches are.
+        threes = services.search.in_threes
         found = await services.rooms.piece_options(
             work.staged,
             context.retailer,
@@ -1089,14 +1091,23 @@ def piece_options_tool(schemas: ToolSchemas) -> ZoryTool[PieceOptionsArgs]:
             cheaper=args.cheaper,
             longer_at_least_cm=args.longer_at_least_cm,
             shorter_at_least_cm=args.shorter_at_least_cm,
+            show_up_to=threes[0] if threes else None,
         )
         ok = found.code == "ok"
+        shown_first = threes[1] if threes and threes[1] < len(found.products) else None
+        facts = found.facts
+        if shown_first is not None:
+            facts = {**facts, "shown_first": shown_first}
         return ToolOutcome(
             status=ToolStatus.OK if ok else ToolStatus.REFUSED,
             code=None if ok else found.code,
-            facts=found.facts,
+            facts=facts,
             state=found.state if ok else None,
-            payload=OptionsShown(products=found.products) if found.products else None,
+            payload=(
+                OptionsShown(products=found.products, shown_first=shown_first)
+                if found.products
+                else None
+            ),
         )
 
     return ZoryTool(

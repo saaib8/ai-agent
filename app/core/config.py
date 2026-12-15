@@ -887,8 +887,9 @@ class CustomerAgentSettings(BaseModel):
     let go: a like is a taste signal, not a commitment to keep."""
 
     search_fetch: int = Field(default=9, ge=1, le=50)
-    """How many products a product search in the chat finds (Sara's
-    `search_products` and its pages): shown `search_shown_first` at a time,
+    """How many products a list shown a few at a time finds (every
+    agent's `search_products` and its pages, more like this, a kind's page after
+    a pick, a room piece's options): shown `search_shown_first` at a time,
     Show more revealing the rest (docs/show-more-plan.md). Never filled up by
     widening: relaxation's target is its own (`relaxation.target_candidates`)."""
 

@@ -236,10 +236,13 @@ rug), each standing for its kind. The presentation marks it:
   it is a mix of kinds, not one list to page. (Since 2026-12-14 no grid has one:
   `more_options` is always false, and "show me more" is asked in words.)
 
-### Show more: a chat search shown a few at a time
+### Show more: a list shown a few at a time
 
-A product search in the chat comes with up to 9 products and
-`presentation.shown_first` (3) when there are more than that:
+A product list in the chat - a search by any agent and its pages, More like
+this, a kind's page after a pick, and a room piece's options (`product_source`
+`room_options`, whose cards say "Use this") - comes with up to 9 products and
+`presentation.shown_first` (3) when there are more than that. Read
+`shown_first` on every list, whatever its `product_source`:
 
 - **Draw the first `shown_first` cards** and, under them, a button worded
   `labels.show_more` ("Show more" / "عرض المزيد").
