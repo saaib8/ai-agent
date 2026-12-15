@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Literal, cast
 
@@ -96,6 +96,7 @@ from app.services.agent_state import (
     tag_pick_rooms,
     take_back,
     turn_down,
+    without_kind_budget,
 )
 from app.services.cart_picture import (
     AskProducts,
@@ -435,6 +436,17 @@ def search_args(
                     ),
                 ),
             ),
+            earlier_budget=(
+                bool,
+                Field(
+                    default=True,
+                    description=(
+                        "Bring back the budget they gave for this kind before when this "
+                        "search names none. False when they say price does not matter or "
+                        "drop their budget."
+                    ),
+                ),
+            ),
             with_related_types=(
                 bool,
                 Field(
@@ -534,9 +546,15 @@ def search_outcome(run: Any, extra: dict[str, Any]) -> ToolOutcome:
     if run.grounding is None:
         return ToolOutcome(status=ToolStatus.REFUSED, code="search_unavailable")
     facts = {**search_facts(run.grounding), **extra}
+    if run.shown_first is not None and run.shown_first < len(run.grounding.products):
+        # The screen shows the first few, Show more the rest (show-more-plan).
+        facts["shown_first"] = run.shown_first
     code = None if run.grounding.products else "no_products"
     return ToolOutcome(
-        code=code, facts=facts, state=run.state, payload=SearchShown(grounding=run.grounding)
+        code=code,
+        facts=facts,
+        state=run.state,
+        payload=SearchShown(grounding=run.grounding, shown_first=run.shown_first),
     )
 
 
@@ -757,6 +775,16 @@ def ask_about_args(
                 agent_search(interpretation, attributes),
                 Field(description="The kind the customer named, in approved values."),
             ),
+            earlier_budget=(
+                bool,
+                Field(
+                    default=True,
+                    description=(
+                        "False when they say price does not matter or drop the budget "
+                        "they gave for this kind earlier in this chat."
+                    ),
+                ),
+            ),
         ),
     )
 
@@ -823,50 +851,12 @@ def ask_about_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
     args_model = ask_about_args(schemas.interpretation, schemas.attributes)
 
     async def ask_about(args: Any, context: ToolContext, work: TurnWork) -> ToolOutcome:
-        services = context.services
-        interpretation = as_interpretation(args.search, schemas.interpretation)
-        try:
-            outcome = services.query_understanding.resolve(interpretation)
-        except LLMResponseInvalidError:
+        learned = await learn_kind(
+            args.search, schemas, context, work, earlier_budget=args.earlier_budget
+        )
+        if learned is None:
             return ToolOutcome(status=ToolStatus.INVALID, code="figure_unreadable")
-        resolved, facts = _executable(outcome)
-        kind: Any = interpretation
-        if resolved is not None:
-            facts = {**facts, **_seat_facts(services, resolved.request)}
-            kind = resolved.request
-        if not kind.commerce_category:
-            return ToolOutcome(facts=facts)
-        facts = {
-            **facts,
-            **await kind_on_shelf(
-                services, context.retailer, kind.commerce_category, kind.commerce_subcategory
-            ),
-        }
-        chosen = (
-            decided(with_kinds_beside(services, resolved.request))
-            if resolved is not None and kind.commerce_subcategory
-            else None
-        )
-        if chosen is not None:
-            pool = await decided_pool(services, chosen, context.retailer)
-            if pool:
-                facts = _what_they_chose_comes_in(services, facts, chosen, pool)
-            else:
-                # Nothing meets it: said first, before any question about the
-                # look - the kind's shelf answers the chips meanwhile - with the
-                # kinds of its family that do, so what is offered leads somewhere.
-                facts = {
-                    **facts,
-                    "nothing_meets_what_they_chose": True,
-                    **await _kinds_that_meet_it(services, chosen, context.retailer),
-                }
-                chosen = None
-        # Remembered, so the answers offered about it on later turns are
-        # checked against what the store carries of it.
-        asked = note_kind_asked(
-            work.staged, kind.commerce_category, kind.commerce_subcategory, chosen
-        )
-        return ToolOutcome(facts=facts, state=asked if asked is not work.staged else None)
+        return ToolOutcome(facts=learned.facts, state=learned.state)
 
     return ZoryTool(
         name="ask_about",
@@ -880,6 +870,118 @@ def ask_about_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         args=args_model,
         owners=SARA,
         handler=ask_about,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LearnedKind:
+    """What the store carries of the kind Sara asks about (`ask_about`)."""
+
+    facts: dict[str, Any]
+    request: ProductSearchRequest | None
+    """The kind and what of it is already decided, when it resolved."""
+    category: str | None
+    subcategory: str | None
+    state: AgentStateV1 | None
+    """The session with the kind noted as asked about, when that changed."""
+    prices: tuple[Decimal, Decimal] | None = None
+    """The cheapest and dearest of the products meeting what they decided (a
+    3-seater's, with the 3-seat sets and corner sofas shown beside it) - None
+    when nothing is decided, and the kind's shelf answers."""
+
+
+async def learn_kind(
+    search: Any,
+    schemas: ToolSchemas,
+    context: ToolContext,
+    work: TurnWork,
+    *,
+    earlier_budget: bool = True,
+) -> LearnedKind | None:
+    """What this store carries of the kind named, narrowed to what the shopper
+    already decided of it - or None when a figure in it cannot be read. The
+    kind is noted as asked about, so the answers offered on later turns are
+    checked against its stock (CLAUDE.md 10.2)."""
+    services = context.services
+    interpretation = as_interpretation(search, schemas.interpretation)
+    try:
+        outcome = services.query_understanding.resolve(interpretation)
+    except LLMResponseInvalidError:
+        return None
+    resolved, facts = _executable(outcome)
+    kind: Any = interpretation
+    if resolved is not None:
+        if earlier_budget:
+            resolved = _with_budget_from_before(resolved, work.staged)
+        facts = {**facts, **_seat_facts(services, resolved.request)}
+        kind = resolved.request
+    request = resolved.request if resolved is not None else None
+    if not kind.commerce_category:
+        return LearnedKind(facts, request, None, None, None)
+    facts = {
+        **facts,
+        **await kind_on_shelf(
+            services, context.retailer, kind.commerce_category, kind.commerce_subcategory
+        ),
+    }
+    prices: tuple[Decimal, Decimal] | None = None
+    chosen = (
+        decided(with_kinds_beside(services, resolved.request))
+        if resolved is not None and kind.commerce_subcategory
+        else None
+    )
+    if chosen is not None:
+        pool = await decided_pool(services, chosen, context.retailer)
+        if pool:
+            facts = _what_they_chose_comes_in(services, facts, chosen, pool)
+            priced = [p.price_amount for p in pool if p.price_amount is not None]
+            prices = (min(priced), max(priced)) if priced else None
+        else:
+            # Nothing meets it: said first, before any question about the
+            # look - the kind's shelf answers the chips meanwhile - with the
+            # kinds of its family that do, so what is offered leads somewhere.
+            facts = {
+                **facts,
+                "nothing_meets_what_they_chose": True,
+                **await _kinds_that_meet_it(services, chosen, context.retailer),
+            }
+            chosen = None
+    # Remembered, so the answers offered about it on later turns are
+    # checked against what the store carries of it.
+    base = work.staged
+    if not earlier_budget and kind.commerce_subcategory:
+        # "Price doesn't matter" sticks: the kind's budget is dropped, so the
+        # search that follows never brings it back.
+        base = without_kind_budget(base, kind.commerce_subcategory)
+    asked = note_kind_asked(base, kind.commerce_category, kind.commerce_subcategory, chosen)
+    return LearnedKind(
+        facts,
+        request,
+        kind.commerce_category,
+        kind.commerce_subcategory,
+        asked if asked is not work.staged else None,
+        prices,
+    )
+
+
+def _with_budget_from_before(resolved: ResolvedSearch, state: AgentStateV1) -> ResolvedSearch:
+    """The kind with the budget they gave for it before, when none is named now
+    - so what it is said to come in is what they can afford, as its search will
+    be (CLAUDE.md 13.5)."""
+    request = resolved.request
+    saved = state.customer_preferences.measurements_for(request.commerce_subcategory)
+    if request.price is not None or saved is None or saved.price is None:
+        return resolved
+    return resolved.model_copy(
+        update={
+            "request": request.model_copy(update={"price": saved.price}),
+            "semantics": resolved.semantics.model_copy(
+                update={
+                    "price_min": saved.price_min_strength,
+                    "price_max": saved.price_max_strength,
+                }
+            ),
+        }
     )
 
 
@@ -981,8 +1083,15 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             context.retailer,
             alongside=args.with_related_types,
             earlier_sizes=args.earlier_sizes,
+            earlier_budget=args.earlier_budget,
+            # A limit Nora or Salman set is often the room's budget left, not
+            # the shopper's: only Sara's searches save a kind's budget.
+            save_budget=work.working is AgentPersona.SARA,
+            in_threes=work.working is AgentPersona.SARA,
             with_taste=not args.without_their_taste,
         )
+        if run.earlier_budget_applied:
+            extra = {**extra, "earlier_budget_applied": True}
         if args.without_their_taste:
             extra = {**extra, "their_taste_set_aside": "for this search only; still saved"}
         if run.state is not None:

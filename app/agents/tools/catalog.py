@@ -9,6 +9,7 @@ from app.agents.tools.floor_plan import floor_plan_tools
 from app.agents.tools.goals import update_goal_tool
 from app.agents.tools.notes import note_about_them_tool
 from app.agents.tools.pick_rooms import pick_room_tool
+from app.agents.tools.product_form import ask_product_form_tool
 from app.agents.tools.registry import ToolRegistry
 from app.agents.tools.room_form import ask_room_form_tool
 from app.agents.tools.room_notes import note_room_tool, use_room_from_before_tool
@@ -38,6 +39,7 @@ def build_registry(schemas: ToolSchemas) -> ToolRegistry:
             note_room_tool(schemas),
             use_room_from_before_tool(),
             ask_room_form_tool(schemas),
+            ask_product_form_tool(schemas),
             pick_room_tool(),
             calculate_tool(),
             RESPOND,

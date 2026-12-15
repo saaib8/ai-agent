@@ -34,11 +34,7 @@ class FakeIndexHandle:
     def query(self, **kwargs: Any) -> dict[str, Any]:
         self.requests.append(kwargs)
         ids = kwargs["filter"]["product_id"]["$in"]
-        return {
-            "matches": [
-                {"id": vector_id(i), "score": 0.5 + (i / 1_000_000)} for i in ids
-            ]
-        }
+        return {"matches": [{"id": vector_id(i), "score": 0.5 + (i / 1_000_000)} for i in ids]}
 
 
 def _adapter(handle: FakeIndexHandle) -> PineconeSemanticIndex:
@@ -94,9 +90,7 @@ async def test_every_chunk_keeps_the_retailer_scope() -> None:
     await _score(handle, list(range(1, 2501)))
 
     assert all(r["namespace"] == NAMESPACE for r in handle.requests)
-    assert all(
-        r["filter"]["store_id"] == {"$eq": STORE_ID} for r in handle.requests
-    )
+    assert all(r["filter"]["store_id"] == {"$eq": STORE_ID} for r in handle.requests)
 
 
 async def test_top_k_never_truncates_a_chunk() -> None:
@@ -113,9 +107,7 @@ def test_the_chunk_size_is_not_a_candidate_limit() -> None:
     """Named checks, so a future change cannot repurpose it as a cap."""
     from pathlib import Path
 
-    source = (
-        Path(__file__).parents[2] / "app/integrations/pinecone.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/integrations/pinecone.py").read_text()
 
     assert "transport hygiene" in source
     assert "semantic_candidate_limit" not in source

@@ -77,6 +77,7 @@ from app.schemas.agent_updates import (
 from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placement
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
+from app.schemas.product_form import ProductFormRecord
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
 from app.taxonomy.attributes import AttributeFamily
@@ -108,6 +109,7 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        product_form=state.product_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -202,6 +204,7 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        product_form=state.product_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -231,13 +234,42 @@ def _earlier_lists(
     return tuple(kept[-MAX_EARLIER_LISTS:])
 
 
-def remember_measurements(state: AgentStateV1) -> AgentStateV1:
-    """Save the executed search's sizes against its product type.
+def without_kind_budget(state: AgentStateV1, kind: str) -> AgentStateV1:
+    """`state` with the budget saved for `kind` dropped - "price doesn't matter"
+    - and its sizes kept (CLAUDE.md 13.5). Unchanged when it has none."""
+    preferences = state.customer_preferences
+    saved = preferences.measurements_for(kind)
+    if saved is None or saved.price is None:
+        return state
+    others = tuple(m for m in preferences.measurements_by_type if m.commerce_subcategory != kind)
+    kept = (
+        (
+            saved.model_copy(
+                update={"price": None, "price_min_strength": None, "price_max_strength": None}
+            ),
+        )
+        if saved.has_sizes
+        else ()
+    )
+    return state.model_copy(
+        update={
+            "customer_preferences": preferences.model_copy(
+                update={"measurements_by_type": (*others, *kept)}
+            )
+        }
+    )
+
+
+def remember_measurements(state: AgentStateV1, *, save_budget: bool = True) -> AgentStateV1:
+    """Save the executed search's sizes and budget against its product type.
 
     **Application-owned**, and called only after a search the customer asked
     for has run - never for a room plan's or a similar-product search, whose
-    sizes nobody stated. A search with no size forgets that type's entry, which
-    is how "any size" sticks. A search with no product type saves nothing.
+    sizes nobody stated. A search with no size forgets that type's sizes, and
+    one with no budget its budget, which is how "any size" and "any price"
+    stick. A search with no product type saves nothing. `save_budget` false
+    (a search Nora or Salman ran, whose limit may be the room's, not the
+    shopper's) keeps the kind's budget as it was.
     """
     search = state.active_search
     if search is None or search.request.commerce_subcategory is None:
@@ -250,7 +282,14 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         if saved.commerce_subcategory != subcategory
     )
     request, semantics = search.request, search.semantics
-    if request.dimensions or request.planar_dimensions is not None:
+    price, price_min, price_max = request.price, semantics.price_min, semantics.price_max
+    if not save_budget:
+        earlier = preferences.measurements_for(subcategory)
+        price = earlier.price if earlier is not None else None
+        price_min = earlier.price_min_strength if earlier is not None else None
+        price_max = earlier.price_max_strength if earlier is not None else None
+    if request.dimensions or request.planar_dimensions is not None or price is not None:
+        priced = price is not None
         others += (
             SavedMeasurements(
                 commerce_subcategory=subcategory,
@@ -258,6 +297,9 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
                 dimension_semantics=semantics.dimensions,
                 planar_dimensions=request.planar_dimensions,
                 planar_semantics=semantics.planar_dimension,
+                price=price,
+                price_min_strength=price_min if priced else None,
+                price_max_strength=price_max if priced else None,
             ),
         )
     return AgentStateV1(
@@ -276,6 +318,7 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         chat_photo=state.chat_photo,
         floor_plan=state.floor_plan,
         room_form=state.room_form,
+        product_form=state.product_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -1312,6 +1355,12 @@ def record_render(state: AgentStateV1, record: RenderRecord | None) -> AgentStat
             "product_interaction": interaction.model_copy(update={"seen_product_ids": seen}),
         }
     )
+
+
+def record_product_form(state: AgentStateV1, record: ProductFormRecord) -> AgentStateV1:
+    """The product form just shown, replacing the one before: what a tap on it
+    may name (docs/product-form-plan.md)."""
+    return state.model_copy(update={"product_form": record})
 
 
 def record_room_form(state: AgentStateV1, record: RoomFormRecord) -> AgentStateV1:

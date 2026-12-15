@@ -1,5 +1,6 @@
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
   BriefChip,
   BundleAction,
@@ -13,6 +14,7 @@ import type { RejectedRef } from '../hooks/useChat'
 import type { ReplyChoice } from '../api/types'
 import { BriefBar } from './BriefBar'
 import { BriefCard } from './BriefCard'
+import { ProductFormCard } from './ProductFormCard'
 import { RoomFormCard } from './RoomFormCard'
 import { HelpIcon } from './icons'
 import { ComparisonTable } from './presentation/ComparisonTable'
@@ -163,6 +165,7 @@ interface AssistantBubbleProps {
   /** Answers tapped on a card of questions, sent as a search. */
   onBriefSubmit?: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit?: (answer: RoomFormAction, summary: string) => void
+  onProductFormSubmit?: (answer: ProductFormAction, summary: string) => void
   /** ✕ on one of the chips naming what the search on screen uses. */
   onDropChip?: (chip: BriefChip) => void
   /** This turn's list is still the one on screen: its chips and Narrow down stay. */
@@ -200,6 +203,7 @@ export function AssistantBubble({
   latest,
   onBriefSubmit,
   onRoomFormSubmit,
+  onProductFormSubmit,
   onDropChip,
   onCombination,
   showBrief,
@@ -333,6 +337,16 @@ export function AssistantBubble({
           />
         )}
 
+        {presentation?.product_form && onProductFormSubmit && (
+          <ProductFormCard
+            form={presentation.product_form}
+            labels={data.labels}
+            active={!!latest}
+            busy={!!busy}
+            onSubmit={onProductFormSubmit}
+          />
+        )}
+
         {focus && <FocusCard product={focus} labels={data.labels} />}
         {kindCards && (
           <KindCards
@@ -353,7 +367,6 @@ export function AssistantBubble({
             products={presentation!.products}
             pick={pick}
             refine={isResultList ? refine : undefined}
-            moreOptions={presentation!.more_options !== false}
             selection={actsOnCards ? selection : undefined}
             likes={actsOnCards ? likes : undefined}
             onMoreLikeThis={actsOnCards ? onMoreLikeThis : undefined}
@@ -361,6 +374,7 @@ export function AssistantBubble({
             compare={isResultList ? compare : undefined}
             busy={busy}
             labels={data.labels}
+            shownFirst={presentation!.shown_first}
           />
         )}
         {brief?.mode === 'narrow' && (latest || askedToNarrow) && briefCard}

@@ -75,7 +75,7 @@ def test_a_search_with_a_reference_is_an_alternatives_search(
 
 
 def test_a_plain_search_carries_no_reference() -> None:
-    """"Show me sofas" - the ordinary new-task path, with no product to seed
+    """ "Show me sofas" - the ordinary new-task path, with no product to seed
     from."""
     decision = CustomerAgentDecision(action=AgentAction.SEARCH)
 
@@ -87,9 +87,7 @@ def test_a_search_with_a_proposal_is_still_an_ordinary_search() -> None:
     decision = CustomerAgentDecision(
         action=AgentAction.SEARCH,
         new_search=NewSearchProposal(
-            semantic_intent=SemanticIntentRefinement(
-                op=SemanticIntentOp.SET, value="cosy"
-            )
+            semantic_intent=SemanticIntentRefinement(op=SemanticIntentOp.SET, value="cosy")
         ),
     )
 
@@ -169,8 +167,14 @@ def test_a_reference_is_still_refused_where_it_would_act_on_the_wrong_thing() ->
     wrong one would edit the wrong piece of the customer's room.
     """
     for action, payload in (
-        (AgentAction.REFINE_SEARCH, {"refinement": SearchRefinementDelta(
-            price=PriceRefinement(op=PriceRefinementOp.CLEAR))}),
+        (
+            AgentAction.REFINE_SEARCH,
+            {
+                "refinement": SearchRefinementDelta(
+                    price=PriceRefinement(op=PriceRefinementOp.CLEAR)
+                )
+            },
+        ),
     ):
         with pytest.raises(ValidationError):
             CustomerAgentDecision(action=action, reference=FocusedProduct(), **payload)

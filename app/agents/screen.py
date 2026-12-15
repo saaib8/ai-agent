@@ -17,6 +17,7 @@ from app.agents.payloads import (
     KnowledgeShown,
     OptionsShown,
     PhotoPiecesShown,
+    ProductFormShown,
     ProductShown,
     RenderShown,
     RoomFormShown,
@@ -97,7 +98,11 @@ def presentation(
     agent chose to put on screen, from what this turn's tools produced; the
     last thing a tool showed when it chose nothing this turn produced."""
     shown = [r.payload for r in work.records if r.status is ToolStatus.OK and r.payload is not None]
-    screens = [p for p in shown if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown)]
+    screens = [
+        p
+        for p in shown
+        if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown)
+    ]
     # A room just designed is a draft until Nora has read it: it is drawn only
     # when she says so (show: "room"), never as the default.
     drafts = [
@@ -123,6 +128,7 @@ def presentation(
     screen = candidates[-1] if candidates and show != "unchanged" else None
     support = next((p for p in reversed(shown) if isinstance(p, SupportShown)), None)
     form = next((p for p in reversed(shown) if isinstance(p, RoomFormShown)), None)
+    product_form = next((p for p in reversed(shown) if isinstance(p, ProductFormShown)), None)
     pieces = next(
         (
             r.beside
@@ -136,16 +142,15 @@ def presentation(
     match screen:
         case SearchShown(
             grounding=grounding,
-            more_options=more_options,
             kind_cards=kind_cards,
             kind_names=kind_names,
             grid_chips=grid_chips,
+            shown_first=shown_first,
         ) if grounding.products:
             beside_grid = grid_chips
             fields.update(
                 products=grounding.products,
                 product_source="search",
-                more_options=more_options,
                 kind_cards=kind_cards,
                 kind_names={
                     kind: (arabic if language is ReplyLanguage.AR and arabic else english)
@@ -153,6 +158,8 @@ def presentation(
                 },
                 list_revision=state.product_interaction.presented_search_revision,
             )
+            if shown_first is not None and shown_first < len(grounding.products):
+                fields["shown_first"] = shown_first
         case OptionsShown(products=products) if products:
             piece = open_room_options(state)
             fields.update(
@@ -178,6 +185,9 @@ def presentation(
     if form is not None:
         # The room form is drawn beneath the reply, whatever else it shows.
         fields["room_form"] = form.form
+    if product_form is not None:
+        # Sara's product form, beneath her reply, whatever else it shows.
+        fields["product_form"] = product_form.form
     if pieces is not None:
         fields["photo_pieces"] = pieces.photo
     if support is not None:

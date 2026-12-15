@@ -83,9 +83,12 @@ class CartBrief(_Brief):
 
 
 class Budget(_Brief):
-    """A money bound on record, and what it bounds."""
+    """A money bound on record, and what it bounds - a kind's is the budget they
+    gave for that kind, brought back when they search it again."""
 
-    applies_to: Literal["search", "room", "seating"]
+    applies_to: Literal["search", "room", "seating", "kind"]
+    kind: str | None = None
+    """With `applies_to` kind: the kind, in customer words."""
     currency: str
     at_least: str | None = None
     at_most: str | None = None
@@ -201,6 +204,15 @@ class RememberedBudget(_Brief):
     at_most: str | None = None
 
 
+class RememberedKindBudgetBrief(_Brief):
+    """A budget they gave for a kind in an earlier chat here."""
+
+    kind: str
+    currency: str
+    at_least: str | None = None
+    at_most: str | None = None
+
+
 class RememberedRoomBrief(_Brief):
     """A room they told us about, or had designed, in an earlier chat here."""
 
@@ -261,6 +273,9 @@ class KnownFromBefore(_Brief):
 
     returning: Literal[True] = True
     rooms: tuple[RememberedRoomBrief, ...] | None = None
+    budgets: tuple[RememberedKindBudgetBrief, ...] | None = None
+    """What they said they would spend on a kind then - said back only when
+    they ask about their budget, never used unless they say it still holds."""
     just_signed_in: Literal[True] | None = None
     """They signed in during this chat and their account brought what it knew:
     this reply welcomes them back, once."""
@@ -457,6 +472,10 @@ class SessionBrief(_Brief):
     office": office table, office chair) - said at once if they ask for one."""
     catalog_unavailable: bool | None = None
     cards_on_screen: tuple[BriefProduct, ...] = ()
+    cards_shown_first: int | None = None
+    """How many of cards_on_screen the screen shows first, Show more revealing
+    the rest - set only when some are still behind it. Recommend among those;
+    a later card only when they name it."""
     comparison_columns: tuple[BriefProduct, ...] | None = None
     in_focus: BriefProduct | None = None
     cart: CartBrief = CartBrief()

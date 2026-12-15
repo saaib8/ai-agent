@@ -254,9 +254,7 @@ def test_the_kind_literal_still_selects_the_intended_member(
         # is itself the guarantee: no member silently absorbs another's fields.
         _selector.validate_python(payload)
 
-    assert type(_selector.validate_python(selector.model_dump(mode="json"))) is type(
-        selector
-    )
+    assert type(_selector.validate_python(selector.model_dump(mode="json"))) is type(selector)
 
 
 @pytest.mark.parametrize(
@@ -307,9 +305,7 @@ def test_invalid_selectors_are_still_rejected(payload: dict[str, Any], why: str)
         ({"family": "color", "value": "Beige"}, "an attribute match with no tag"),
     ],
 )
-def test_a_raw_selector_without_a_kind_is_rejected(
-    payload: dict[str, Any], why: str
-) -> None:
+def test_a_raw_selector_without_a_kind_is_rejected(payload: dict[str, Any], why: str) -> None:
     """No payload may acquire a selector identity from a field default."""
     with pytest.raises(ValidationError):
         _selector.validate_python(payload)
@@ -317,7 +313,7 @@ def test_a_raw_selector_without_a_kind_is_rejected(
 
 @pytest.mark.parametrize(
     "raw",
-    ['{}', '{"position": 1}', '{"direction": "lowest"}'],
+    ["{}", '{"position": 1}', '{"direction": "lowest"}'],
 )
 def test_the_tag_requirement_holds_on_json_input_too(raw: str) -> None:
     """The path that actually matters: the SDK validates from JSON, not from a
@@ -346,12 +342,11 @@ def test_the_constructors_still_supply_their_own_kind() -> None:
     assert FocusedProduct().kind == "focused_product"
     assert SoleSelectedProduct().kind == "sole_selected_product"
     assert PresentedOrdinal(position=1).kind == "presented_ordinal"
-    assert PresentedExtremum(direction=ExtremumDirection.LOWEST).kind == (
-        "presented_extremum"
+    assert PresentedExtremum(direction=ExtremumDirection.LOWEST).kind == ("presented_extremum")
+    assert (
+        PresentedAttributeMatch(family=AttributeFamily.COLOR, value="Beige").kind
+        == "presented_attribute_match"
     )
-    assert PresentedAttributeMatch(
-        family=AttributeFamily.COLOR, value="Beige"
-    ).kind == "presented_attribute_match"
 
 
 @pytest.mark.parametrize("member", SELECTOR_MEMBERS)
@@ -551,9 +546,7 @@ def test_a_new_search_proposal_on_a_non_search_action_is_rejected() -> None:
         CustomerAgentDecision(
             action=AgentAction.ANSWER,
             new_search=NewSearchProposal(
-                semantic_intent=SemanticIntentRefinement(
-                    op=SemanticIntentOp.SET, value="cosy"
-                )
+                semantic_intent=SemanticIntentRefinement(op=SemanticIntentOp.SET, value="cosy")
             ),
         )
 

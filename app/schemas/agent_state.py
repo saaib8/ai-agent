@@ -57,8 +57,10 @@ from app.schemas.discovery import (
 from app.schemas.floor_plan import FloorPlanState
 from app.schemas.geometry import MAX_WALL_NOTES, RoomGeometry, WallNote
 from app.schemas.language import ReplyLanguage
+from app.schemas.product_form import ProductFormRecord
 from app.schemas.query import (
     ConstraintSemantics,
+    ConstraintStrength,
     DimensionConstraintSemantics,
     PlanarDimensionSemantics,
     RankingLean,
@@ -113,16 +115,18 @@ def _no_duplicates(values: tuple[int, ...], field: str) -> tuple[int, ...]:
 
 
 class SavedMeasurements(BaseModel):
-    """The sizes a customer gave for one product type.
+    """The sizes and the budget a customer gave for one product type.
 
     A measurement belongs to the kind of product it was said about: 60 cm for a
     side table says nothing about a coffee table, and 220 cm for a sofa nothing
-    about an armchair. So a change of product type leaves the old type's sizes
-    here, and coming back to that type brings them back.
+    about an armchair. A budget too: 4,000 for a sofa says nothing about a rug.
+    So a change of product type leaves the old type's sizes and budget here, and
+    coming back to that type brings them back - each only where the new search
+    states none of its own.
 
     Kept exactly as the search executed them - constraints beside the strength
-    each was stated with - so a restored size is the same requirement, not a
-    re-reading of it.
+    each was stated with - so a restored size or budget is the same
+    requirement, not a re-reading of it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -132,6 +136,14 @@ class SavedMeasurements(BaseModel):
     dimension_semantics: tuple[DimensionConstraintSemantics, ...] = ()
     planar_dimensions: PlanarDimensionConstraint | None = None
     planar_semantics: PlanarDimensionSemantics | None = None
+    price: PriceConstraint | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Their budget for this kind, in the store's currency."""
+    price_min_strength: ConstraintStrength | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    price_max_strength: ConstraintStrength | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def _sizes_and_strengths_correspond(self) -> Self:
@@ -141,9 +153,13 @@ class SavedMeasurements(BaseModel):
             raise ValueError("every saved dimension needs exactly one recorded strength")
         if (self.planar_dimensions is None) != (self.planar_semantics is None):
             raise ValueError("a saved planar pair and its strength travel together")
-        if not self.dimensions and self.planar_dimensions is None:
-            raise ValueError("saved measurements must hold at least one size")
+        if not self.dimensions and self.planar_dimensions is None and self.price is None:
+            raise ValueError("saved measurements must hold at least one size or a budget")
         return self
+
+    @property
+    def has_sizes(self) -> bool:
+        return bool(self.dimensions) or self.planar_dimensions is not None
 
 
 NoteTopic = Literal["household", "home", "practical", "likes", "delivery"]
@@ -269,6 +285,12 @@ class ActiveSearchState(BaseModel):
     customer_words: str | None = Field(default=None, exclude_if=lambda v: v is None)
     """The customer's own words for this search, kept so "show me more" ranks
     the next page the same way. A new search replaces them."""
+
+    in_threes: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A product search in the chat (Sara's `search_products`): it finds more
+    and the screen shows them a few at a time, Show more revealing the rest -
+    its pages alike (docs/show-more-plan.md). Every other list shows all it
+    finds at once."""
 
     one_per_kind: bool = Field(default=False, exclude_if=lambda v: not v)
     """The list on screen is a grid of one product per kind (what goes with a
@@ -1301,6 +1323,7 @@ MAX_REMEMBERED_TASTE = 12
 """Values kept per taste list - the newest. A shopper's record never grows
 with use (docs/same-store-memory-plan.md)."""
 MAX_REMEMBERED_SIZES = 12
+MAX_REMEMBERED_BUDGETS = 12
 MAX_REMEMBERED_DESIGN = 30
 MAX_TAKEN_BACK = 24
 """Things they took back ("not beige after all") whose time is kept, the
@@ -1308,13 +1331,25 @@ newest: so an older word elsewhere never puts one back."""
 MAX_SAID_AT = (
     6 * MAX_REMEMBERED_TASTE
     + MAX_REMEMBERED_SIZES
+    + MAX_REMEMBERED_BUDGETS
     + MAX_REMEMBERED_ROOMS
     + MAX_NOTES
     + 1
     + MAX_TAKEN_BACK
 )
-"""Every thing a record can hold - each taste value, size, room, note and the
-name - plus what was taken back: one time each."""
+"""Every thing a record can hold - each taste value, size, budget, room, note
+and the name - plus what was taken back: one time each."""
+
+
+class RememberedKindBudget(BaseModel):
+    """The budget they gave for a kind in a chat in this store - a record of
+    what they said, never applied in a later chat: a new chat asks again, and
+    this answers "what was my budget?" (CLAUDE.md 13.5)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: str = Field(min_length=1)
+    budget: PriceConstraint
 
 
 class RememberedRoom(BaseModel):
@@ -1363,6 +1398,11 @@ class ShopperMemory(BaseModel):
     avoid_styles: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
     avoid_materials: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
     sizes: tuple[SavedMeasurements, ...] = Field(default=(), max_length=MAX_REMEMBERED_SIZES)
+    budgets: tuple[RememberedKindBudget, ...] = Field(
+        default=(), max_length=MAX_REMEMBERED_BUDGETS, exclude_if=lambda v: not v
+    )
+    """The newest budget they gave per kind, oldest first - said back when they
+    ask, never used to search unless they say it still holds."""
     rooms: tuple[RememberedRoom, ...] = Field(default=(), max_length=MAX_REMEMBERED_ROOMS)
     """Oldest first; a room said again moves to the end."""
     notes: tuple[ShopperNote, ...] = Field(
@@ -1487,6 +1527,11 @@ class AgentStateV1(BaseModel):
     """The room form last shown, so the chips tapped on it are read back
     against what it offered (docs/room-form-plan.md). Left out while unset, so
     every saved session still reads."""
+
+    product_form: ProductFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Sara's product form last shown, so what is tapped on it is read back
+    against what it offered (docs/product-form-plan.md). Left out while unset,
+    so every saved session still reads."""
 
     reply_language: ReplyLanguage | None = Field(default=None, exclude_if=lambda v: v is None)
     """The language this customer is answered in, once settled - Arabic from

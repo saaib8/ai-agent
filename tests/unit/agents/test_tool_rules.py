@@ -433,10 +433,7 @@ async def test_what_goes_with_lists_kinds_until_one_is_chosen() -> None:
     # here, the only reviewed pairing in stock) with the kinds as chips; the
     # kind drill-down still gives that kind's full page.
     assert listed.payload is not None, "the no-kind call now shows a one-per-kind grid"
-    assert listed.payload.more_options is False, "a grid of one per kind has no more to page"
-    assert shown.payload is not None and shown.payload.more_options is True, (
-        "a kind's full page still offers different options"
-    )
+    assert shown.payload is not None, "a kind's full page is shown"
     assert listed.payload.kind_cards is True, "the grid's cards stand for their kinds"
     assert listed.state is not None and listed.state.active_search is not None
     assert listed.state.active_search.one_per_kind, (
@@ -469,6 +466,7 @@ class _PerKindPipeline:
         dropped_constraints: Any = (),
         earlier_sizes_applied: bool = False,
         presentation_limit: int | None = None,
+        show_up_to: int | None = None,
         closest_sizes: bool = False,
     ) -> ProductSearchExecutionResult:
         self.calls.append(resolved)

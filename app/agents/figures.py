@@ -180,7 +180,10 @@ def _identity(item: Any) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool):
             return f"{name}{value}"
         if name == "applies_to" and isinstance(value, str) and value:
-            return _slug(value)
+            # A kind's budget is named by its kind: budgets.sofa.at_most.
+            kind = item.get("kind")
+            named = kind if value == "kind" and isinstance(kind, str) and kind else value
+            return _slug(named)
     return None
 
 

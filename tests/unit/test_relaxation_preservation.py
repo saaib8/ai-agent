@@ -187,8 +187,7 @@ def test_capacity_and_dimensions_still_widen_together_with_price() -> None:
         if c.role is DimensionRole.OVERALL_WIDTH
     }
 
-    assert any(p.request.seating_capacity != resolved.request.seating_capacity
-               for p in planned)
+    assert any(p.request.seating_capacity != resolved.request.seating_capacity for p in planned)
     assert widths != {Decimal("220")}
 
 

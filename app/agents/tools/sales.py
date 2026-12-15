@@ -217,7 +217,6 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                 state=committed,
                 payload=SearchShown(
                     grounding=grounding,
-                    more_options=False,
                     kind_cards=True,
                     kind_names={c.commerce_subcategory: (c.label, c.label_ar) for c in companions},
                     grid_chips=chips,

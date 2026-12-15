@@ -28,6 +28,10 @@
 #   admits_no_match       the reply says plainly that nothing matched exactly
 #   mentions: [...]       the reply mentions at least one of these words
 #   max_products: N       at most N product cards (0 = it asked before showing)
+#   shown_first: N        a chat search shows N cards first (Show more the rest)
+#   some_price_above: X   at least one card costs more than X (no budget applies)
+#   form_asks / form_skips: [...]  Sara's product form asks / does not ask these
+#   turn {form: [answers]}  presses the last product form with these answers
 #   min_combinations: N   at least N seating combinations on screen
 #   follow_up_mentions: [...]  the optional follow-up question mentions one of these
 #   new_combinations      none of the combinations repeat the previous turn
@@ -70,6 +74,7 @@
 #   silent_tick: true     the tick saved the pick and started no turn
 #   next_step: true       never a dead end: the reply asks a question and offers
 #                         chips (or a card) that answer it
+#   agent: NAME           the reply was written by that agent (sara, nora, ...)
 #   seats: N / min_seats: N  every card seats exactly N / at least N
 #   subcategory_in: [...] every card is one of these types
 #   not_subcategory: key  no card is this type
@@ -598,12 +603,12 @@ cases:
     opening: "off"
     issue: "discovery: kind, band, colour, fabric and style - 3-seaters in the band, beige first, best match"
     turns: ["I need a sofa", {answer_card: {piece: 3-seater, budget: 2, colours: [Beige], feel: Bouclé, styles: [Modern]}}]
-    checks: {not_fallback: true, min_products: 1, max_products: 5, subcategory: sofa, seats: 3, within_chosen_budget: true, top_colors_any: {n: 1, colors: [Beige]}, best_match: true, no_follow_up: true}
+    checks: {not_fallback: true, min_products: 1, max_products: 9, subcategory: sofa, seats: 3, within_chosen_budget: true, top_colors_any: {n: 1, colors: [Beige]}, best_match: true, no_follow_up: true}
 
   - id: answer_card_skip
-    issue: "discovery: nothing tapped shows five sofas, with no best match claimed"
+    issue: "discovery: nothing tapped shows nine sofas, three first, with no best match claimed"
     turns: ["I need a sofa", {skip_card: true}]
-    checks: {not_fallback: true, min_products: 5, max_products: 5, subcategory: sofa, best_match: false}
+    checks: {not_fallback: true, min_products: 9, max_products: 9, shown_first: 3, subcategory_in: [sofa, sectional-sofa, sofa-set], best_match: false}
 
   - id: answer_card_l_shape
     opening: "off"
@@ -669,9 +674,9 @@ cases:
     checks: {not_fallback: true, card: false, min_products: 1, seats: 3, no_follow_up: true}
 
   - id: answer_card_just_show_me
-    issue: "discovery: 'just show me' after the card shows five"
+    issue: "discovery: 'just show me' after the card shows nine, three first"
     turns: ["I need a bed", "just show me"]
-    checks: {not_fallback: true, card: false, min_products: 5, max_products: 5, subcategory: bed}
+    checks: {not_fallback: true, card: false, min_products: 9, max_products: 9, shown_first: 3, subcategory: bed}
 
   - id: answer_card_typed_wool
     issue: "discovery: 'in wool' typed is a leaning - no 'without filtering by material?' question"
@@ -769,10 +774,10 @@ cases:
     checks: {not_fallback: true, min_products: 5, card_mode: narrow, no_follow_up: true}
 
   # ── declining the questions: results at once, the card folded beside them ───
-  - id: show_me_five_a_page
-    issue: "discovery: five cards a page"
+  - id: show_me_nine_a_page
+    issue: "discovery: nine cards a page, three shown first (show-more-plan)"
     turns: [{search: "show me coffee tables"}]
-    checks: {not_fallback: true, min_products: 5, max_products: 5}
+    checks: {not_fallback: true, min_products: 9, max_products: 9, shown_first: 3}
 
   - id: show_me_card_then_answer
     opening: "off"
@@ -854,9 +859,84 @@ cases:
     checks: {not_fallback: true, next_step: true, chips_include: [Design a room around my picks, Keep browsing]}
 
   - id: next_step_greeting
-    issue: "a greeting asks whether they want a piece or a room"
+    issue: "a greeting offers the four services as chips (2026-12-15)"
     turns: ["hi"]
-    checks: {not_fallback: true, next_step: true, chips_include: [Find a piece, Design a room]}
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_what_are_you_doing
+    issue: "'what are you doing?' offers the four services as chips"
+    turns: ["what are you doing?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_how_can_you_help
+    issue: "'how can you help me?' offers the four services as chips"
+    turns: ["how can you help me?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_arabic
+    issue: "an Arabic greeting offers the four services as Arabic chips"
+    turns: ["مرحبا"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, arabic_reply: true, arabic_chips: true}
+
+  - id: change_greeting_with_a_request
+    issue: "a greeting that asks for something answers the request, not the four services"
+    turns: ["hi, show me sofas under 3000"]
+    checks: {not_fallback: true, mentions: [sofa], not_mentions: [style advice, photo]}
+
+  - id: change_greeting_find_a_product
+    issue: "tapping Find a product asks in one line what they are looking for"
+    turns: ["hi", {chip: "Find a product"}]
+    checks: {not_fallback: true, agent: sara, max_products: 0}
+
+  - id: change_greeting_find_from_a_photo
+    issue: "tapping Find from a photo asks for a photo"
+    turns: ["hi", {chip: "Find from a photo"}]
+    checks: {not_fallback: true, agent: sara, max_products: 0, mentions: [photo]}
+
+  - id: change_greeting_style_advice
+    issue: "tapping Style advice goes to the designer, who asks what it is for"
+    turns: ["hi", {chip: "Style advice"}]
+    checks: {not_fallback: true, agent: nora, max_products: 0}
+
+  - id: change_greeting_hello_there
+    issue: "another greeting ('hello there') offers the four services"
+    turns: ["hello there"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_what_can_you_do
+    issue: "'what can you do?' offers the four services"
+    turns: ["what can you do?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_who_are_you
+    issue: "'who are you?' introduces Sara and offers the four services"
+    turns: ["who are you?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, mentions: [sara], chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_arabic_how_can_you_help
+    issue: "'how can you help me?' in Arabic offers the four services in Arabic"
+    turns: ["كيف يمكنك مساعدتي؟"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, arabic_reply: true, arabic_chips: true}
+
+  - id: change_greeting_design_a_room
+    issue: "tapping Design a room goes to the designer"
+    turns: ["hi", {chip: "Design a room"}]
+    checks: {not_fallback: true, agent: nora, max_products: 0}
+
+  - id: change_greeting_with_a_room_request
+    issue: "a greeting that asks for a room goes to the designer, not the four services"
+    turns: ["hey, I want to design my living room"]
+    checks: {not_fallback: true, agent: nora, not_mentions: [style advice, photo]}
+
+  - id: change_greeting_find_a_product_then_kind
+    issue: "Find a product, then a kind typed, carries on with that kind"
+    turns: ["hi", {chip: "Find a product"}, "a coffee table"]
+    checks: {not_fallback: true, agent: sara, mentions: [table]}
+
+  - id: change_greeting_after_products_shown
+    issue: "'how can you help me?' after products are on screen still offers the four services"
+    turns: ["skip the questions and show me sofas", "how can you help me?"]
+    checks: {not_fallback: true, next_step: true, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
 
   - id: next_step_after_detail
     issue: "'tell me more' about one closes on picking it or what goes with it"
@@ -1759,3 +1839,55 @@ cases:
     store: 21
     turns: [{search: "show me coffee makers, just show me"}, {compare_cards: [{ordinal: 1}, {ordinal: 2}]}]
     checks: {popup: true}
+
+  # ── this change: the product form, a budget per kind, Show more ─────────────
+  # Run as a set: --only=$(grep -o 'change_[a-z_]*' cases.yaml | paste -sd, -)
+  - id: change_form_asks_the_budget
+    issue: "product form: a new kind with no budget asks it, on the form, before showing"
+    turns: ["I need a sofa"]
+    checks: {not_fallback: true, max_products: 0, form_asks: [budget]}
+
+  - id: change_form_empty_box_is_no_answer
+    issue: "product form: a text box sent empty is no answer, never a refused request"
+    turns: ["I need a sofa", {form: [{question: colours, picked: [], text: ""}]}]
+    checks: {not_fallback: true, min_products: 1}
+
+  - id: change_form_answers_search
+    issue: "product form: the budget typed on the form is the search's limit"
+    turns: ["I need a sofa", {form: [{question: budget, amount_to: "4000"}]}]
+    checks: {not_fallback: true, min_products: 1, max_price: 4000}
+
+  - id: change_budget_comes_back_for_its_kind
+    issue: "budget per kind: back to sofas, the 3,000 said for sofas applies again"
+    turns: [{search: "show me sofas under 3000 SAR"}, {search: "show me rugs"}, {search: "show me sofas again"}]
+    checks: {not_fallback: true, min_products: 1, max_price: 3000}
+
+  - id: change_budget_not_asked_again
+    issue: "budget per kind: the form for a kind with a budget leaves the budget off"
+    turns: [{search: "show me sofas under 3000 SAR"}, {search: "show me rugs"}, "I want to look at sofas again"]
+    checks: {not_fallback: true, form_skips: [budget]}
+
+  - id: change_budget_stays_with_its_kind
+    issue: "budget per kind: a sofa's 3,000 says nothing about rugs"
+    turns: [{search: "show me sofas under 3000 SAR"}, "now I need a rug"]
+    checks: {not_fallback: true, form_asks: [budget]}
+
+  - id: change_price_doesnt_matter_sticks
+    issue: "budget per kind: 'price doesn't matter' drops the sofa budget for good"
+    turns: [{search: "show me sofas under 3000 SAR"}, {search: "show me rugs"}, {search: "back to sofas, price doesn't matter"}]
+    checks: {not_fallback: true, min_products: 1, some_price_above: 3000}
+
+  - id: change_nine_found_three_first
+    issue: "show more: a chat search finds nine and shows three first"
+    turns: [{search: "show me grey sofas"}]
+    checks: {not_fallback: true, min_products: 9, max_products: 9, shown_first: 3}
+
+  - id: change_next_page_is_new
+    issue: "show more: 'show me more' pages past all nine, none repeated"
+    turns: [{search: "show me grey sofas"}, "show me more"]
+    checks: {not_fallback: true, min_products: 1, max_products: 9, new_products: true}
+
+  - id: change_reply_names_a_card_on_show
+    issue: "show more: Sara's reply picks out cards among the first three"
+    turns: [{search: "show me grey sofas"}]
+    checks: {not_fallback: true, min_products: 9, not_mentions: [fourth, fifth, sixth, seventh, eighth, ninth, "card 4", "card 5", "card 6", "card 7", "card 8", "card 9"]}

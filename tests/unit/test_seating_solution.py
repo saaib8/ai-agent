@@ -851,7 +851,6 @@ async def test_beyond_the_best_few_only_the_cheapest_is_added() -> None:
     assert min(a.total_price for a in few) == min(a.total_price for a in every)
 
 
-
 async def test_a_sofa_bed_is_a_main_piece_only_when_they_asked_for_sofa_beds() -> None:
     """Nobody asking for sofas for eight wants a sofa bed they never mentioned."""
     usual = await _plan(budget=None)

@@ -301,6 +301,9 @@ def test_the_request_asks_for_nothing_that_does_not_exist_yet() -> None:
         # The room form's answers: keys the form offered and the shopper's own
         # words, never an id (docs/room-form-plan.md).
         "room_form_action",
+        # Sara's product form's answers: keys it offered, numbers in its boxes
+        # and the shopper's own words (docs/product-form-plan.md).
+        "product_form_action",
     }
 
 

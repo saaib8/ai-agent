@@ -97,9 +97,7 @@ def _dim(
     unit: str | None = "cm",
     **values: str,
 ) -> DimensionInterpretation:
-    return DimensionInterpretation(
-        role=role, kind=kind, unit=unit, strength=strength, **values
-    )
+    return DimensionInterpretation(role=role, kind=kind, unit=unit, strength=strength, **values)
 
 
 # ── scalar: the strength the model stated is the strength recorded ──────────
@@ -124,9 +122,7 @@ async def test_every_strength_survives_interpretation(
         (Kind.TARGET, {"target_value": "220"}),
     ],
 )
-async def test_strength_survives_for_every_kind(
-    kind: Kind, values: dict[str, str]
-) -> None:
+async def test_strength_survives_for_every_kind(kind: Kind, values: dict[str, str]) -> None:
     outcome = await _interpret(_dim(WIDTH, kind, PREFERRED, **values))
 
     assert isinstance(outcome, ResolvedSearch)
@@ -135,10 +131,8 @@ async def test_strength_survives_for_every_kind(
 
 
 async def test_a_target_keeps_both_its_kind_and_its_looseness() -> None:
-    """"around 220 cm wide": TARGET on the request, APPROXIMATE on the semantics."""
-    outcome = await _interpret(
-        _dim(WIDTH, Kind.TARGET, APPROXIMATE, target_value="220")
-    )
+    """ "around 220 cm wide": TARGET on the request, APPROXIMATE on the semantics."""
+    outcome = await _interpret(_dim(WIDTH, Kind.TARGET, APPROXIMATE, target_value="220"))
 
     assert isinstance(outcome, ResolvedSearch)
     constraint = outcome.request.dimensions[0]
@@ -258,18 +252,14 @@ def _planar(strength: ConstraintStrength) -> PlanarDimensionInterpretation:
 
 @pytest.mark.parametrize("strength", list(ConstraintStrength))
 async def test_planar_strength_survives(strength: ConstraintStrength) -> None:
-    outcome = await _interpret(
-        subcategory="carpet", category="decor", planar=_planar(strength)
-    )
+    outcome = await _interpret(subcategory="carpet", category="decor", planar=_planar(strength))
 
     assert isinstance(outcome, ResolvedSearch)
     assert outcome.semantics.planar_dimension_strength() is strength
 
 
 async def test_a_pair_and_its_strength_arrive_together() -> None:
-    outcome = await _interpret(
-        subcategory="carpet", category="decor", planar=_planar(APPROXIMATE)
-    )
+    outcome = await _interpret(subcategory="carpet", category="decor", planar=_planar(APPROXIMATE))
 
     assert isinstance(outcome, ResolvedSearch)
     assert outcome.request.planar_dimensions is not None
@@ -401,9 +391,7 @@ def _resolved(
         request=_request(_constraint(WIDTH), price=price),
         semantics=ConstraintSemantics(
             price_max=APPROXIMATE if price else None,
-            dimensions=(
-                DimensionConstraintSemantics(role=WIDTH, strength=strength),
-            ),
+            dimensions=(DimensionConstraintSemantics(role=WIDTH, strength=strength),),
         ),
     )
 
@@ -443,9 +431,7 @@ def test_a_locked_dimension_still_moves_for_no_reason() -> None:
     assert steps, "the approximate price should still widen"
     for step in steps:
         assert step.request.dimensions == resolved.request.dimensions
-        assert all(
-            "dimension" not in str(change.field) for change in step.changes
-        )
+        assert all("dimension" not in str(change.field) for change in step.changes)
 
 
 @pytest.mark.parametrize("strength", [APPROXIMATE, PREFERRED])

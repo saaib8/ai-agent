@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
   BriefChip,
   BundleAction,
@@ -208,16 +209,6 @@ export default function App() {
     },
     [chat, config.config, say],
   )
-
-  const handleShowMoreOptions = useCallback(() => {
-    if (chat.sending) return
-    setSwap(null)
-    // Deterministic: re-run the search in progress, excluding everything just
-    // shown. No model decides whether "show me more" means a new search.
-    void chat.send(say.differentOptions, config.config, {
-      search: { kind: 'more_options' },
-    })
-  }, [chat, config.config, say])
 
   const handleExcludeProduct = useCallback(
     (product: GroundedProduct) => {
@@ -448,6 +439,15 @@ export default function App() {
       if (chat.sending || chat.picking) return
       setSwap(null)
       void chat.send(summary, config.config, { roomForm: answer })
+    },
+    [chat, config.config],
+  )
+
+  const handleProductFormSubmit = useCallback(
+    (answer: ProductFormAction, summary: string) => {
+      if (chat.sending || chat.picking) return
+      setSwap(null)
+      void chat.send(summary, config.config, { productForm: answer })
     },
     [chat, config.config],
   )
@@ -731,7 +731,6 @@ export default function App() {
           onPickAlternative={handlePickAlternative}
           onAddToRoom={handleAddToRoom}
           onUseRoomOption={handleUseRoomOption}
-          onShowMoreOptions={handleShowMoreOptions}
           onExcludeProduct={handleExcludeProduct}
           onVisualize={handleVisualize}
           onVisualizeInRoom={(file) => void handleVisualizeInRoom(file)}
@@ -768,6 +767,7 @@ export default function App() {
           onChoice={handleChoice}
           onBriefSubmit={handleBriefSubmit}
           onRoomFormSubmit={handleRoomFormSubmit}
+          onProductFormSubmit={handleProductFormSubmit}
           onDropChip={handleDropChip}
           onCombination={handleCombination}
         />

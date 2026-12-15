@@ -97,6 +97,8 @@ class CardLabels(BaseModel):
     # ── a catalogue tile ────────────────────────────────────────────────────
     add: str
     view: str
+    show_more: str
+    """The button under a chat search's cards revealing the next few."""
     room_limit: str
     """"A room can show up to {max} products"."""
 
@@ -372,3 +374,36 @@ class CardLabels(BaseModel):
     room_form_no_preference: str
     """The sent form's line when nothing on it was chosen - only about the
     form's own questions, so it never reads as "skip the rest"."""
+
+    # ── the product form (docs/product-form-plan.md) ────────────────────────
+    product_form_budget: str
+    product_form_budget_hint: str
+    """"In this store: {from} to {to} {unit}" - the kind's real prices."""
+    product_form_up_to: str
+    """The word beside the budget's one box."""
+    product_form_size: str
+    product_form_size_hint: str
+    """"In this store: {from} to {to} cm {side}"."""
+    product_form_side_wide: str
+    product_form_side_long: str
+    product_form_side_deep: str
+    product_form_from: str
+    product_form_to: str
+    product_form_cm: str
+    product_form_colours: str
+    product_form_colours_box: str
+    product_form_styles: str
+    product_form_styles_box: str
+    product_form_materials: str
+    product_form_materials_box: str
+    """Asks how they will use it: most shoppers do not know materials."""
+    product_form_seats: str
+    product_form_seats_box: str
+    product_form_kind: str
+    product_form_kind_box: str
+    product_form_pick_any: str
+    """Beside a question where several may be chosen."""
+    product_form_submit: str
+    """The one button, "Show me {kind} options"."""
+    product_form_sent: str
+    """The shopper's own message after they send the form."""

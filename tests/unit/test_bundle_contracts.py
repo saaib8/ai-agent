@@ -28,9 +28,7 @@ from app.schemas.product import CommerceClassification, ProductCandidate
 from pydantic import ValidationError
 
 
-def product(
-    product_id: int = 1, *, price: str = "1000.00", unit: str = "SAR"
-) -> ProductCandidate:
+def product(product_id: int = 1, *, price: str = "1000.00", unit: str = "SAR") -> ProductCandidate:
     return ProductCandidate(
         product_id=product_id,
         name_english=f"Item {product_id}",
@@ -84,9 +82,7 @@ def test_acquisition_has_exactly_two_meanings() -> None:
 
 
 def test_a_locked_product_defaults_to_one_unit() -> None:
-    lock = LockedBundleProduct(
-        product=product(), acquisition=BundleAcquisition.ALREADY_OWNED
-    )
+    lock = LockedBundleProduct(product=product(), acquisition=BundleAcquisition.ALREADY_OWNED)
 
     assert lock.quantity == 1
 
@@ -180,9 +176,7 @@ def test_an_infeasible_bundle_selected_nothing_new() -> None:
 
 
 def test_an_infeasible_bundle_still_returns_its_locks() -> None:
-    bundle = _bundle(
-        lines=(_lock(),), status=BundleStatus.INFEASIBLE, unmet=(_unmet(),)
-    )
+    bundle = _bundle(lines=(_lock(),), status=BundleStatus.INFEASIBLE, unmet=(_unmet(),))
 
     assert bundle.lines[0].locked is True
 
@@ -240,9 +234,7 @@ def test_the_total_is_named_for_what_it_means() -> None:
 def test_lock_hydration_failure_is_not_an_optimiser_outcome() -> None:
     """The optimiser receives verified products and cannot tell a lock that
     failed to hydrate from one nobody passed. That is the caller's check."""
-    assert "LOCKED_PRODUCT_UNAVAILABLE" not in {
-        reason.name for reason in BundleUnavailableReason
-    }
+    assert "LOCKED_PRODUCT_UNAVAILABLE" not in {reason.name for reason in BundleUnavailableReason}
 
 
 def test_every_unavailable_reason_means_the_arithmetic_is_impossible() -> None:

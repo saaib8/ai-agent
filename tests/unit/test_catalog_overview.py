@@ -8,6 +8,7 @@ keeps the taxonomy the only gate on what is surfaced.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 from app.core.config import SizeSettings
@@ -280,3 +281,37 @@ def test_colours_and_styles_come_most_stocked_first() -> None:
 
     assert shelf.colours == ("Beige", "Grey", "Blue")
     assert shelf.styles == ("Japandi", "Boho", "Modern")
+
+
+async def test_each_kind_carries_what_its_sides_measure() -> None:
+    """The product form's size boxes come from these (docs/product-form-plan.md):
+    a side no piece lists in a recognised unit is absent, never zero."""
+    row = replace(
+        _row("seating", "sofa"),
+        sides={
+            "floor_long": (72, Decimal(150), Decimal(280)),
+            "floor_short": (72, Decimal(75), Decimal(90)),
+            "face_long": (0, None, None),
+            "face_short": (0, None, None),
+        },
+    )
+    service, _ = _service(row)
+
+    (sofa,) = (await service.overview(CONTEXT)).shelves
+
+    assert sofa.floor_sizes is not None
+    assert sofa.floor_sizes.longer is not None
+    assert (sofa.floor_sizes.longer.low_cm, sofa.floor_sizes.longer.high_cm) == (
+        Decimal(150),
+        Decimal(280),
+    )
+    assert sofa.floor_sizes.longer.spread_cm == 130
+    assert sofa.face_sizes is None
+
+
+async def test_a_kind_with_no_listed_sizes_has_none() -> None:
+    service, _ = _service(_row("lighting", "table-lamp"))
+
+    (lamp,) = (await service.overview(CONTEXT)).shelves
+
+    assert lamp.floor_sizes is None and lamp.face_sizes is None

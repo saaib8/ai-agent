@@ -92,7 +92,7 @@ photo-search replies and room-picture replies all carry it. Grouped:
 | Product card | `select`, `selected`, `more_like_this`, `not_this_one`, `compare`, `view_product`, `like`, `liked`, `like_product`, `unlike_product`, `widened`, `your_pick`, `show_different_options` |
 | Compare bar | `compare_same_kind`, `compare_limit`, `compare_title`, `compare_count`, `compare_need_two`, `compare_one_more`, `stop_comparing`, `clear` |
 | Picks tray | `your_picks`, `goes_with`, `what_goes_with`, `what_goes_with_product`, `remove_pick`, `focused_pick` |
-| Catalogue tile | `add`, `view`, `room_limit` |
+| Catalogue tile | `add`, `view`, `room_limit`, `show_more` (the button under a chat search's cards) |
 | Room package (section 4) | `room_package`, `your_seating`, `seating_option`, `choose_this`, `not_this_option`, `more_options`, `status_*`, `locked`, `already_owned`, `swap`, `swap_piece`, `remove`, `remove_piece`, `add_to_room`, `room_in_cart`, `each`, `new_spend`, `budget_up_to`, `budget_under`, `within_budget`, `over_budget`, `total_mixed_units`, `total_nothing_priced`, `camera_view`, `view_corner`, `view_eye_level`, `view_isometric`, `view_top_down`, `visualize`, `upload_room_photo`, `place_in_my_room`, `change_photo` |
 | Card of questions | `narrow_down`, `quick_taps`, `narrow_these_down`, `up_to`, `cancel`, `anything_else`, `remove_chip`, `choice_or` (between several chosen chips in the message it sends) |
 | Comparison table | `comparison_heading`, `comparison_field`, `field_<row.field>` (one per comparison field: `field_price`, `field_main_color`, ...), `comparison_different`, `comparison_same`, `listed_dimensions`, `listed_caveat`, `not_listed`, `not_listed_title` |
@@ -233,7 +233,22 @@ rug), each standing for its kind. The presentation marks it:
   edge**, with no "Quick reply" label. There are no kind chips beside the cards -
   the cards are the kinds.
 - **No "different options" button** under the grid (`more_options: false`):
-  it is a mix of kinds, not one list to page.
+  it is a mix of kinds, not one list to page. (Since 2026-12-14 no grid has one:
+  `more_options` is always false, and "show me more" is asked in words.)
+
+### Show more: a chat search shown a few at a time
+
+A product search in the chat comes with up to 9 products and
+`presentation.shown_first` (3) when there are more than that:
+
+- **Draw the first `shown_first` cards** and, under them, a button worded
+  `labels.show_more` ("Show more" / "عرض المزيد").
+- **Each tap reveals `shown_first` more**, on the page only - no request, no
+  message. Once every card shows, the button is gone (9 cards: 3, 6, 9, none).
+- **Every card is already the customer's**: Select, Like, Compare and "the
+  seventh one" work on a card still hidden, by its `presented_ordinal`.
+- **Absent `shown_first`** (any other list, or 3 or fewer cards): draw them all.
+  A widget that ignores it draws all 9, which still works.
 - A kind chip still sent beside an ordinary list (no `kind_cards`) carries the
   same `product_action` `companion` and is tapped the same way, with its
   `value` as the message.
@@ -462,6 +477,58 @@ as numbers in metres, both or neither (`length_m`, `width_m`), never with a size
 chip. Nothing else
 on the request changes. A form whose `number` is not the newest is stale: send
 nothing from it.
+
+## 6.2 The product form (new, 2026-12-14)
+
+Plan: `docs/product-form-plan.md`. When Sara asks about a kind, her reply may
+carry `presentation.product_form` beneath its one-line message - two or three
+questions:
+
+```json
+{"number": 1, "submit_label": "Show me sofa options",
+ "questions": [
+   {"kind": "budget", "label": "Budget", "hint": "In this store: 400 to 4,725 SAR",
+    "max_choices": 1, "choices": [],
+    "range": {"minimum": "400", "maximum": "4800", "step": "100", "unit": "SAR",
+              "from_label": null, "to_label": "Up to"}},
+   {"kind": "seats", "label": "Seats", "max_choices": 4,
+    "placeholder": "Or tell me the seats you want",
+    "choices": [{"key": "2", "label": "2-seat"}, {"key": "3", "label": "3-seat"}]},
+   {"kind": "size", "label": "Size", "hint": "In this store: 150 to 280 cm wide",
+    "max_choices": 1, "choices": [],
+    "range": {"minimum": "150", "maximum": "280", "step": "10", "unit": "cm",
+              "from_label": "From", "to_label": "to"}}
+ ]}
+```
+
+**Draw:** each question's `label`, its `hint` under it when set, then either its
+`choices` as chips (several may be picked, up to `max_choices`) with a text box
+under them showing `placeholder`, or - when `range` is set - number boxes with
+up and down (`step`, `minimum`, `maximum`) and `unit` beside them: two (From,
+To) when `from_label` is set, one ("Up to") when it is null. Start the From box
+at `minimum` and the To box at `maximum`, the budget's box empty. Nothing is
+required. One button, `submit_label`. The words are in the reply's language;
+never translate them. Kinds may be `budget`, `kind`, `colours`, `styles`,
+`materials`, `seats` and `size`; draw any of them the same way.
+
+**Send** one chat request with the customer's words (`labels.product_form_sent`)
+and:
+
+```json
+"product_form_action": {"form": 1, "answers": [
+  {"question": "budget", "amount_to": "3000"},
+  {"question": "seats", "picked": ["3", "4"], "text": null},
+  {"question": "size", "amount_from": "180", "amount_to": "240"},
+  {"question": "colours", "picked": [], "text": "something like olive"}
+]}
+```
+
+Keys exactly as the form gave them; a text box's words as typed; the boxes as
+numbers. Send only the boxes they changed: a size box left at its starting value
+is sent as `null` (or left out), never as the store's edge. Leave out a question
+nobody touched (or send it with nothing in it); an empty `answers` means "show me
+now". A question with `max_choices` 1 (the type) takes one chip, the newest. Nothing else on the request changes. A form
+whose `number` is not the newest is stale: send nothing from it.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 

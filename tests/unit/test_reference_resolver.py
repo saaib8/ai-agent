@@ -81,22 +81,16 @@ class FakeRepository:
         self.rows = rows
         self.calls: list[tuple[list[int], RetailerContext]] = []
 
-    async def get_by_ids(
-        self, product_ids: Any, context: RetailerContext
-    ) -> list[ProductRow]:
+    async def get_by_ids(self, product_ids: Any, context: RetailerContext) -> list[ProductRow]:
         wanted = set(product_ids)
         self.calls.append((sorted(wanted), context))
-        return [
-            r for r in self.rows if r.id in wanted and r.store_id == context.store_id
-        ]
+        return [r for r in self.rows if r.id in wanted and r.store_id == context.store_id]
 
 
 def _resolver(rows: list[ProductRow]) -> tuple[ProductReferenceResolver, FakeRepository]:
     repository = FakeRepository(rows)
     return (
-        ProductReferenceResolver(
-            cast(ProductRepository, repository), load_catalog_attributes()
-        ),
+        ProductReferenceResolver(cast(ProductRepository, repository), load_catalog_attributes()),
         repository,
     )
 
@@ -146,9 +140,7 @@ def _reason(outcome: Any) -> ReferenceFailureReason:
 
 
 @pytest.mark.parametrize(("position", "expected"), [(1, 11), (2, 22), (3, 33)])
-async def test_an_ordinal_counts_the_presented_list(
-    position: int, expected: int
-) -> None:
+async def test_an_ordinal_counts_the_presented_list(position: int, expected: int) -> None:
     outcome = await _resolve(
         PresentedOrdinal(position=position),
         _state(presented=(11, 22, 33)),
@@ -168,9 +160,7 @@ async def test_an_ordinal_past_the_end_is_refused() -> None:
 
 async def test_an_ordinal_needs_a_committed_result_set() -> None:
     """Criteria without results give nothing to count into."""
-    outcome = await _resolve(
-        PresentedOrdinal(position=1), _state(presented=(), revision=0), []
-    )
+    outcome = await _resolve(PresentedOrdinal(position=1), _state(presented=(), revision=0), [])
 
     assert _reason(outcome) is ReferenceFailureReason.NO_PRESENTED_RESULTS
 
@@ -196,9 +186,7 @@ async def test_a_stale_ordinal_never_slides_to_a_neighbour() -> None:
 
 
 async def test_a_focused_product_resolves() -> None:
-    outcome = await _resolve(
-        FocusedProduct(), _state(presented=(11,), focused=11), [_row(11)]
-    )
+    outcome = await _resolve(FocusedProduct(), _state(presented=(11,), focused=11), [_row(11)])
 
     assert outcome == ResolvedProductReference(product_id=11)
 
@@ -210,9 +198,7 @@ async def test_no_focus_is_refused() -> None:
 
 
 async def test_a_stale_focus_is_unavailable() -> None:
-    outcome = await _resolve(
-        FocusedProduct(), _state(presented=(11,), focused=11), []
-    )
+    outcome = await _resolve(FocusedProduct(), _state(presented=(11,), focused=11), [])
 
     assert _reason(outcome) is ReferenceFailureReason.PRODUCT_UNAVAILABLE
 
@@ -232,9 +218,7 @@ async def test_focus_needs_no_presentation_lineage() -> None:
 
 
 async def test_one_selection_resolves() -> None:
-    outcome = await _resolve(
-        SoleSelectedProduct(), _state(selected=(11,)), [_row(11)]
-    )
+    outcome = await _resolve(SoleSelectedProduct(), _state(selected=(11,)), [_row(11)])
 
     assert outcome == ResolvedProductReference(product_id=11)
 
@@ -246,9 +230,7 @@ async def test_no_selection_is_refused() -> None:
 
 
 async def test_several_selections_are_ambiguous_not_first_wins() -> None:
-    outcome = await _resolve(
-        SoleSelectedProduct(), _state(selected=(11, 22)), [_row(11), _row(22)]
-    )
+    outcome = await _resolve(SoleSelectedProduct(), _state(selected=(11, 22)), [_row(11), _row(22)])
 
     assert _reason(outcome) is ReferenceFailureReason.SEVERAL_SELECTED_PRODUCTS
 
@@ -273,9 +255,7 @@ async def test_the_one_they_liked_resolves_without_being_on_screen() -> None:
 async def test_a_like_by_its_place_in_the_liked_list() -> None:
     from app.schemas.product_reference import LikedProduct
 
-    outcome = await _resolve(
-        LikedProduct(position=2), _state(liked=(11, 22)), [_row(11), _row(22)]
-    )
+    outcome = await _resolve(LikedProduct(position=2), _state(liked=(11, 22)), [_row(11), _row(22)])
 
     assert outcome == ResolvedProductReference(product_id=22)
 
@@ -351,7 +331,7 @@ async def test_no_colour_match_is_refused() -> None:
 
 
 async def test_two_colour_matches_are_ambiguous_not_first_wins() -> None:
-    """"The beige one" over two beige products is a question, not a pick."""
+    """ "The beige one" over two beige products is a question, not a pick."""
     outcome = await _resolve(
         PresentedAttributeMatch(family=AttributeFamily.COLOR, value="Beige"),
         _state(presented=(11, 22)),
@@ -425,9 +405,7 @@ async def test_the_unique_dearest_resolves() -> None:
     assert outcome == ResolvedProductReference(product_id=11)
 
 
-@pytest.mark.parametrize(
-    "direction", [ExtremumDirection.LOWEST, ExtremumDirection.HIGHEST]
-)
+@pytest.mark.parametrize("direction", [ExtremumDirection.LOWEST, ExtremumDirection.HIGHEST])
 async def test_a_tie_is_ambiguous_never_the_first_ordinal(
     direction: ExtremumDirection,
 ) -> None:
@@ -491,9 +469,7 @@ async def test_every_lookup_carries_the_request_scope(
 ) -> None:
     resolver, repository = _resolver([_row(11)])
 
-    await resolver.resolve(
-        selector, _state(presented=(11,), focused=11, selected=(11,)), CONTEXT
-    )
+    await resolver.resolve(selector, _state(presented=(11,), focused=11, selected=(11,)), CONTEXT)
 
     assert repository.calls
     assert all(context is CONTEXT for _, context in repository.calls)
@@ -504,9 +480,7 @@ def test_every_catalog_read_passes_the_request_scope() -> None:
     import ast
     from pathlib import Path
 
-    source = (
-        Path(__file__).parents[2] / "app/services/reference_resolver.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/services/reference_resolver.py").read_text()
     calls = [
         node
         for node in ast.walk(ast.parse(source))
@@ -526,9 +500,7 @@ def test_the_resolver_never_names_a_store() -> None:
     """Scope arrives resolved; nothing here may choose or widen it."""
     from pathlib import Path
 
-    source = (
-        Path(__file__).parents[2] / "app/services/reference_resolver.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/services/reference_resolver.py").read_text()
     logging_only = source.replace("store_id=context.store_id", "")
 
     assert "store_id" not in logging_only

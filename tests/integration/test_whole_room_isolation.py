@@ -67,33 +67,50 @@ def _row(
     price: str = "4000.00",
 ) -> dict[str, Any]:
     return {
-        "id": product_id, "uuid": uuid4(), "store_id": store_id,
-        "name_english": f"Item {product_id}", "name_arabic": "منتج",
-        "price_amount": Decimal(price), "price_unit": "SAR",
+        "id": product_id,
+        "uuid": uuid4(),
+        "store_id": store_id,
+        "name_english": f"Item {product_id}",
+        "name_arabic": "منتج",
+        "price_amount": Decimal(price),
+        "price_unit": "SAR",
         "image_url": f"https://example.test/{product_id}.jpg",
         "product_url": f"https://example.test/{product_id}",
-        "category": "3-seater-sofa", "commerce_category": category,
-        "commerce_subcategory": subcategory, "seating_capacity": 3,
-        "main_color": "Beige", "styles": "Modern",
-        "length": None, "width": None, "height": None, "dimension_unit": None,
-        "is_active": True, "detection": False,
+        "category": "3-seater-sofa",
+        "commerce_category": category,
+        "commerce_subcategory": subcategory,
+        "seating_capacity": 3,
+        "main_color": "Beige",
+        "styles": "Modern",
+        "length": None,
+        "width": None,
+        "height": None,
+        "dimension_unit": None,
+        "is_active": True,
+        "detection": False,
     }
 
 
 @pytest.fixture
 async def two_retailers(writable_engine: AsyncEngine) -> None:
     async with writable_engine.begin() as connection:
-        await connection.execute(core_store.insert(), [
-            {"id": s, "uuid": uuid4(), "name_english": f"Store {s}",
-             "name_arabic": None, "active_status": True}
-            for s in (OURS, THEIRS)
-        ])
+        await connection.execute(
+            core_store.insert(),
+            [
+                {
+                    "id": s,
+                    "uuid": uuid4(),
+                    "name_english": f"Store {s}",
+                    "name_arabic": None,
+                    "active_status": True,
+                }
+                for s in (OURS, THEIRS)
+            ],
+        )
         rows = [_row(i, OURS) for i in OUR_SOFAS]
         rows += [_row(i, THEIRS) for i in THEIR_SOFAS]
         # Something only the other retailer stocks at all.
-        rows.append(
-            _row(THEIR_LAMP, THEIRS, category="lighting", subcategory="floor-lamp")
-        )
+        rows.append(_row(THEIR_LAMP, THEIRS, category="lighting", subcategory="floor-lamp"))
         await connection.execute(core_product.insert(), rows)
 
 
@@ -122,17 +139,17 @@ async def _room_for(
 ) -> Any:
     async with database.session() as session:
         repository = ProductRepository(session)
-        capabilities = await CatalogCapabilityService(
-            repository, TAXONOMY, SEATING
-        ).capabilities(context)
+        capabilities = await CatalogCapabilityService(repository, TAXONOMY, SEATING).capabilities(
+            context
+        )
         request = InteriorDesignRequest(
             task=DesignTask.ROOM_PLAN,
             design_brief="a calm living room",
             catalog_capabilities=capabilities,
         )
-        return await DesignDiscoveryService(
-            cast(Any, _pipeline(repository)), TAXONOMY
-        ).discover(request, InteriorDesignResult(needs=needs), context)
+        return await DesignDiscoveryService(cast(Any, _pipeline(repository)), TAXONOMY).discover(
+            request, InteriorDesignResult(needs=needs), context
+        )
 
 
 def _sofa() -> DesignCategoryNeed:
@@ -222,9 +239,9 @@ async def test_a_replacement_search_stays_inside_the_retailer(
     """Excluding every one of our own sofas finds nothing, not theirs."""
     async with database.session() as session:
         repository = ProductRepository(session)
-        capabilities = await CatalogCapabilityService(
-            repository, TAXONOMY, SEATING
-        ).capabilities(US)
+        capabilities = await CatalogCapabilityService(repository, TAXONOMY, SEATING).capabilities(
+            US
+        )
         request = InteriorDesignRequest(
             task=DesignTask.ROOM_PLAN,
             design_brief="a different sofa",
@@ -232,15 +249,13 @@ async def test_a_replacement_search_stays_inside_the_retailer(
         )
         from app.schemas.design_override import DesignNeedSearchOverride
 
-        result = await DesignDiscoveryService(
-            cast(Any, _pipeline(repository)), TAXONOMY
-        ).discover(
+        result = await DesignDiscoveryService(cast(Any, _pipeline(repository)), TAXONOMY).discover(
             request,
             InteriorDesignResult(needs=(_sofa(),)),
             US,
-            overrides={0: DesignNeedSearchOverride(
-                need_id=1, exclude_product_ids=tuple(OUR_SOFAS)
-            )},
+            overrides={
+                0: DesignNeedSearchOverride(need_id=1, exclude_product_ids=tuple(OUR_SOFAS))
+            },
         )
 
     assert _ids(result) == set(), "no fallback to another retailer's shelves"

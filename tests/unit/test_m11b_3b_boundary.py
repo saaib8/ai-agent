@@ -171,7 +171,7 @@ def test_the_resolution_module_is_never_imported_by_a_model_contract() -> None:
     """
     for name in (
         "schemas/agent_decision.py",
-            "schemas/refinement.py",
+        "schemas/refinement.py",
         "schemas/conversation.py",
     ):
         tree = ast.parse((APP / name).read_text())

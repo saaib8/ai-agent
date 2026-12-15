@@ -27,27 +27,46 @@ SOFA_COUNT = 173  # the real store-50 sofa pool, reproduced here
 
 def _product(product_id: int, store_id: int, *, price: str = "2000.00") -> dict[str, Any]:
     return {
-        "id": product_id, "uuid": uuid4(), "store_id": store_id,
-        "name_english": f"Sofa {product_id}", "name_arabic": f"أريكة {product_id}",
-        "price_amount": Decimal(price), "price_unit": "SAR",
+        "id": product_id,
+        "uuid": uuid4(),
+        "store_id": store_id,
+        "name_english": f"Sofa {product_id}",
+        "name_arabic": f"أريكة {product_id}",
+        "price_amount": Decimal(price),
+        "price_unit": "SAR",
         "image_url": f"https://example.test/{product_id}.jpg",
         "product_url": f"https://example.test/{product_id}",
-        "category": "3-seater-sofa", "commerce_category": "seating",
-        "commerce_subcategory": "sofa", "seating_capacity": 3,
-        "main_color": "Beige", "styles": "Modern, Minimalist",
-        "length": None, "width": None, "height": None, "dimension_unit": None,
-        "is_active": True, "detection": False,
+        "category": "3-seater-sofa",
+        "commerce_category": "seating",
+        "commerce_subcategory": "sofa",
+        "seating_capacity": 3,
+        "main_color": "Beige",
+        "styles": "Modern, Minimalist",
+        "length": None,
+        "width": None,
+        "height": None,
+        "dimension_unit": None,
+        "is_active": True,
+        "detection": False,
     }
 
 
 @pytest.fixture
 async def catalog(writable_engine: AsyncEngine) -> None:
     async with writable_engine.begin() as connection:
-        await connection.execute(core_store.insert(), [
-            {"id": s, "uuid": uuid4(), "name_english": f"Store {s}",
-             "name_arabic": None, "active_status": True}
-            for s in (STORE_A, STORE_B)
-        ])
+        await connection.execute(
+            core_store.insert(),
+            [
+                {
+                    "id": s,
+                    "uuid": uuid4(),
+                    "name_english": f"Store {s}",
+                    "name_arabic": None,
+                    "active_status": True,
+                }
+                for s in (STORE_A, STORE_B)
+            ],
+        )
         rows = [_product(i, STORE_A) for i in range(1, SOFA_COUNT + 1)]
         rows += [_product(1000 + i, STORE_B) for i in range(1, 11)]
         # One inactive and one unclassified, which must never be eligible.
@@ -57,9 +76,7 @@ async def catalog(writable_engine: AsyncEngine) -> None:
 
 
 def _request(**kwargs: Any) -> ProductSearchRequest:
-    return ProductSearchRequest(
-        commerce_category="seating", commerce_subcategory="sofa", **kwargs
-    )
+    return ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa", **kwargs)
 
 
 async def test_the_pool_exceeds_the_fifty_row_presentation_limit(
@@ -87,9 +104,7 @@ async def test_search_still_honours_its_presentation_limit(
     assert {r.id for r in shown} <= set(pool)
 
 
-async def test_the_pool_and_search_agree_on_eligibility(
-    database: Database, catalog: None
-) -> None:
+async def test_the_pool_and_search_agree_on_eligibility(database: Database, catalog: None) -> None:
     """Same predicates, so an unbounded search must return exactly the pool."""
     async with database.session() as session:
         repo = ProductRepository(session)
@@ -109,9 +124,7 @@ async def test_the_pool_excludes_inactive_and_unclassified_products(
     assert 9002 not in ids, "no commerce subcategory"
 
 
-async def test_the_pool_is_scoped_to_one_retailer(
-    database: Database, catalog: None
-) -> None:
+async def test_the_pool_is_scoped_to_one_retailer(database: Database, catalog: None) -> None:
     async with database.session() as session:
         repo = ProductRepository(session)
         a = await repo.search_eligible_ids(_request(), CONTEXT_A)

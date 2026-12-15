@@ -120,7 +120,7 @@ def room_with(
                         ),
                         added=lines,
                     ),
-                )
+                ),
             )
         ),
     )
@@ -207,9 +207,7 @@ def refine(
 ) -> CustomerAgentDecision:
     return CustomerAgentDecision(
         action=AgentAction.BUNDLE_REFINE,
-        bundle_interaction=BundleInteractionIntent(
-            op=op, selector=BundleItemOrdinal(ordinal=1)
-        ),
+        bundle_interaction=BundleInteractionIntent(op=op, selector=BundleItemOrdinal(ordinal=1)),
         **kwargs,
     )
 
@@ -295,9 +293,7 @@ def test_a_room_can_be_rendered_without_an_optimisation() -> None:
 
 
 def test_an_owned_piece_still_has_no_fake_zero() -> None:
-    state = room_with(
-        line(10, acquisition=BundleAcquisition.ALREADY_OWNED, locked=True), needs=0
-    )
+    state = room_with(line(10, acquisition=BundleAcquisition.ALREADY_OWNED, locked=True), needs=0)
 
     rendered = rebuilt(state, product(10))
 
@@ -380,16 +376,12 @@ def test_the_state_renderer_touches_no_float() -> None:
 # ── the model-facing view ═══════════════════════════════════════════════════
 
 
-
-
 # ── first view == next view ═════════════════════════════════════════════════
 #
 # The divergence this phase closed: the optimiser sorts locked lines by product
 # id, while the commit preserves state order. Grouping the outcome for the
 # first rendering and state for the next would put the same room in two
 # different orders, and "the second one" would mean two different pieces.
-
-
 
 
 def _committed(
@@ -463,10 +455,6 @@ def test_quantities_and_merging_agree_across_the_two_renderings() -> None:
 
     assert _shape(first) == _shape(later)
     assert first.items[0].quantity == 3
-
-
-
-
 
 
 # ── a stale card never moves the others ═════════════════════════════════════
