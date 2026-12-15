@@ -908,6 +908,13 @@ class CustomerAgentSettings(BaseModel):
     selects from is unbounded, so that ceiling bounds nothing here.
     """
 
+    @model_validator(mode="after")
+    def _search_shows_what_it_finds(self) -> CustomerAgentSettings:
+        """A chat search cannot show more first than it finds."""
+        if self.search_shown_first > self.search_fetch:
+            raise ValueError("customer_agent search_shown_first cannot exceed search_fetch")
+        return self
+
 
 class AgentRoleSettings(BaseModel):
     """One agent's own model, and its own reasoning effort when one is set.
@@ -1328,14 +1335,6 @@ class Settings(BaseSettings):
             )
         if self.azure_openai_endpoint is not None:
             azure_v1_base(self.azure_openai_endpoint)
-        return self
-
-    @model_validator(mode="after")
-    def _search_shows_what_it_finds(self) -> Settings:
-        """A chat search cannot show more first than it finds."""
-        agent = self.customer_agent
-        if agent.search_shown_first > agent.search_fetch:
-            raise ValueError("customer_agent search_shown_first cannot exceed search_fetch")
         return self
 
     @model_validator(mode="after")
