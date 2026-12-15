@@ -1087,7 +1087,7 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             # A limit Nora or Salman set is often the room's budget left, not
             # the shopper's: only Sara's searches save a kind's budget.
             save_budget=work.working is AgentPersona.SARA,
-            in_threes=work.working is AgentPersona.SARA,
+            in_threes=True,
             with_taste=not args.without_their_taste,
         )
         if run.earlier_budget_applied:
@@ -1200,7 +1200,7 @@ def more_like_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
         resolved = seed.resolved.model_copy(update={"request": request})
         # A similar-product search is ours: it neither restores nor saves sizes.
         run = await services.search.new(
-            resolved, work.staged, context.retailer, alongside=False, asked=False
+            resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         asked = searched_for(run.state.active_search) if run.state is not None else {}
         return search_outcome(run, {"like": product_facts(found[0], None), "searched_for": asked})

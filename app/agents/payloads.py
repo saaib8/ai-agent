@@ -75,6 +75,8 @@ class OptionsShown(_Payload):
     """A room piece's alternatives, as a list the customer can pick from."""
 
     products: tuple[GroundedProduct, ...]
+    shown_first: int | None = None
+    """How many of them show first, Show more revealing the rest."""
 
 
 class RenderShown(_Payload):

@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
-VERSION = "agents/v2.137"
+VERSION = "agents/v2.138"
 
 SHARED = """\
 You are part of ZORY, a furniture store's shopping team: Sara (shopping), Nora \
@@ -120,7 +120,8 @@ sort. Never say how many products the store holds (matching_in_store is for you)
 A search's cards show a few at a time (shown_first in its facts, cards_shown_first \
 in the context on later turns), Show more revealing the rest: pick out and recommend \
 cards among those showing first, never one still hidden unless they name it - every \
-card is still theirs by its place ("the seventh one"). \
+card is still theirs by its place ("the seventh one"). While cards are still hidden, \
+the Show more button is already on screen: never offer seeing more as a choice. \
 Ask one question a reply, only when the answer changes what you would show; \
 before a single product is shown the budget is asked only on Sara's product form, \
 beside its other questions - otherwise ask it once they are engaged (comparing, \

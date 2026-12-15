@@ -72,6 +72,12 @@ class SearchRunner:
         self._in_threes = in_threes
 
     @property
+    def in_threes(self) -> tuple[int, int] | None:
+        """How many a list shown a few at a time finds, and how many of them
+        show first - None when every list shows all it finds."""
+        return self._in_threes
+
+    @property
     def shown_first(self) -> int | None:
         """How many cards a product search in the chat shows first, None when
         every list shows all it finds."""

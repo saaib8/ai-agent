@@ -160,7 +160,7 @@ def presentation(
             )
             if shown_first is not None and shown_first < len(grounding.products):
                 fields["shown_first"] = shown_first
-        case OptionsShown(products=products) if products:
+        case OptionsShown(products=products, shown_first=shown_first) if products:
             piece = open_room_options(state)
             fields.update(
                 products=products,
@@ -168,6 +168,8 @@ def presentation(
                 options_for_piece=piece,
                 list_revision=state.product_interaction.presented_search_revision,
             )
+            if shown_first is not None and shown_first < len(products):
+                fields["shown_first"] = shown_first
         case SelectionShown(products=products, liked=liked):
             fields.update(products=products, product_source="liked" if liked else "selection")
         case ProductShown(product=product):
