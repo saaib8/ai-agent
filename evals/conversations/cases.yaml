@@ -74,6 +74,7 @@
 #   silent_tick: true     the tick saved the pick and started no turn
 #   next_step: true       never a dead end: the reply asks a question and offers
 #                         chips (or a card) that answer it
+#   agent: NAME           the reply was written by that agent (sara, nora, ...)
 #   seats: N / min_seats: N  every card seats exactly N / at least N
 #   subcategory_in: [...] every card is one of these types
 #   not_subcategory: key  no card is this type
@@ -858,9 +859,84 @@ cases:
     checks: {not_fallback: true, next_step: true, chips_include: [Design a room around my picks, Keep browsing]}
 
   - id: next_step_greeting
-    issue: "a greeting asks whether they want a piece or a room"
+    issue: "a greeting offers the four services as chips (2026-12-15)"
     turns: ["hi"]
-    checks: {not_fallback: true, next_step: true, chips_include: [Find a piece, Design a room]}
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_what_are_you_doing
+    issue: "'what are you doing?' offers the four services as chips"
+    turns: ["what are you doing?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_how_can_you_help
+    issue: "'how can you help me?' offers the four services as chips"
+    turns: ["how can you help me?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_arabic
+    issue: "an Arabic greeting offers the four services as Arabic chips"
+    turns: ["مرحبا"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, arabic_reply: true, arabic_chips: true}
+
+  - id: change_greeting_with_a_request
+    issue: "a greeting that asks for something answers the request, not the four services"
+    turns: ["hi, show me sofas under 3000"]
+    checks: {not_fallback: true, mentions: [sofa], not_mentions: [style advice, photo]}
+
+  - id: change_greeting_find_a_product
+    issue: "tapping Find a product asks in one line what they are looking for"
+    turns: ["hi", {chip: "Find a product"}]
+    checks: {not_fallback: true, agent: sara, max_products: 0}
+
+  - id: change_greeting_find_from_a_photo
+    issue: "tapping Find from a photo asks for a photo"
+    turns: ["hi", {chip: "Find from a photo"}]
+    checks: {not_fallback: true, agent: sara, max_products: 0, mentions: [photo]}
+
+  - id: change_greeting_style_advice
+    issue: "tapping Style advice goes to the designer, who asks what it is for"
+    turns: ["hi", {chip: "Style advice"}]
+    checks: {not_fallback: true, agent: nora, max_products: 0}
+
+  - id: change_greeting_hello_there
+    issue: "another greeting ('hello there') offers the four services"
+    turns: ["hello there"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_what_can_you_do
+    issue: "'what can you do?' offers the four services"
+    turns: ["what can you do?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_who_are_you
+    issue: "'who are you?' introduces Sara and offers the four services"
+    turns: ["who are you?"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, mentions: [sara], chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
+
+  - id: change_greeting_arabic_how_can_you_help
+    issue: "'how can you help me?' in Arabic offers the four services in Arabic"
+    turns: ["كيف يمكنك مساعدتي؟"]
+    checks: {not_fallback: true, next_step: true, max_products: 0, arabic_reply: true, arabic_chips: true}
+
+  - id: change_greeting_design_a_room
+    issue: "tapping Design a room goes to the designer"
+    turns: ["hi", {chip: "Design a room"}]
+    checks: {not_fallback: true, agent: nora, max_products: 0}
+
+  - id: change_greeting_with_a_room_request
+    issue: "a greeting that asks for a room goes to the designer, not the four services"
+    turns: ["hey, I want to design my living room"]
+    checks: {not_fallback: true, agent: nora, not_mentions: [style advice, photo]}
+
+  - id: change_greeting_find_a_product_then_kind
+    issue: "Find a product, then a kind typed, carries on with that kind"
+    turns: ["hi", {chip: "Find a product"}, "a coffee table"]
+    checks: {not_fallback: true, agent: sara, mentions: [table]}
+
+  - id: change_greeting_after_products_shown
+    issue: "'how can you help me?' after products are on screen still offers the four services"
+    turns: ["skip the questions and show me sofas", "how can you help me?"]
+    checks: {not_fallback: true, next_step: true, chips_include: [Find a product, Design a room, Find from a photo, Style advice]}
 
   - id: next_step_after_detail
     issue: "'tell me more' about one closes on picking it or what goes with it"

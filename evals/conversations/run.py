@@ -523,6 +523,8 @@ def _discovery_checks(checks: dict[str, Any], turn: TurnResult) -> list[str]:
         choices = turn.presentation.get("choices") or []
         if not _asks(turn.message) or not choices:
             failures.append("dead end: the reply does not close on a question with chips")
+    if (who := checks.get("agent")) and turn.body.get("agent") != who:
+        failures.append(f"replied by {turn.body.get('agent')!r}, expected {who!r}")
     if checks.get("no_follow_up") and turn.follow_up:
         failures.append(f"an extra question: {turn.follow_up!r}")
     if wanted := checks.get("chips_include"):
