@@ -68,6 +68,7 @@ from app.services.cross_store_preferences import CrossStorePreferences
 from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
+from app.services.reply_language import before_the_turn
 from app.services.room_form import read_room_form
 from app.services.session_turns import LoadedSession, load_for_turn, remember_turn, replied
 
@@ -579,9 +580,14 @@ class ChatRuntime:
         return self.public_response(request, revision, turn)
 
     def _language(self, request: ChatRequest, state: AgentStateV1) -> ReplyLanguage:
+        """The language this turn's tools word what they build in (a form, the
+        cards) before any agent has replied: the store's locale, else Arabic
+        letters in the message, else the session's own (docs/arabic-replies-plan.md)."""
         if not self._arabic:
             return ReplyLanguage.EN
-        return request.locale or state.reply_language or ReplyLanguage.EN
+        if request.locale is not None:
+            return request.locale
+        return before_the_turn(state.reply_language, request.message, None).reply
 
 
 def offered(turn: AgentTurn) -> tuple[str, ...]:

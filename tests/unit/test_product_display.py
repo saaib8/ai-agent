@@ -503,3 +503,28 @@ async def test_without_a_language_or_with_arabic_off_the_catalogue_reads_in_engl
     assert next(o for o in english.studio.room_types if o.value == "bedroom").label == "Bedroom"
     assert switched_off.items[0].display is not None
     assert switched_off.items[0].display.name == "Piece 1"
+
+
+@pytest.mark.parametrize(
+    ("message", "stored", "locale", "expected"),
+    [
+        ("أبحث عن سرير", None, None, ReplyLanguage.AR),
+        ("show me beds", None, None, ReplyLanguage.EN),
+        ("king size", ReplyLanguage.AR, None, ReplyLanguage.AR),
+        ("أبحث عن سرير", ReplyLanguage.EN, None, ReplyLanguage.EN),
+        ("أبحث عن سرير", None, ReplyLanguage.EN, ReplyLanguage.EN),
+    ],
+)
+def test_what_a_turn_builds_reads_in_the_language_its_message_is_in(
+    message: str,
+    stored: ReplyLanguage | None,
+    locale: ReplyLanguage | None,
+    expected: ReplyLanguage,
+) -> None:
+    """A form built on the first Arabic message reads in Arabic, before any
+    agent has replied: Arabic letters decide, the session's own language
+    otherwise, and a store's locale first (docs/arabic-replies-plan.md)."""
+    request = ChatRequest(session_id="s1", store_id=50, message=message, locale=locale)
+    state = AgentStateV1(reply_language=stored)
+
+    assert _runtime()._language(request, state) is expected
