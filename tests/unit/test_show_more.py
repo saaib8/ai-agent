@@ -9,7 +9,7 @@ import pytest
 from app.agents.screen import presentation
 from app.agents.views import session_brief
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
-from app.core.config import Settings
+from app.core.config import CustomerAgentSettings
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.language import ReplyLanguage
@@ -108,7 +108,7 @@ async def test_the_screen_carries_shown_first() -> None:
 
 def test_a_search_cannot_show_more_first_than_it_finds() -> None:
     with pytest.raises(ValueError, match="search_shown_first"):
-        Settings(customer_agent={"search_fetch": 2, "search_shown_first": 3})  # type: ignore[arg-type]
+        CustomerAgentSettings(search_fetch=2, search_shown_first=3)
 
 
 async def _shown_first_on_a_later_turn(state: AgentStateV1) -> int | None:
