@@ -27,6 +27,7 @@ export function ProductFormCard({ form, labels, active, busy, onSubmit }: Produc
   const [typed, setTyped] = useState<Record<string, string>>({})
   // Only the boxes they moved: one left as it was is no bound.
   const [boxes, setBoxes] = useState<Record<string, { from?: string; to?: string }>>({})
+  const [note, setNote] = useState('')
   const [sent, setSent] = useState<string | null>(null)
   const disabled = !active || busy || sent !== null
 
@@ -83,9 +84,11 @@ export function ProductFormCard({ form, labels, active, busy, onSubmit }: Produc
         if (text) said.push(text)
       }
     }
+    const anythingElse = note.trim() || null
+    if (anythingElse) said.push(anythingElse)
     const summary = said.join(' · ') || words.product_form_sent
     setSent(summary)
-    onSubmit({ form: form.number, answers }, summary)
+    onSubmit({ form: form.number, answers, note: anythingElse }, summary)
   }
 
   if (sent !== null || !active) {
@@ -190,6 +193,20 @@ export function ProductFormCard({ form, labels, active, busy, onSubmit }: Produc
           </div>
         )
       })}
+      <div className="flex flex-col gap-1.5">
+        <div className="text-xs font-medium text-muted">
+          {form.note_label ?? words.product_form_note}
+        </div>
+        <input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          onKeyDown={(event) => event.key === 'Enter' && !disabled && submit()}
+          disabled={disabled}
+          maxLength={200}
+          placeholder={form.note_placeholder ?? words.product_form_note_box}
+          className="w-full max-w-sm rounded-xl border border-line bg-canvas/60 px-3 py-1.5 text-sm text-ink placeholder:text-muted focus:border-clay/50 focus:outline-none disabled:opacity-60"
+        />
+      </div>
       <div className="pt-0.5">
         <button
           onClick={submit}

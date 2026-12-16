@@ -18,7 +18,7 @@ Example: 9 sofas found. The shopper sees sofas 1-3 and Show more; one tap shows
 |---|---|
 | What Show more does | The next 3 of the 9 already found appear at once. No message from Sara, no wait for the model, no request to the server. |
 | Fewer than 9 found | Only what was found is shown (4 found: 3, then Show more for the 4th). Nothing is widened to fill up to 9. Widening (a little over budget, a seat more) still happens only below 5 matches, as today (`relaxation.target_candidates`, 5). |
-| After 9 | No button. The shopper can type "show me more". |
+| After 9 | Show similar options and Show different options (2026-12-15, docs/follow-up-questions-plan.md). The shopper can still type "show me more". |
 | Where | Any agent's `search_products` (Sara's, Nora's, Salman's) and its pages (`more_results`), More like this, a kind's page from the grid after a pick (`what_goes_with` `show_kind`) and a room piece's options (`room_piece_options`). Unchanged: Salman's grid of kinds after an add (`what_goes_with`), a photo search, comparisons, the cart and the liked list. |
 
 ## How

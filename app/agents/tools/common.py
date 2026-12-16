@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from app.agents.tools.base import ToolArgs, ToolKind, ZoryTool
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_turn import MAX_RESPONSE_CHARS
+from app.schemas.product_reference import ProductReferenceSelector
 from app.schemas.text_choice import TextReplyChoice, require_a_question
 
 EVERY_AGENT = frozenset(AgentPersona)
@@ -57,6 +58,17 @@ class RespondArgs(ToolArgs):
             "design_room built, which is shown only with 'room', once you have checked it. "
             "'unchanged' keeps the screen as it was - when no result this turn is right to "
             "show."
+        ),
+    )
+
+    recommends: ProductReferenceSelector | None = Field(
+        default=None,
+        description=(
+            "Set it whenever your reply recommends or singles out one product - 'I'd go "
+            "with the third sofa', 'the second fits your room best' - and no tool you ran "
+            "this turn showed anything: that product's card is shown beside your reply, "
+            "with its buttons. A card on screen is presented_ordinal. Leave it out when "
+            "you single out no product."
         ),
     )
 

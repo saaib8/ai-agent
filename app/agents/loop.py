@@ -38,9 +38,11 @@ from app.agents.figures import (
     shown,
     without_references,
 )
+from app.agents.screen import shows_a_screen
 from app.agents.tools.base import ToolKind, ZoryTool
 from app.agents.tools.common import HandBackArgs, RespondArgs
 from app.agents.tools.registry import ToolRegistry
+from app.agents.tools.shopping import recommended_card
 from app.agents.trace import TraceEvent, TurnTrace, elapsed_ms
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.core.exceptions import (
@@ -118,6 +120,33 @@ def json_facts(facts: Mapping[str, Any] | None) -> dict[str, JsonValue]:
 
 
 logger = get_logger(__name__)
+
+
+async def _show_recommended(
+    agent: AgentPersona,
+    reply: RespondArgs,
+    work: TurnWork,
+    context: ToolContext,
+    trace: TurnTrace,
+) -> bool:
+    """Whether the card of the product a reply recommends is shown: only when
+    nothing a tool did this turn is on screen - a recommendation then comes
+    with the product it names and its buttons, whatever `show` said, since
+    "unchanged" had nothing of this turn's to hold back. A reference that
+    names nothing shows no card - the words still stand."""
+    assert reply.recommends is not None
+    if any(shows_a_screen(r) for r in work.records):
+        return False
+    card = await recommended_card(reply.recommends, work, context)
+    trace.add(TraceEvent(agent.value, "tool", "recommends", 0, card.status.value))
+    if card.status is not ToolStatus.OK:
+        logger.info("recommended_card_not_shown", agent=agent.value, code=card.code)
+        return False
+    work.record(
+        ToolRecord(agent=agent, tool="recommends", status=ToolStatus.OK, payload=card.payload),
+        card.state,
+    )
+    return True
 
 
 class AgentLoop:
@@ -319,6 +348,10 @@ class AgentLoop:
                             )
                         )
                         continue
+                    if args.recommends is not None and await _show_recommended(
+                        agent, args, work, context, trace
+                    ):
+                        written = written.model_copy(update={"show": "product"})
                     ended = Responded(agent, written)
                     exchange.append(_answer(call_id, ToolStatus.OK))
                     continue

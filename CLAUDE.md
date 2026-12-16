@@ -417,6 +417,9 @@ At minimum, capability queries must include:
 
 - `store_id = current_context.store_id`
 - `is_active = true`
+- `price_amount > 0` - a price of 0 or none is one the store left empty, never a
+  free product: it is never shown, fitted to a budget or added to a cart (every
+  product query carries it, `ProductRepository._scope_clauses`; 2026-12-16)
 
 Cache catalog capability summaries in Redis when useful, with configurable TTL and safe invalidation/expiration behavior.
 
@@ -684,7 +687,8 @@ corner sofa's colours, not every corner sofa's; when nothing meets it, it says s
 nothing about the look and offering only next steps that find real products (the
 closest, or another kind she has checked has some - never "keep it under 3,000"), with the kind's values standing in, with nothing searched - then asks the kind's open questions before showing
 anything. **Two or more open are one form** (`ask_product_form`,
-docs/product-form-plan.md): at most three questions beneath her one-line reply -
+docs/product-form-plan.md): every open question she chooses beneath her one-line
+reply, with no limit (agreed 2026-12-15) -
 the budget, added by code while it is unknown for the kind (one Up to box, the
 real prices of what its search shows said above it - a sofa's, a sectional's and
 a sofa set's, narrowed to what they decided: a 3-seater's when they asked for
@@ -693,10 +697,17 @@ chooses; one open is a chat question with chips; none shows at once. Code builds
 the form (`app/services/product_form.py`) from what the store stocks of the kind,
 narrowed to what was decided: options for its colours, styles, main materials,
 seats (with those of the kinds shown beside it) and type (the kinds that compare
-with it, one pick; several may be picked elsewhere, each with a box to type), and
+with it, one pick; several may be picked elsewhere, each with a box to type) - for
+a sofa, its shape in place of the type, on every form while it is open: Straight
+sofa (`sofa`) or Corner sofa (`sectional-sofa`), never a set (`seating_v1.yaml`
+`shapes`) - and
 its size as From and To boxes within the store's range, on the floor side whose sizes vary
 most among its pieces - worded long, wide or deep from the kind's shape in the
-data, never from its name. A question the data cannot fill is left off. One
+data, never from its name; last, an optional box for anything else in their own
+words ("Anything else you'd like me to keep in mind?", `ProductFormAction.note`,
+read like any message). A question the data cannot fill is left off. Size and
+main material are off the form since 2026-12-16 (`CHOSEN_QUESTIONS`): asked, if
+they matter, as a follow-up once products are shown. One
 button, nothing required: sent empty, it shows products. Its answers come as one
 tap (`ChatRequest.product_form_action`, read back against
 `AgentStateV1.product_form`) straight to Sara, naming the kind the form was for, who searches with them: the
@@ -722,9 +733,15 @@ shows; "just show me", a decline or impatience shows at once - even when part of
 what they asked (a shape, a material) cannot be confirmed: the closest, saying which
 cards have it.
 Outside the form, never the budget as an opener - budget comes once they are
-engaged (comparing, choosing, talking price). Once products are on screen the rhythm drops to **at
-most one follow-up a turn, or none**, the one that narrows the results already
-shown.
+engaged (comparing, choosing, talking price). Once products are on screen,
+**every reply that shows cards closes on one follow-up whose answer is not yet
+known** (docs/follow-up-questions-plan.md) - never "which would you like to
+explore next?". Sara chooses it: one that helps them choose (a colour, the shape
+or kind, seats or size, style, main material, the budget once engaged) about what
+is not yet known for that kind, or one that gets to know them (which room, where
+it goes, the room's size, kept with `note_room`) - what narrows the cards on
+screen most, never one already answered or one a card button does, its answers
+only from the store's data or their own room.
 
 - **Their words, as the search.** `search_products` takes the whole search each
   time, in approved values only (14). Colours and styles are preferences unless
@@ -784,7 +801,19 @@ shown.
   kind's page from the grid after a pick and a room piece's options find up to `customer_agent.search_fetch` (9) and the screen shows
   `search_shown_first` (3) first, a Show more button revealing as many more on
   the page only (`presentation.shown_first`, `labels.show_more`), gone once all
-  show. A card's place ("the seventh one"), "the beige one" and "the
+  show. Then two buttons on a chat search: **Show similar options**
+  (`similar_options`, when more match: the next page, `search_action`
+  `more_options`) and **Show different options** (`different_options`,
+  `search_action` `different_options`, a fixed command to Sara's
+  `what_could_change`: what the store has of the kind that the list lacks and its
+  cheapest price). She asks once what they would like to change - what went wrong -
+  with chips that name what could change, never a value - Cheaper first, then
+  only those the store has something else of (Colour, Style, Material, Seats,
+  Size, a sofa's Shape, Type), ordered by the chat. Cheaper searches at once
+  (below the list's cheapest); any other asks which, with the values the list
+  lacks as chips (agreed 2026-12-16). She keeps the answer as a signal or taste, and searches with that one
+  thing changed; with nothing left to change she says so plainly and still shows
+  products. A card's place ("the seventh one"), "the beige one" and "the
   cheapest" reach every card of the list, opened or not. Fewer found are shown as found - nothing is widened to fill it
   (`relaxation.target_candidates` is its own). The agent picks out cards among
   those showing first; all of them are the list on screen. Every other list -
@@ -920,10 +949,18 @@ The screen is built from what this turn's tools produced
 (`app/agents/screen.py`), never from the reply's words. The reply's `show`
 chooses among them - never something shown before the turn's last list, which
 is the list "the second one" means - and the last thing shown is the default.
+A reply that singles out one product while no tool showed anything this turn
+names it (`recommends`), and its card is shown beside the words - keeping its
+place on the list on screen, so its buttons act there (a card on its own,
+`product_details` too, carries its `presented_ordinal` and the list's
+`list_revision`).
 Chips (`choices`) must answer the question the reply asks, each an answer in
 itself - never a promise to answer ("I'll enter my budget"), so a figure they
 type, like the budget, has none; a reply that offers them without a question is
-sent back as broken arguments. The store's support
+sent back as broken arguments. Replies are plain text (markdown bold is taken out),
+and in Arabic a chip naming colours, styles or materials is worded by code with
+their Arabic names from the vocabulary (`worded_in_their_language`,
+`app/agents/chip_check.py`), never an English value in Arabic letters. The store's support
 channels are drawn from its contacts when `contact_store` ran.
 
 ### 10.5 Goals: what they are working toward
@@ -1991,7 +2028,7 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Agent | Owns | Tools (`app/agents/tools/`) |
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
-| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `ask_product_form`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
+| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `ask_product_form`, `search_products`, `more_results`, `what_could_change`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
 | Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_plan_room`, `look_at_floor_plan` (the floor plan, hers alone), `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
 | Faysal | the store itself | `store_policy`, `contact_store`, `product_details`, `forget_me`, `note_about_them`, `note_signal` |
@@ -2105,8 +2142,8 @@ Tapping and typing run the same agents, tools and checks.
 A button that is a fixed command names the tool it runs (`Tap.runs`); when the
 allowlist gives that tool exactly one owner, the turn starts with that agent
 and no model guesses - the words a model wrote for the button cannot steer it.
-Today only a kind chip after a pick (`companion`, `what_goes_with`, Salman's)
-does. An add (`added_to_cart`) is routed by its own rules (10.3). Every other
+Today a kind chip after a pick (`companion`, `what_goes_with`, Salman's) and
+Show different options (`what_could_change`, Sara's) do. An add (`added_to_cart`) is routed by its own rules (10.3). Every other
 hop, and every typed message, is routed as above.
 
 ---

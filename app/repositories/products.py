@@ -572,10 +572,13 @@ class ProductRepository:
 
     @staticmethod
     def _scope_clauses(context: RetailerContext) -> tuple[ColumnElement[bool], ...]:
-        """The predicates every query against this table must carry."""
+        """The predicates every query against this table must carry. A price
+        of 0 or none is a price the store left empty, never a free product:
+        such a row is never offered, fitted to a budget or put in a cart."""
         return (
             core_product.c.store_id == context.store_id,
             core_product.c.is_active.is_(True),
+            core_product.c.price_amount > 0,
         )
 
     def _scoped(self, context: RetailerContext) -> Select[Any]:

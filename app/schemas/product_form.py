@@ -1,7 +1,7 @@
 """The product form: Sara's questions about a kind, asked together.
 
 When a shopper names a kind and two or more questions are still open, Sara
-shows one small form instead of asking one question a reply - at most three
+shows one small form instead of asking one question a reply - every one still
 questions, the budget always among them while it is unknown
 (docs/product-form-plan.md).
 
@@ -19,22 +19,24 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ProductFormQuestionKind = Literal[
-    "budget", "kind", "colours", "styles", "materials", "seats", "size"
+    "budget", "shape", "kind", "colours", "styles", "materials", "seats", "size"
 ]
 
 CHOSEN_QUESTIONS: tuple[ProductFormQuestionKind, ...] = (
     "kind",
     "colours",
     "styles",
-    "materials",
     "seats",
-    "size",
 )
 """What Sara may choose to ask; the budget is code's, on every form while it
-is unknown."""
+is unknown, and so is a sofa's shape (`seating_v1.yaml` `shapes`). Size and
+material are off the form (2026-12-16): asked, if at all, as a follow-up once
+products are shown, where the cards make them easy to answer. Their builders
+stay so they can come back by adding them here."""
 
-MAX_QUESTIONS = 3
-"""A form holds at most three questions, the budget included."""
+MAX_ON_A_FORM = 8
+"""Every question kind once: no form is capped below what Sara chooses
+(agreed 2026-12-15)."""
 
 MAX_FORM_TEXT = 200
 MAX_PICKS = 20
@@ -106,7 +108,11 @@ class ProductForm(BaseModel):
     number: int = Field(ge=1)
     """Which form this is in the session. The answers name it, so an old form
     cannot answer a newer one."""
-    questions: tuple[ProductFormQuestion, ...] = Field(min_length=2, max_length=MAX_QUESTIONS)
+    questions: tuple[ProductFormQuestion, ...] = Field(min_length=2, max_length=MAX_ON_A_FORM)
+    note_label: str = Field(min_length=1, max_length=120)
+    """The last section, a box for anything else in their own words ("Anything
+    else you'd like me to keep in mind? (Optional)"). Not one of the questions."""
+    note_placeholder: str = Field(min_length=1, max_length=80)
     submit_label: str = Field(min_length=1, max_length=160)
     """The one button, worded for the kind ("Show me sofas"). Nothing on the
     form is required: sent empty, it shows products at once."""
@@ -131,6 +137,9 @@ class ProductFormRecord(BaseModel):
     """What the size boxes measure, in English ("wide", "long", "deep")."""
     size_minimum: Decimal | None = None
     size_maximum: Decimal | None = None
+    shapes: dict[str, str] = Field(default_factory=dict)
+    """The shape question's keys and the type each searches ("corner":
+    "sectional-sofa")."""
 
 
 class ProductFormAnswer(BaseModel):
@@ -159,4 +168,11 @@ class ProductFormAction(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     form: int = Field(ge=1)
-    answers: tuple[ProductFormAnswer, ...] = Field(default=(), max_length=MAX_QUESTIONS)
+    answers: tuple[ProductFormAnswer, ...] = Field(default=(), max_length=MAX_ON_A_FORM)
+    note: str | None = Field(default=None, min_length=1, max_length=MAX_FORM_TEXT)
+    """Anything else they typed in the form's last box."""
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _blank_is_no_note(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value

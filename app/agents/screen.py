@@ -27,7 +27,7 @@ from app.agents.payloads import (
     SelectionShown,
     SupportShown,
 )
-from app.agents.work import ToolStatus, TurnWork
+from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
@@ -55,6 +55,18 @@ _SHOWN_AS: dict[str, tuple[type, ...]] = {
     "render": (RenderShown,),
     "unchanged": (),
 }
+
+
+def shows_a_screen(record: ToolRecord) -> bool:
+    """Whether a tool call put something on the screen beside the reply -
+    not a form, a support card or knowledge drawn under it."""
+    return (
+        record.status is ToolStatus.OK
+        and record.payload is not None
+        and not isinstance(
+            record.payload, SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown
+        )
+    )
 
 
 def _chip_key(label: str) -> str:
@@ -98,11 +110,7 @@ def presentation(
     agent chose to put on screen, from what this turn's tools produced; the
     last thing a tool showed when it chose nothing this turn produced."""
     shown = [r.payload for r in work.records if r.status is ToolStatus.OK and r.payload is not None]
-    screens = [
-        p
-        for p in shown
-        if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown)
-    ]
+    screens = [r.payload for r in work.records if shows_a_screen(r)]
     # A room just designed is a draft until Nora has read it: it is drawn only
     # when she says so (show: "room"), never as the default.
     drafts = [
@@ -160,6 +168,10 @@ def presentation(
             )
             if shown_first is not None and shown_first < len(grounding.products):
                 fields["shown_first"] = shown_first
+            if shown_first is not None and not kind_cards:
+                # A chat search: once every card shows, the two ways on.
+                fields["different_options"] = True
+                fields["similar_options"] = grounding.eligible_count > len(grounding.products)
         case OptionsShown(products=products, shown_first=shown_first) if products:
             piece = open_room_options(state)
             fields.update(
@@ -174,6 +186,9 @@ def presentation(
             fields.update(products=products, product_source="liked" if liked else "selection")
         case ProductShown(product=product):
             fields.update(products=(product,), product_source="detail")
+            if product.presented_ordinal is not None:
+                # One of the cards on screen: its buttons act on that list.
+                fields["list_revision"] = state.product_interaction.presented_search_revision
         case ComparisonShown(comparison=comparison):
             fields.update(comparison=comparison)
         case RoomShown(room=room):
