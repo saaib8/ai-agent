@@ -210,6 +210,10 @@ def presentation(
     if support is not None:
         offered = support.support
         fields["support"] = channels_for(offered.contacts, language, handover=offered.handover)
+    if fields.get("support") is not None:
+        # The store's channels are drawn as buttons: a chip the reply wrote
+        # ("WhatsApp", "Email") would only repeat one of them.
+        choices = ()
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the
