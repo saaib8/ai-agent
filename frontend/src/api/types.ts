@@ -110,6 +110,8 @@ export interface CardLabels {
   add: string
   view: string
   show_more: string
+  show_similar: string
+  show_different: string
   room_limit: string
   room_package: string
   your_seating: string
@@ -336,6 +338,8 @@ export interface CardLabels {
   product_form_kind: string
   product_form_kind_box: string
   product_form_pick_any: string
+  product_form_note: string
+  product_form_note_box: string
   product_form_submit: string
   product_form_sent: string
 }
@@ -465,6 +469,10 @@ export interface ChatPresentation {
   more_options?: boolean
   /** A chat search: draw this many of `products` first, Show more revealing as many more each tap. */
   shown_first?: number | null
+  /** Once every card shows: "Show similar options" (`search_action` more_options). */
+  similar_options?: boolean
+  /** Once every card shows: "Show different options" (`search_action` different_options). */
+  different_options?: boolean
   /** True: each product stands for its kind - draw it small (image and kind name); a tap sends `companion` for that kind. */
   kind_cards?: boolean
   /** With kind_cards: each card's kind in the customer's words and the reply's language, by commerce.subcategory. */
@@ -790,6 +798,11 @@ export interface MoreOptionsAction {
   kind: 'more_options'
 }
 
+/** "Show different options": Sara asks what they would like to change. */
+export interface DifferentOptionsAction {
+  kind: 'different_options'
+}
+
 export interface ExcludeProductAction {
   kind: 'exclude'
   /** Position of the product to drop, among those on screen (1-based). */
@@ -836,6 +849,7 @@ export interface TasteAnswerAction {
 
 export type SearchAction =
   | MoreOptionsAction
+  | DifferentOptionsAction
   | ExcludeProductAction
   | BriefAnswerAction
   | DropFacetAction
@@ -1271,6 +1285,9 @@ export interface ProductFormQuestion {
 export interface ProductForm {
   number: number
   questions: ProductFormQuestion[]
+  /** The last section: anything else, in their own words (optional). */
+  note_label?: string
+  note_placeholder?: string
   submit_label: string
 }
 
@@ -1286,6 +1303,8 @@ export interface ProductFormAnswer {
 export interface ProductFormAction {
   form: number
   answers: ProductFormAnswer[]
+  /** What they typed in the form's last box. */
+  note?: string | null
 }
 
 /** POST /v1/speech/transcriptions: the words heard in a recording, for the

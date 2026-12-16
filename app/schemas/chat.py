@@ -273,9 +273,16 @@ class ChatPresentation(BaseModel):
 
     product_source: Literal["search", "selection", "liked", "detail", "room_options"] | None = None
     more_options: Literal[False] = False
-    """Always false: no client offers a "different options" button under the
-    products any more. Kept so a widget that still reads it draws none; "show me
-    more" is asked in words."""
+    """Always false, the old "different options" button: kept so a widget that
+    still reads it draws none. See `similar_options` and `different_options`."""
+    similar_options: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A chat search with more to find: once every card shows (Show more has
+    revealed them all, or there was none), draw "Show similar options"
+    (`labels.show_similar`), sending `search_action` `more_options`."""
+    different_options: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A chat search: once every card shows, draw "Show different options"
+    (`labels.show_different`), sending `search_action` `different_options`
+    (docs/follow-up-questions-plan.md)."""
     shown_first: int | None = Field(default=None, ge=1)
     """A product search in the chat: draw this many of `products` first, and a
     Show more button revealing as many more each tap, gone once all show

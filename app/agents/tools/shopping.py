@@ -1302,6 +1302,34 @@ STORE_WORDS_NOTE = (
 )
 
 
+def single_card(product: ProductCandidate, state: AgentStateV1) -> GroundedProduct:
+    """One product drawn on its own, keeping its place on the list on screen
+    when it is one of its cards - so the card's buttons (add, like, more like
+    this) act on that list, as they do on the list itself."""
+    presented = state.product_interaction.presented_product_ids
+    ordinal = presented.index(product.product_id) + 1 if product.product_id in presented else None
+    return to_grounded_product(product, grounding_ref=1, presented_ordinal=ordinal)
+
+
+async def recommended_card(
+    which: ProductReferenceSelector, work: TurnWork, context: ToolContext
+) -> ToolOutcome:
+    """The card of the one product a reply recommends, shown beside it when no
+    tool this turn showed anything - so "I'd go with the second sofa" comes
+    with that sofa's card and its buttons, not words alone."""
+    services = context.services
+    product_id = await resolve_product(services, which, work, context)
+    if isinstance(product_id, ToolOutcome):
+        return product_id
+    found = await hydrated(services, (product_id,), context)
+    if not found:
+        return UNAVAILABLE
+    return ToolOutcome(
+        state=_focused(work.staged, product_id),
+        payload=ProductShown(product=single_card(found[0], work.staged)),
+    )
+
+
 def details_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
     async def details(args: ProductRef, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
@@ -1311,7 +1339,7 @@ def details_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
         found = await hydrated(services, (product_id,), context)
         if not found:
             return UNAVAILABLE
-        product = to_grounded_product(found[0], grounding_ref=1)
+        product = single_card(found[0], work.staged)
         facts = {
             "product": product_facts(found[0], None),
             "arabic_name": found[0].name_arabic,

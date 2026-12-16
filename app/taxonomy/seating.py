@@ -51,6 +51,7 @@ class SeatingSemantics:
         combination_main: frozenset[str] | None = None,
         shown_with: Mapping[str, tuple[str, ...]] | None = None,
         never_counted: frozenset[str] = frozenset(),
+        shapes: Mapping[str, tuple[tuple[str, str], ...]] | None = None,
     ) -> None:
         self._version = version
         self._implied = dict(implied)
@@ -59,6 +60,7 @@ class SeatingSemantics:
         self._combination_main = multi_seat if combination_main is None else combination_main
         self._shown_with = dict(shown_with or {})
         self._never_counted = never_counted
+        self._shapes = dict(shapes or {})
 
     @property
     def version(self) -> str:
@@ -77,6 +79,7 @@ class SeatingSemantics:
             combination_main=self._combination_main,
             shown_with=self._shown_with,
             never_counted=self._never_counted,
+            shapes=self._shapes,
         )
 
     def implied_capacity(self, subcategory: str | None) -> int | None:
@@ -128,6 +131,14 @@ class SeatingSemantics:
         if subcategory is None:
             return ()
         return self._shown_with.get(subcategory, ())
+
+    def shapes(self, subcategory: str | None) -> tuple[tuple[str, str], ...]:
+        """The shapes a shopper asking for this kind chooses between, each with
+        the type it searches - a sofa straight (`sofa`) or corner
+        (`sectional-sofa`) - in the file's order; empty for any other kind."""
+        if subcategory is None:
+            return ()
+        return self._shapes.get(subcategory, ())
 
     def __repr__(self) -> str:
         return (
@@ -209,7 +220,41 @@ def load_seating_semantics(
         combination_main=main,
         shown_with=shown_with,
         never_counted=never_counted,
+        shapes=_shapes(document.get("shapes", {}), multi_seat, source, taxonomy),
     )
+
+
+SHAPES = ("straight", "corner")
+"""The shapes a seating kind may be asked in."""
+
+
+def _shapes(
+    raw: Any, multi_seat: frozenset[str], source: Path, taxonomy: CommerceTaxonomy | None
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    """Which shape searches which type, per kind asked about. Each is a type
+    that seats several, and every shape names a different type."""
+    if not isinstance(raw, dict):
+        raise TaxonomyConfigurationError(
+            detail=f"{source.name}: 'shapes' must map a type to its shapes"
+        )
+    shapes: dict[str, tuple[tuple[str, str], ...]] = {}
+    for key, values in raw.items():
+        if not isinstance(key, str) or not key or not isinstance(values, dict):
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'shapes' must map a type to shape: type"
+            )
+        _require_seating(key, source, taxonomy)
+        if set(values) != set(SHAPES):
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'shapes.{key}' must name exactly {list(SHAPES)}"
+            )
+        kinds = _type_list(list(values.values()), f"shapes.{key}", source, taxonomy)
+        if len(kinds) != len(SHAPES) or not kinds <= multi_seat:
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'shapes.{key}' must name different types that seat several"
+            )
+        shapes[key] = tuple((shape, str(values[shape])) for shape in SHAPES)
+    return shapes
 
 
 def _shown_with(

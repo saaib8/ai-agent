@@ -27,7 +27,7 @@ from app.agents.work import TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.catalog_overview import SubcategoryShelf
 from app.schemas.discovery import ProductSearchRequest
-from app.schemas.text_choice import TextReplyChoice
+from app.schemas.text_choice import TextReplyChoice, validate_text_choices
 from app.taxonomy.attributes import AttributeFamily, CatalogAttributes, spelling_key
 
 _PARTS = re.compile(r"\s*(?:,|/|&|\bor\b|\band\b|،|\bأو\b|\bو\b)\s*", re.IGNORECASE)
@@ -139,3 +139,54 @@ def _parts(text: str) -> Iterator[str]:
     pieces = [p for p in _PARTS.split(text) if p and p.strip()]
     if len(pieces) > 1:
         yield from pieces
+
+
+def worded_in_their_language(
+    choices: Sequence[TextReplyChoice], attributes: CatalogAttributes, arabic: bool
+) -> tuple[TextReplyChoice, ...]:
+    """In an Arabic reply, a chip naming colours, styles or materials reads by
+    the vocabulary's Arabic names, as the cards and the form do - never an
+    English word in Arabic letters ("مودرن"). Read from the chip's value (its
+    approved values), else its label; a chip naming anything else, or a value
+    with no Arabic name yet, keeps the agent's words. Chips that would then
+    read alike keep the agent's words too."""
+    if not arabic or not choices:
+        return tuple(choices)
+    known = _vocabulary(attributes)
+    worded = []
+    for choice in choices:
+        named = _named(choice.value, known) or _named(choice.label, known)
+        found = [attributes.arabic(family, value) for family, value in named or ()]
+        names = [name for name in found if name]
+        if not names or len(names) < len(found):
+            worded.append(choice)
+            continue
+        label = names[0] + "".join(f" و{name}" for name in names[1:])
+        worded.append(choice.model_copy(update={"label": label[:80]}))
+    try:
+        return validate_text_choices(tuple(worded))
+    except ValueError:
+        return tuple(choices)
+
+
+def _named(
+    text: str, known: dict[str, tuple[AttributeFamily, str]]
+) -> list[tuple[AttributeFamily, str]] | None:
+    """Every approved value the text names and nothing else - whole, split on
+    "," "/" "and", or word by word, longest value first ("Light Grey", not
+    "Light") - or None when any part names none."""
+    named: list[tuple[AttributeFamily, str]] = []
+    for piece in [p for p in _PARTS.split(text) if p and p.strip()]:
+        words = spelling_key(piece).split()
+        start = 0
+        while start < len(words):
+            for end in range(len(words), start, -1):
+                hit = known.get(" ".join(words[start:end]))
+                if hit is not None:
+                    if hit not in named:
+                        named.append(hit)
+                    start = end
+                    break
+            else:
+                return None
+    return named or None

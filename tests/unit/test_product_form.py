@@ -121,11 +121,17 @@ def _built(*chosen: ProductFormQuestionKind, **extra: Any) -> FormBuilt:
     return built
 
 
-def test_the_budget_comes_first_and_the_form_holds_three() -> None:
-    built = _built("seats", "colours", "styles")
+def test_the_budget_comes_first_and_every_chosen_question_follows() -> None:
+    built = _built("seats", "colours", "styles", "size")
 
-    assert [q.kind for q in built.form.questions] == ["budget", "seats", "colours"]
-    assert built.record.asked == ("budget", "seats", "colours")
+    assert [q.kind for q in built.form.questions] == [
+        "budget",
+        "seats",
+        "colours",
+        "styles",
+        "size",
+    ]
+    assert built.record.asked == ("budget", "seats", "colours", "styles", "size")
 
 
 def test_the_budget_is_one_up_to_box_within_the_kinds_real_prices() -> None:
@@ -398,7 +404,10 @@ async def _ask(
     )
     work = TurnWork.starting(state or AgentStateV1())
     work.working = AgentPersona.SARA
-    args = tool.args.model_validate({"search": search, "questions": questions, **extra})
+    # The sofa's shape is its own test: these are about the other questions.
+    args = tool.args.model_validate(
+        {"search": search, "questions": questions, "shape_known": True, **extra}
+    )
     return await tool.handler(args, tool_context(services), work)
 
 
@@ -505,7 +514,10 @@ async def test_a_limit_nora_searched_with_is_not_their_budget() -> None:
 
 
 async def test_the_budget_alone_left_is_never_asked_in_chat() -> None:
-    outcome = await _ask(SOFA_SEARCH, ["materials"])
+    # Stools here carry no colours: the budget is all that is left.
+    outcome = await _ask(
+        {"commerce_category": "seating", "commerce_subcategory": "stool"}, ["colours"]
+    )
 
     assert outcome.code == "too_few_questions"
     assert outcome.facts["still_open"] == []
@@ -532,3 +544,88 @@ def test_an_empty_text_box_is_no_answer_not_a_refused_request() -> None:
     )
 
     assert action.answers[0].text is None
+
+
+def test_the_form_ends_on_an_optional_box_for_anything_else() -> None:
+    english = _built("seats").form
+    arabic = _built("seats", language=ReplyLanguage.AR).form
+
+    assert english.note_label == "Anything else you'd like me to keep in mind? (Optional)"
+    assert english.note_placeholder == "Tell me about your space or anything you love"
+    assert arabic.note_placeholder == "أخبرني عن مساحتك أو أي شيء تحبه"
+    assert len(english.questions) <= 3
+
+
+def test_anything_else_they_typed_reaches_sara() -> None:
+    action = ProductFormAction(form=1, note="it's for a small majlis")
+
+    said = read_product_form(_record(), action)
+
+    assert said == {
+        "form_for_kind": "sofa",
+        "anything_else_in_their_words": "it's for a small majlis",
+    }
+
+
+def test_an_empty_anything_else_box_is_no_answer() -> None:
+    action = ProductFormAction.model_validate({"form": 1, "answers": [], "note": "  "})
+
+    assert action.note is None
+    said = read_product_form(_record(), action)
+    assert said is not None and "nothing_chosen" in said
+
+
+SHAPED_SOFA = replace(SOFA, shapes=(("straight", "sofa"), ("corner", "sectional-sofa")))
+
+
+def test_a_sofa_form_asks_straight_or_corner_after_the_budget() -> None:
+    built = _built("kind", "colours", stock=SHAPED_SOFA)
+
+    asked = [q.kind for q in built.form.questions]
+    assert asked == ["budget", "shape", "colours"]
+    shape = built.form.questions[1]
+    assert [c.label for c in shape.choices] == ["Straight sofa", "Corner sofa"]
+    assert shape.max_choices == 2
+    assert built.record.shapes == {"straight": "sofa", "corner": "sectional-sofa"}
+
+
+def test_the_shape_reads_in_arabic() -> None:
+    built = _built("colours", stock=SHAPED_SOFA, language=ReplyLanguage.AR)
+
+    assert [c.label for c in built.form.questions[1].choices] == ["كنبة مستقيمة", "كنبة زاوية"]
+
+
+def test_one_shape_ticked_names_the_type_to_search_alone() -> None:
+    record = _built("colours", stock=SHAPED_SOFA).record
+
+    def said(*picked: str) -> object:
+        action = ProductFormAction(
+            form=1, answers=(ProductFormAnswer(question="shape", picked=picked),)
+        )
+        answer = read_product_form(record, action)
+        assert answer is not None
+        return answer.get("shape")
+
+    assert said("corner") == "corner: search sectional-sofa alone (with_related_types false)"
+    assert said("straight") == "straight: search sofa alone (with_related_types false)"
+    assert said("straight", "corner") is None
+
+
+def test_only_sofas_have_shapes() -> None:
+    seating = load_seating_semantics()
+
+    assert seating.shapes("sofa") == (("straight", "sofa"), ("corner", "sectional-sofa"))
+    assert seating.shapes("bed") == () and seating.shapes("sectional-sofa") == ()
+
+
+async def test_saras_sofa_form_asks_the_shape_when_both_are_stocked() -> None:
+    outcome = await _ask(SOFA_SEARCH, ["kind", "colours"], shape_known=False)
+
+    assert outcome.facts["form_asks"] == ["budget", "shape", "colours"]
+    assert outcome.state.product_form.shapes == {"straight": "sofa", "corner": "sectional-sofa"}
+
+
+def test_the_shape_never_takes_a_chosen_questions_place() -> None:
+    built = _built("seats", "colours", stock=SHAPED_SOFA)
+
+    assert [q.kind for q in built.form.questions] == ["budget", "shape", "seats", "colours"]

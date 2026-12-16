@@ -11,6 +11,7 @@ only when nothing is left.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -173,7 +174,9 @@ def customer_response(reply: RespondArgs) -> CustomerResponse:
     also asks - the same one in other words - is left out of the message. Only
     when the follow-up is itself a question: worded as a request ("Choose a
     colour"), the message's question is the one the choices answer, so it stays."""
-    message = reply.message
+    message = _plain(reply.message)
+    question = _plain(reply.follow_up_question) if reply.follow_up_question else None
+    reply = reply.model_copy(update={"follow_up_question": question})
     if asks_a_question(reply.follow_up_question):
         message = keep_sentences(message, lambda s: not asks_a_question(s)) or message
     try:
@@ -184,3 +187,12 @@ def customer_response(reply: RespondArgs) -> CustomerResponse:
         )
     except ValidationError:
         return CustomerResponse(message=message, follow_up_question=reply.follow_up_question)
+
+
+_EMPHASIS = re.compile(r"\*\*(.+?)\*\*|__(.+?)__", re.DOTALL)
+
+
+def _plain(text: str) -> str:
+    """The reply as plain words: the chat shows text, so markdown bold
+    ("**the third**") would reach the customer as asterisks."""
+    return _EMPHASIS.sub(lambda m: m.group(1) or m.group(2), text).replace("**", "")

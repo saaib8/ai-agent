@@ -55,6 +55,8 @@ export const ENGLISH: CardLabels = {
   add: 'Add',
   view: 'View',
   show_more: 'Show more',
+  show_similar: 'Show similar options',
+  show_different: 'Show different options',
   room_limit: 'A room can show up to {max} products',
   room_package: 'Room package',
   your_seating: 'Your seating',
@@ -280,6 +282,8 @@ export const ENGLISH: CardLabels = {
   product_form_kind: 'Type',
   product_form_kind_box: 'Or tell me the kind you want',
   product_form_pick_any: 'pick any',
+  product_form_note: "Anything else you'd like me to keep in mind? (Optional)",
+  product_form_note_box: 'Tell me about your space or anything you love',
   product_form_submit: 'Show me {kind} options',
   product_form_sent: "Here's what I'm looking for",
 }
@@ -330,6 +334,8 @@ export interface CardWords {
     add: string
     view: string
     showMore: string
+    showSimilar: string
+    showDifferent: string
     roomLimit: (max: number) => string
   }
   room: {
@@ -572,6 +578,8 @@ export function cardWords(labels: CardLabels | null | undefined): CardWords {
       add: l.add,
       view: l.view,
       showMore: l.show_more,
+      showSimilar: l.show_similar,
+      showDifferent: l.show_different,
       roomLimit: (max) => fill(l.room_limit, { max }),
     },
     room: {

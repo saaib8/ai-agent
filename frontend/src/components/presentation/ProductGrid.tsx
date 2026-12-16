@@ -32,6 +32,9 @@ interface ProductGridProps {
   /** A chat search: draw this many first, Show more revealing as many more
    *  each tap (`presentation.shown_first`). Absent: draw them all. */
   shownFirst?: number | null
+  /** Once every card shows, the ways on: absent ones are not drawn. */
+  onSimilar?: () => void
+  onDifferent?: () => void
 }
 
 /** Which cards are liked, by card number, and how to toggle one. */
@@ -63,6 +66,8 @@ export function ProductGrid({
   busy,
   labels,
   shownFirst,
+  onSimilar,
+  onDifferent,
 }: ProductGridProps) {
   const step = shownFirst && shownFirst > 0 ? shownFirst : products.length
   const [showing, setShowing] = useState(step)
@@ -101,6 +106,30 @@ export function ProductGrid({
         >
           {cardWords(labels).tile.showMore}
         </button>
+      )}
+      {showing >= products.length && (onSimilar || onDifferent) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {onSimilar && (
+            <button
+              type="button"
+              onClick={onSimilar}
+              disabled={busy}
+              className="rounded-full border border-ink/15 px-4 py-1.5 text-xs font-medium text-ink/80 hover:bg-ink/5 disabled:opacity-50"
+            >
+              {cardWords(labels).tile.showSimilar}
+            </button>
+          )}
+          {onDifferent && (
+            <button
+              type="button"
+              onClick={onDifferent}
+              disabled={busy}
+              className="rounded-full border border-ink/15 px-4 py-1.5 text-xs font-medium text-ink/80 hover:bg-ink/5 disabled:opacity-50"
+            >
+              {cardWords(labels).tile.showDifferent}
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

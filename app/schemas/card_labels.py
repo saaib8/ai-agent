@@ -99,6 +99,10 @@ class CardLabels(BaseModel):
     view: str
     show_more: str
     """The button under a chat search's cards revealing the next few."""
+    show_similar: str
+    """Once every card shows: the next page of the same search."""
+    show_different: str
+    """Once every card shows: Sara asks what they would like to change."""
     room_limit: str
     """"A room can show up to {max} products"."""
 
@@ -399,10 +403,16 @@ class CardLabels(BaseModel):
     """Asks how they will use it: most shoppers do not know materials."""
     product_form_seats: str
     product_form_seats_box: str
+    product_form_shape: str
+    product_form_shape_straight: str
+    product_form_shape_corner: str
     product_form_kind: str
     product_form_kind_box: str
     product_form_pick_any: str
     """Beside a question where several may be chosen."""
+    product_form_note: str
+    """The form's last section: anything else, in their own words, optional."""
+    product_form_note_box: str
     product_form_submit: str
     """The one button, "Show me {kind} options"."""
     product_form_sent: str

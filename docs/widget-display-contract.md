@@ -236,6 +236,19 @@ rug), each standing for its kind. The presentation marks it:
   it is a mix of kinds, not one list to page. (Since 2026-12-14 no grid has one:
   `more_options` is always false, and "show me more" is asked in words.)
 
+### One card an agent recommends
+
+When an agent singles out one product in words ("I'd choose the second
+sofa") and nothing new was searched, the reply comes with that product's card:
+`product_source: "detail"`, one product. When it is one of the cards of the
+list on screen, the product carries its `presented_ordinal` and the
+presentation that list's `list_revision`: draw the card with the same buttons
+as on the list (Select / Add to cart, Like, More like this), acting on that
+list and position exactly as a tap on the list's card would. Without
+`list_revision` it is a product shown on its own, with no buttons. (Since
+2026-12-16; `product_details` - "tell me about the second one" - comes the same
+way.)
+
 ### Show more: a list shown a few at a time
 
 A product list in the chat - a search by any agent and its pages, More like
@@ -252,6 +265,18 @@ this, a kind's page after a pick, and a room piece's options (`product_source`
   seventh one" work on a card still hidden, by its `presented_ordinal`.
 - **Absent `shown_first`** (any other list, or 3 or fewer cards): draw them all.
   A widget that ignores it draws all 9, which still works.
+- **Once every card shows** (added 2026-12-15, docs/follow-up-questions-plan.md),
+  in place of Show more, on the newest reply only:
+  - `presentation.similar_options` true → a button `labels.show_similar` ("Show
+    similar options" / "عرض خيارات مشابهة"), sending a chat request with that
+    label as the message and `"search_action": {"kind": "more_options"}`: the
+    next page.
+  - `presentation.different_options` true → a button `labels.show_different`
+    ("Show different options" / "عرض خيارات مختلفة"), sending the label as the
+    message and `"search_action": {"kind": "different_options"}`: Sara asks what
+    they would like to change, with chips (`choices`) drawn as usual.
+  Both are absent on lists that offer neither; a widget that ignores them loses
+  only the buttons.
 - A kind chip still sent beside an ordinary list (no `kind_cards`) carries the
   same `product_action` `companion` and is tapped the same way, with its
   `value` as the message.
@@ -484,11 +509,13 @@ nothing from it.
 ## 6.2 The product form (new, 2026-12-14)
 
 Plan: `docs/product-form-plan.md`. When Sara asks about a kind, her reply may
-carry `presentation.product_form` beneath its one-line message - two or three
-questions:
+carry `presentation.product_form` beneath its one-line message - two or more
+questions, with no fixed limit:
 
 ```json
 {"number": 1, "submit_label": "Show me sofa options",
+ "note_label": "Anything else you'd like me to keep in mind? (Optional)",
+ "note_placeholder": "Tell me about your space or anything you love",
  "questions": [
    {"kind": "budget", "label": "Budget", "hint": "In this store: 400 to 4,725 SAR",
     "max_choices": 1, "choices": [],
@@ -511,8 +538,13 @@ up and down (`step`, `minimum`, `maximum`) and `unit` beside them: two (From,
 To) when `from_label` is set, one ("Up to") when it is null. Start the From box
 at `minimum` and the To box at `maximum`, the budget's box empty. Nothing is
 required. One button, `submit_label`. The words are in the reply's language;
-never translate them. Kinds may be `budget`, `kind`, `colours`, `styles`,
-`materials`, `seats` and `size`; draw any of them the same way.
+never translate them. Kinds may be `budget`, `shape`, `kind`, `colours`, `styles`,
+`materials`, `seats` and `size` (`materials` and `size` are not asked today,
+2026-12-16, but keep drawing them); draw any of them the same way (`shape`, on a
+sofa's form, is two chips - Straight sofa, Corner sofa - with no text box). After the
+questions and before the button, one last section (added 2026-12-15):
+`note_label` above a text box showing `note_placeholder` - optional, up to 200
+characters.
 
 **Send** one chat request with the customer's words (`labels.product_form_sent`)
 and:
@@ -523,14 +555,15 @@ and:
   {"question": "seats", "picked": ["3", "4"], "text": null},
   {"question": "size", "amount_from": "180", "amount_to": "240"},
   {"question": "colours", "picked": [], "text": "something like olive"}
-]}
+], "note": "it's for a small majlis"}
 ```
 
 Keys exactly as the form gave them; a text box's words as typed; the boxes as
 numbers. Send only the boxes they changed: a size box left at its starting value
 is sent as `null` (or left out), never as the store's edge. Leave out a question
 nobody touched (or send it with nothing in it); an empty `answers` means "show me
-now". A question with `max_choices` 1 (the type) takes one chip, the newest. Nothing else on the request changes. A form
+now". A question with `max_choices` 1 (the type) takes one chip, the newest. `note`
+is the last box's words as typed, left out (or `null`) when empty. Nothing else on the request changes. A form
 whose `number` is not the newest is stale: send nothing from it.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check

@@ -1,7 +1,7 @@
 """Sara's product form: a kind's questions asked together.
 
 When a shopper names a kind and two or more questions are still open, Sara
-shows one small form instead of asking one question a reply - at most three
+shows one small form instead of asking one question a reply - every one
 questions, the budget among them while it is unknown. She chooses which
 questions the kind needs; code builds them from what this store stocks of it,
 and leaves off any it cannot fill (docs/product-form-plan.md).
@@ -23,7 +23,7 @@ from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.language import ReplyLanguage
-from app.schemas.product_form import CHOSEN_QUESTIONS, MAX_QUESTIONS, ProductFormQuestionKind
+from app.schemas.product_form import CHOSEN_QUESTIONS, ProductFormQuestionKind
 from app.services.agent_state import record_product_form
 from app.services.card_labels import card_labels
 from app.services.product_display import ProductDisplayWords
@@ -47,11 +47,21 @@ def _args(schemas: ToolSchemas) -> type[ToolArgs]:
                 list[question],
                 Field(
                     min_length=1,
-                    max_length=MAX_QUESTIONS,
+                    max_length=len(CHOSEN_QUESTIONS),
                     description=(
-                        "The questions still open that matter most for this kind, most "
-                        "important first. The budget is added by code while unknown, so with "
-                        "it the form holds at most three."
+                        "Every question still open that matters for this kind, most "
+                        "important first. The budget is added by code while unknown, and a "
+                        "sofa's shape too."
+                    ),
+                ),
+            ),
+            shape_known=(
+                bool,
+                Field(
+                    default=False,
+                    description=(
+                        "True when they already said a straight or a corner sofa: the sofa "
+                        "form's shape question is left off."
                     ),
                 ),
             ),
@@ -119,6 +129,7 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             prices=learned.prices,
             flat=services.dimensions.is_flat(learned.subcategory),
             currency=overview.currency,
+            shapes=() if args.shape_known else _stocked_shapes(services, overview, learned),
         )
         state = learned.state or work.staged
         previous = state.product_form
@@ -156,8 +167,10 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
                 **learned.facts,
                 "form_asks": list(built.record.asked),
                 **({"ask_later": later} if later else {}),
-                "next": "reply with one short line and no question of your own; the form "
-                "asks them. Wait for their answers.",
+                "next": "reply softly: you are here to help them find the right one, ask if "
+                "they mind a few quick questions, and say their answers help you narrow the "
+                "search - none of the form's questions in your words, the form asks them. "
+                "Wait for their answers.",
             },
             state=record_product_form(state, built.record),
             payload=ProductFormShown(form=built.form),
@@ -177,6 +190,15 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         owners=SARA,
         handler=ask,
     )
+
+
+def _stocked_shapes(
+    services: Any, overview: Any, learned: LearnedKind
+) -> tuple[tuple[str, str], ...]:
+    """A sofa's shapes, when the store stocks every one's type."""
+    shapes = services.seating.shapes(learned.subcategory) if services.seating else ()
+    stocked = {s.commerce_subcategory for s in overview.shelves}
+    return shapes if shapes and all(kind in stocked for _, kind in shapes) else ()
 
 
 def _budget_known(learned: LearnedKind, state: AgentStateV1, *, earlier_budget: bool) -> bool:

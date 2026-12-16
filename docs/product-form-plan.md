@@ -24,7 +24,9 @@ calls a turn). The shopper waits three times before seeing a product.
 one tap on the form  -> products
 ```
 
-1. **One form, when two or more questions are open - at most three.** The
+1. **One form, when two or more questions are open** - with no limit on how
+   many since 2026-12-15 (it was three): every question Sara chooses that the
+   store's data can fill. Before that: The
    budget is always on it while it is unknown. Sara chooses the rest, the most
    important for the kind (seats for a sofa, size for a rug, style for a lamp):
    three in total, the budget included - the budget and Sara's two, or three of
@@ -49,9 +51,25 @@ one tap on the form  -> products
    know materials: Sara reads it ("kids at home, we eat there daily") into the
    search's wording and `materials_to_avoid` (glass for small children), as she
    does with what they tell her in chat.
-6. **One button, worded for the kind** ("Show me sofas"). Nothing is required:
+6a. **Size and material off the form** (2026-12-16): Sara can no longer
+   put them on it (`CHOSEN_QUESTIONS`); asked, if they matter, as a
+   follow-up once products are shown - a floor lamp's floor size meant
+   nothing to a shopper. Their builders stay, to bring back in one line.
+6. **A sofa's shape** (added 2026-12-15): every sofa form asks it while it is
+   open, right after the budget and in place of the type - Straight sofa
+   (`sofa`) or Corner sofa (`sectional-sofa`), either or both, never a sofa set
+   (`seating_v1.yaml` `shapes`). One ticked searches that type alone; both or
+   none is any sofa. Only sofas have a shape - never curved, round or another
+   shape the data does not hold.
+6b. **Anything else** (added 2026-12-15): after the questions, one optional box
+   - "Anything else you'd like me to keep in mind? (Optional)", placeholder
+   "Tell me about your space or anything you love" (Arabic alike). Not one of
+   the questions. Its words reach Sara as `anything_else_in_their_words`,
+   read like any message: what fits a field goes there, a feel or use in the
+   search's wording, their home or life kept with `note_about_them`.
+7. **One button, worded for the kind** ("Show me sofas"). Nothing is required:
    sent empty, it is "just show me".
-7. **Typing always works.** A shopper who ignores the form and types "grey, 3
+8. **Typing always works.** A shopper who ignores the form and types "grey, 3
    seats" gets the same result; the form is a shortcut, never a gate.
 
 ### What a question can be about

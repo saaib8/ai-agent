@@ -23,6 +23,9 @@ from app.schemas.room_form import RoomFormAction
 from app.schemas.search_action import SearchActionRequest
 from app.services.product_form import read_product_form
 
+DIFFERENT_OPTIONS = "show_different_options"
+"""The button "Show different options" sends (`TapEvent.button`)."""
+
 
 class TapEvent(BaseModel):
     """What was tapped, by the places the customer sees - never an id."""
@@ -88,7 +91,10 @@ def tap_of(request: ChatRequest, state: AgentStateV1 | None = None) -> Tap | Non
             )
         return Tap(_bundle(action))
     if request.search_action is not None:
-        return Tap(_search(request.search_action))
+        event = _search(request.search_action)
+        # Show different options is a fixed command: Sara's what_could_change.
+        runs = "what_could_change" if event.button == DIFFERENT_OPTIONS else None
+        return Tap(event, runs=runs)
     if request.product_action is not None:
         return _product(request.product_action)
     if request.support_action is not None:
@@ -178,6 +184,8 @@ def _search(action: SearchActionRequest) -> TapEvent:
     match action.kind:
         case "more_options":
             return TapEvent(button="more_results")
+        case "different_options":
+            return TapEvent(button=DIFFERENT_OPTIONS)
         case "exclude":
             return TapEvent(button="not_this_card", card=action.ordinal)
         case "drop":

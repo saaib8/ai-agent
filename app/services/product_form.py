@@ -2,8 +2,8 @@
 
 Sara chooses which questions a kind needs; code builds them from what the
 store stocks for it - the options, the size boxes and the budget box, each in
-the store's own range - and leaves off any it cannot fill. A form holds at most
-three questions, the budget first while it is unknown; it is built only when
+the store's own range - and leaves off any it cannot fill. A form holds every
+question she chose, the budget first while it is unknown; it is built only when
 two or more are left. Answers come back as keys the form offered, numbers in
 its boxes, or the shopper's own words: a key it did not offer is dropped, a
 number is passed on as they gave it, and everything is handed to Sara, with the
@@ -20,7 +20,6 @@ from app.schemas.card_labels import CardLabels
 from app.schemas.catalog_overview import SideSpread, SubcategoryShelf
 from app.schemas.language import ReplyLanguage
 from app.schemas.product_form import (
-    MAX_QUESTIONS,
     ProductForm,
     ProductFormAction,
     ProductFormChoice,
@@ -69,6 +68,9 @@ class FormStock:
     flat: bool = False
     """A flat thing (a rug, art): its size is its face, not its floor."""
     currency: str | None = None
+    shapes: Sequence[tuple[str, str]] = ()
+    """A sofa's shapes and the type each searches, when the store stocks every
+    one and the shape is still open: asked on every such form."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,10 +113,15 @@ def build_product_form(
     Sara's in her order - or what is left when fewer than two can be filled."""
     draft = _Draft()
     wanted: list[ProductFormQuestionKind] = [] if budget_known else ["budget"]
-    wanted += [q for q in dict.fromkeys(chosen) if q != "budget"]
+    if stock.shapes:
+        # A sofa's shape is the type question: straight or corner, never a set.
+        wanted.append("shape")
+    wanted += [
+        q
+        for q in dict.fromkeys(chosen)
+        if q not in ("budget", "shape") and not (stock.shapes and q == "kind")
+    ]
     for kind in wanted:
-        if len(draft.questions) >= MAX_QUESTIONS:
-            break
         question = _question(kind, stock, labels, words, language, max_options, draft)
         if question is None:
             draft.dropped.append(kind)
@@ -127,6 +134,8 @@ def build_product_form(
     form = ProductForm(
         number=number,
         questions=tuple(draft.questions),
+        note_label=labels.product_form_note,
+        note_placeholder=labels.product_form_note_box,
         submit_label=labels.product_form_submit.replace("{kind}", kind_words),
     )
     side, word, low, high = draft.size if draft.size is not None else (None, None, None, None)
@@ -142,6 +151,7 @@ def build_product_form(
         size_word=word,
         size_minimum=low,
         size_maximum=high,
+        shapes=dict(stock.shapes) if "shape" in draft.asked else {},
     )
     return FormBuilt(form=form, record=record)
 
@@ -159,6 +169,8 @@ def _question(
         return _budget(stock, labels, language, draft)
     if kind == "size":
         return _size(stock, labels, language, draft)
+    if kind == "shape":
+        return _shape(stock, labels, draft)
     options: list[ProductFormChoice]
     if kind in _FAMILY:
         family = _FAMILY[kind]
@@ -181,6 +193,24 @@ def _question(
         # A search is for one kind, so the type is one pick; the rest, several.
         max_choices=1 if kind == "kind" else len(options),
         placeholder=getattr(labels, placeholder),
+    )
+
+
+def _shape(stock: FormStock, labels: CardLabels, draft: _Draft) -> ProductFormQuestion | None:
+    """Straight or corner, for a sofa: either may be ticked, or both."""
+    words = {
+        "straight": labels.product_form_shape_straight,
+        "corner": labels.product_form_shape_corner,
+    }
+    options = [ProductFormChoice(key=s, label=words[s]) for s, _ in stock.shapes if s in words]
+    if len(options) < 2:
+        return None
+    draft.offered["shape"] = tuple(o.key for o in options)
+    return ProductFormQuestion(
+        kind="shape",
+        label=labels.product_form_shape,
+        choices=tuple(options),
+        max_choices=len(options),
     )
 
 
@@ -325,6 +355,12 @@ def read_product_form(
             if sized:
                 said["size"] = sized
             continue
+        if question == "shape":
+            shapes = [k for k in answer.picked if k in record.shapes]
+            if len(shapes) == 1:
+                kind = record.shapes[shapes[0]]
+                said["shape"] = f"{shapes[0]}: search {kind} alone (with_related_types false)"
+            continue
         picked = [key for key in answer.picked if key in record.offered.get(question, ())]
         if question == "seats" and picked:
             seats = sorted(int(key) for key in picked)
@@ -333,6 +369,8 @@ def read_product_form(
             said[question] = picked
         if answer.text:
             said[f"{question}_in_their_words"] = answer.text
+    if action.note:
+        said["anything_else_in_their_words"] = action.note
     if not said:
         said["nothing_chosen"] = "show them products now, with what they said before"
     kind = record.commerce_subcategory or record.commerce_category

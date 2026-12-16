@@ -218,7 +218,11 @@ export function AssistantBubble({
   // Only search results are the list a tick or "Not this one" counts into.
   // Picks shown back, or a single product, would act on the list behind them.
   const isResultList = presentation?.product_source === 'search'
-  const actsOnCards = isResultList || presentation?.product_source === 'liked'
+  // A single card drawn from the list on screen - the one an agent
+  // recommends - carries its place on that list, so its buttons act there.
+  const cardOfList =
+    presentation?.product_source === 'detail' && presentation.list_revision != null
+  const actsOnCards = isResultList || cardOfList || presentation?.product_source === 'liked'
   const focus = presentation?.focus ?? null
   // The grid of what goes with a pick is drawn as small kind cards; a kind
   // chip a card already stands for is not drawn a second time.
@@ -375,6 +379,19 @@ export function AssistantBubble({
             busy={busy}
             labels={data.labels}
             shownFirst={presentation!.shown_first}
+            onSimilar={
+              latest && presentation!.similar_options && onQuickReply
+                ? () => onQuickReply(cardWords(data.labels).tile.showSimilar, null, null, { kind: 'more_options' })
+                : undefined
+            }
+            onDifferent={
+              latest && presentation!.different_options && onQuickReply
+                ? () =>
+                    onQuickReply(cardWords(data.labels).tile.showDifferent, null, null, {
+                      kind: 'different_options',
+                    })
+                : undefined
+            }
           />
         )}
         {brief?.mode === 'narrow' && (latest || askedToNarrow) && briefCard}
