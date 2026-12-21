@@ -1100,6 +1100,35 @@ class ObservabilitySettings(BaseModel):
     trace_header: str = "X-Request-ID"
 
 
+class LangSmithSettings(BaseModel):
+    """LangSmith tracing (docs/langsmith.md): each turn as a tree of steps in
+    LangSmith's web app. On only once a key is given; `enabled=false` turns it
+    off with the key kept.
+
+    What is sent is fixed in code (`app/observability/tracing.py`), whatever is
+    set here: each step's name, timing, model and tokens, an error's type, and
+    the turn's store, session, trace id, environment and prompt version - never
+    a word of the conversation, a prompt, a tool's arguments or results, or an
+    error's message (CLAUDE.md 22)."""
+
+    enabled: bool = True
+    api_key: SecretStr | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=100)
+    """The LangSmith project the traces go to. Unset, `zory-agent-<environment>`,
+    so each environment's turns are kept apart."""
+    endpoint: str = Field(default="https://api.smith.langchain.com", pattern=r"^https://")
+    """LangSmith's API in the region the account was made in. The EU's is
+    `https://eu.api.smith.langchain.com`."""
+    sampling_rate: float = Field(default=1.0, ge=0, le=1)
+    """The share of turns traced: 1 is every turn."""
+    flush_timeout_s: float = Field(default=5.0, gt=0, le=60)
+    """At shutdown, how long traces not yet sent are waited for."""
+
+    @property
+    def active(self) -> bool:
+        return self.enabled and self.api_key is not None
+
+
 class AwsSettings(BaseModel):
     """Where stage/prod secret material is read from."""
 
@@ -1227,6 +1256,7 @@ class Settings(BaseSettings):
     products: ProductDataSettings = ProductDataSettings()
     salla: SallaSettings = SallaSettings()
     observability: ObservabilitySettings = ObservabilitySettings()
+    langsmith: LangSmithSettings = LangSmithSettings()
     health: HealthSettings = HealthSettings()
     aws: AwsSettings = AwsSettings()
 
@@ -1418,6 +1448,7 @@ class Settings(BaseSettings):
                 self.furniture_finder.zory_base_url if self.furniture_finder else None
             ),
             "visualization_configured": self.visualization is not None,
+            "langsmith_tracing": self.langsmith.active,
         }
 
 

@@ -2454,6 +2454,15 @@ Do not log API keys, credentials, full secret-bearing config, or raw sensitive d
 
 Prefer structured logging over ad-hoc `print()` statements.
 
+**LangSmith traces each turn's steps, never its words** (docs/langsmith.md,
+`app/observability/tracing.py`): on once `langsmith.api_key` is set, it sends
+each step's name, timing, model, tokens, a tool's outcome code and an error's
+type, with the turn's store, session, request id and prompt version. No input,
+output, prompt, tool argument or error message is sent - hidden in the client
+in code, never by a setting - and `tests/unit/test_tracing.py` runs a real turn
+to prove it. A new step is traced with `step()`, its details as `note()`
+codes; nothing the customer said is ever a step's name or note.
+
 ---
 
 ## 23. Suggested Project Structure

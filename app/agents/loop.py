@@ -41,6 +41,7 @@ from app.agents.figures import (
 from app.agents.screen import shows_a_screen
 from app.agents.tools.base import ToolKind, ZoryTool
 from app.agents.tools.common import HandBackArgs, RespondArgs
+from app.agents.tools.lift_flags import lift_misplaced_flags
 from app.agents.tools.registry import ToolRegistry
 from app.agents.tools.shopping import recommended_card
 from app.agents.trace import TraceEvent, TurnTrace, elapsed_ms
@@ -55,6 +56,7 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.integrations.chat_models import call_chat_model
 from app.integrations.llm import schema_violations
+from app.observability.tracing import step
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_turn import MAX_RESPONSE_CHARS
 
@@ -269,7 +271,9 @@ class AgentLoop:
                     exchange.append(_answer(call_id, ToolStatus.REFUSED, "not_permitted"))
                     continue
                 try:
-                    args = tool.args.model_validate(call["args"])
+                    args = tool.args.model_validate(
+                        lift_misplaced_flags(name, tool.args, call["args"])
+                    )
                 except ValidationError as exc:
                     violations = schema_violations(exc)
                     # The rules broken, never the values (CLAUDE.md 21.1, 22).
@@ -414,21 +418,30 @@ class AgentLoop:
             # team.py, chat_runtime).
             trace.rendering = True
         started = time.perf_counter()
-        try:
-            outcome = await tool.handler(args, context, work)
-        except (InvalidRequestError, TaxonomyValidationError) as exc:
-            # A rule said no: the model is told which, by its code, and what was
-            # wrong and what would be right - so it corrects itself rather than
-            # guessing again. Outages and defects are not caught - they are not
-            # the model's to recover.
-            why = refusal_facts(exc, context)
-            work.record(
-                ToolRecord(agent=agent, tool=tool.name, status=ToolStatus.REFUSED, code=exc.code)
-            )
-            trace.add(
-                TraceEvent(agent.value, "tool", tool.name, elapsed_ms(started), "refused", exc.code)
-            )
-            return _answer(call_id, ToolStatus.REFUSED, exc.code, why)
+        # Its own step in the turn's trace, so the model calls a tool makes sit
+        # under it - named, timed and with its outcome, never its arguments.
+        async with step(tool.name, "tool", {"zory_agent": agent.value}) as traced:
+            try:
+                outcome = await tool.handler(args, context, work)
+            except (InvalidRequestError, TaxonomyValidationError) as exc:
+                # A rule said no: the model is told which, by its code, and what
+                # was wrong and what would be right - so it corrects itself
+                # rather than guessing again. Outages and defects are not caught
+                # - they are not the model's to recover.
+                traced.note(status=ToolStatus.REFUSED.value, code=exc.code)
+                why = refusal_facts(exc, context)
+                work.record(
+                    ToolRecord(
+                        agent=agent, tool=tool.name, status=ToolStatus.REFUSED, code=exc.code
+                    )
+                )
+                trace.add(
+                    TraceEvent(
+                        agent.value, "tool", tool.name, elapsed_ms(started), "refused", exc.code
+                    )
+                )
+                return _answer(call_id, ToolStatus.REFUSED, exc.code, why)
+            traced.note(status=outcome.status.value, code=outcome.code)
         facts = json_facts(outcome.facts)
         record = ToolRecord(
             agent=agent,

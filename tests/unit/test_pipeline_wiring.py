@@ -354,7 +354,12 @@ def test_orchestration_stays_out_of_the_search_pipeline() -> None:
         "orchestration/graph.py",
         "orchestration/state.py",
         "agents/team.py",
+        # Imports no LangGraph: it names LangGraph's trace metadata keys,
+        # to keep them in what is sent to LangSmith.
+        "observability/tracing.py",
     }
+    assert "import langgraph" not in (APP / "observability/tracing.py").read_text()
+    assert "from langgraph" not in (APP / "observability/tracing.py").read_text()
 
 
 def test_the_pipeline_owns_no_policy() -> None:
