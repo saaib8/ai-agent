@@ -8,6 +8,7 @@ it is written here.
 
 from __future__ import annotations
 
+from app.prompts.agents import luna_layer
 from app.prompts.agents.design_knowledge import DESIGN_KNOWLEDGE
 from app.schemas.agent_persona import AgentPersona
 
@@ -1086,7 +1087,9 @@ do not.
 
 def agent_instructions(agent: AgentPersona) -> str:
     knowledge = f"\n{DESIGN_KNOWLEDGE}" if agent is AgentPersona.NORA else ""
-    return f"{SHARED}\n{ROLES[agent]}{knowledge}"
+    text = f"{SHARED}\n{ROLES[agent]}{knowledge}"
+    # Luna's lines (`luna_layer.json`) on top of the instructions as written.
+    return luna_layer.apply(agent.value, text)
 
 
 def reply_correction(rule: str) -> str:

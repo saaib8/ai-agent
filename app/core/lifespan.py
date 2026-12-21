@@ -41,6 +41,7 @@ from app.integrations.speech_to_text import ElevenLabsTranscriber
 from app.integrations.store_knowledge import PineconeKnowledgeIndex
 from app.integrations.zory_finder import ZoryFinderClient
 from app.integrations.zory_preferences import ZoryPreferencesClient
+from app.observability.tracing import Tracing
 from app.orchestration.graph import NODE_ORDER, ChatGraphRunner
 from app.repositories.preferences_pending import PendingPreferences
 from app.repositories.type_profiles import TypeProfileStore
@@ -181,6 +182,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.observability)
     logger.info("service_starting", **settings.redacted())
+    # On or off for the whole process before any model is called, so the only
+    # traces ever sent are ones that carry no conversation (CLAUDE.md 22).
+    tracing = Tracing.start(settings)
 
     # The vocabulary comes from the database - the one source - with every
     # reviewed file checked against it, and is checked again every few minutes
@@ -227,7 +231,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     words = await vocabulary.at_startup()
     # Compiled once for the process. The per-request runtime travels with each
     # invocation, so one graph serves every customer (CLAUDE.md 24).
-    chat_graph = ChatGraphRunner()
+    chat_graph = ChatGraphRunner(tracing)
     llm_client = OpenAIStructuredClient(settings.llm)
     summary_client: OpenAIStructuredClient | None = None
     history_summarizer: HistorySummarizer | None = None
@@ -437,4 +441,5 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await llm_client.close()
         await redis_client.close()
         await database.dispose()
+        await tracing.close()
         logger.info("service_stopped")

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.core.logging import get_logger
+from app.prompts.agents import luna_layer
 from app.prompts.agents.v2 import VERSION as PROMPT_VERSION
 
 logger = get_logger(__name__)
@@ -55,7 +56,7 @@ class TurnTrace:
             "agent_turn_completed",
             store_id=self.store_id,
             path=self.path,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=luna_layer.version_of(PROMPT_VERSION),
             owner=owner,
             fallback=fallback,
             ms=int((time.perf_counter() - self.started) * 1000),

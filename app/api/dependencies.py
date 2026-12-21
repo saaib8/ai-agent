@@ -28,6 +28,7 @@ from app.integrations.llm import StructuredLLMClient
 from app.integrations.postgres import Database
 from app.integrations.redis import RedisClient
 from app.orchestration.graph import ChatGraphRunner
+from app.prompts.agents import luna_layer
 from app.prompts.agents.v2 import VERSION as AGENT_PROMPT_VERSION
 from app.repositories.catalog_cache import OverviewCache
 from app.repositories.chat_photos import ChatPhotoStore
@@ -578,7 +579,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 # A plan is kept per Nora's instructions: a change to them plans
                 # afresh. Not per vocabulary - it only ever gains values, so a
                 # plan made before a new one existed is still right.
-                AGENT_PROMPT_VERSION,
+                luna_layer.version_of(AGENT_PROMPT_VERSION),
             )
             if settings.agents.cross_sell_plan_ttl_s
             else None

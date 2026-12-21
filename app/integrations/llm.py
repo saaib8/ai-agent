@@ -32,6 +32,7 @@ from app.core.exceptions import (
     LLMUnavailableError,
 )
 from app.core.logging import get_logger
+from app.observability.tracing import model_metadata, step
 
 logger = get_logger(__name__)
 
@@ -47,6 +48,24 @@ _TRANSIENT_CLIENT_STATUSES = frozenset({408, 409, 429})
 
 _FILTER_ATTEMPTS = 2
 """A content-filter block is tried once more before it is given up on."""
+
+
+def _usage(usage: object) -> dict[str, Any] | None:
+    """A Responses API answer's token counts, as LangSmith reads them."""
+    if usage is None:
+        return None
+    counts: dict[str, Any] = {
+        "input_tokens": getattr(usage, "input_tokens", None),
+        "output_tokens": getattr(usage, "output_tokens", None),
+        "total_tokens": getattr(usage, "total_tokens", None),
+    }
+    cached = getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", None)
+    if cached:
+        counts["input_token_details"] = {"cache_read": cached}
+    reasoning = getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", None)
+    if reasoning:
+        counts["output_token_details"] = {"reasoning": reasoning}
+    return {k: v for k, v in counts.items() if v is not None}
 
 
 def _content_filtered(exc: APIStatusError) -> bool:
@@ -164,7 +183,13 @@ class OpenAIStructuredClient:
         schema: type[StructuredT],
     ) -> StructuredT:
         try:
-            response = await self._parse_unfiltered(instructions, messages, schema)
+            # Its own step in the turn's trace: named for what it reads, with
+            # its model and tokens - never the instructions or the answer.
+            async with step(
+                f"parse:{schema.__name__}", "llm", model_metadata(self._model)
+            ) as traced:
+                response = await self._parse_unfiltered(instructions, messages, schema)
+                traced.tokens(_usage(getattr(response, "usage", None)))
         except ValidationError as exc:
             # The provider honoured the JSON Schema and the answer still does
             # not satisfy the model: a cross-field validator rejected it. The

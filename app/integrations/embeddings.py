@@ -26,6 +26,7 @@ from openai import (
 from app.core.config import LLMSettings
 from app.core.exceptions import EmbeddingUnavailableError
 from app.core.logging import get_logger
+from app.observability.tracing import model_metadata, step
 
 logger = get_logger(__name__)
 
@@ -98,11 +99,20 @@ class OpenAIQueryEmbedder:
         if not texts:
             return ()
         try:
-            response = await self._client.embeddings.create(
-                model=self._model,
-                input=list(texts),
-                dimensions=omit if self._dimensions is None else self._dimensions,
-            )
+            # Its own step in the turn's trace, with its model and tokens -
+            # never the texts embedded.
+            async with step("embed", "embedding", model_metadata(self._model)) as traced:
+                response = await self._client.embeddings.create(
+                    model=self._model,
+                    input=list(texts),
+                    dimensions=omit if self._dimensions is None else self._dimensions,
+                )
+                usage = getattr(response, "usage", None)
+                traced.tokens(
+                    {"input_tokens": usage.prompt_tokens, "total_tokens": usage.total_tokens}
+                    if usage is not None
+                    else None
+                )
         except (APITimeoutError, APIConnectionError) as exc:
             logger.warning("embedding_unreachable", error_type=type(exc).__name__)
             raise EmbeddingUnavailableError(reason=type(exc).__name__) from exc
