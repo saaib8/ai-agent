@@ -42,6 +42,7 @@ from app.schemas.reply_choice import ReplyChoice
 from app.schemas.room_form import RoomForm, RoomFormAction
 from app.schemas.search_action import SearchActionRequest
 from app.schemas.support import SupportActionRequest, SupportPresentation
+from app.schemas.turn_facts import TurnFacts
 from app.schemas.visualization import RoomRenderPresentation, VisualizationAccess
 
 MAX_MESSAGE_CHARS = 2000
@@ -163,6 +164,11 @@ class ChatRequest(BaseModel):
 
     Omitted (None) means the client did not read it: our cart stays as it is.
     An empty list means the store's cart is empty: ours is emptied too."""
+
+    include_facts: bool = False
+    """Return what this turn did (`ChatResponse.facts`) for the analytics built
+    from saved chats. The backend's gateway sets it only behind its own setting
+    and takes the facts off before the reply reaches the shopper's widget."""
 
     expected_session_revision: int | None = Field(default=None, ge=0)
     """The session revision the client's screen was rendered from.
@@ -495,3 +501,9 @@ class ChatResponse(BaseModel):
     """The words a client draws around the products - card buttons, the picks
     tray, the compare bar, catalogue tiles - in the reply's language, so a
     widget never keeps its own English copy (`app/services/card_labels.py`)."""
+
+    facts: TurnFacts | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What this turn did - who worked, which tools ran and what they reported,
+    each step's time - built by code, only when the request asked for it
+    (`ChatRequest.include_facts`). Absent otherwise, so a reply without the
+    flag is exactly what it was before (`app/services/turn_facts.py`)."""

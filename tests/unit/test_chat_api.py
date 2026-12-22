@@ -16,6 +16,7 @@ own compare-and-set is proved against a real server in
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -39,6 +40,7 @@ from app.core.exceptions import (
     StoreNotFoundError,
 )
 from app.orchestration.graph import ChatGraphRunner
+from app.prompts.agents.v2 import VERSION as AGENTS_VERSION
 from app.repositories.sessions import shopper_of
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1, ShopperMemory
@@ -50,6 +52,7 @@ from app.schemas.resolution import (
 )
 from app.schemas.retailer import RetailerContext
 from app.schemas.session import SessionEnvelope, ShopperCart
+from app.services import turn_facts as turn_facts_module
 from app.services.chat_runtime import ChatRuntime
 from app.services.click_tracking import ClickTrackingService, tracking_url
 from app.services.history_summary import HistorySummarizer
@@ -824,3 +827,113 @@ async def test_a_second_turn_does_not_replay_the_first(client_for: Any) -> None:
     assert len(harness.sara.seen) == 3, "two calls for the search turn, one for the answer"
     assert len(harness.pipeline.calls) == 1
     assert harness.sessions.saves == 2
+
+
+# ── the turn's facts, for the backend's saved-chat analytics ════════════════
+
+
+def _streamed_reply(raw: str) -> dict[str, Any]:
+    """The `reply` event of a server-sent stream, as JSON."""
+    for event in raw.split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in event.splitlines() if ": " in line)
+        if lines.get("event") == "reply":
+            reply: dict[str, Any] = json.loads(lines["data"])
+            return reply
+    raise AssertionError(f"no reply event in {raw!r}")
+
+
+async def test_a_reply_without_the_flag_carries_no_facts(client_for: Any) -> None:
+    """Every reply the widget gets today is unchanged: no `facts` key at all."""
+    harness = Harness(a_search(), a_search())
+    client = await client_for(harness)
+
+    plain = await client.post("/v1/chat", json=body("sofas"))
+    streamed = await client.post("/v1/chat/stream", json=body("more sofas"))
+
+    assert "facts" not in plain.json()
+    assert '"facts"' not in plain.text
+    assert "facts" not in _streamed_reply(streamed.text)
+
+
+async def test_a_reply_with_the_flag_carries_what_the_turn_did(client_for: Any) -> None:
+    harness = Harness(a_search())
+    client = await client_for(harness)
+
+    facts = (await client.post("/v1/chat", json=body("sofas", include_facts=True))).json()["facts"]
+
+    assert facts["release"] == AGENTS_VERSION
+    assert facts["path"] == ["sara"]
+    assert facts["outcome"] == "answered"
+    assert facts["fallback"] is None
+    assert facts["tapped"] is None
+    assert facts["ms"] >= 0
+    [search] = facts["tools"]
+    assert (search["agent"], search["tool"], search["status"]) == ("sara", "search_products", "ok")
+    assert search["acted"] is True
+    assert search["details"]["products"] == 3, "the products' list becomes its count"
+    assert search["details"]["shown"] == 3
+    assert facts["searched"]["kind"], "the search that ran, in the agents' words"
+    assert {s["kind"] for s in facts["steps"]} >= {"model", "tool"}
+    assert all("model" not in key and "reasoning" not in key for s in facts["steps"] for key in s)
+
+
+async def test_the_stream_carries_the_facts_when_asked(client_for: Any) -> None:
+    harness = Harness(a_search())
+    client = await client_for(harness)
+
+    raw = (await client.post("/v1/chat/stream", json=body("sofas", include_facts=True))).text
+
+    facts = _streamed_reply(raw)["facts"]
+    assert facts["outcome"] == "answered"
+    assert [t["tool"] for t in facts["tools"]] == ["search_products"]
+
+
+@pytest.mark.parametrize(
+    "forbidden",
+    ["product_id", "store_id", "state", "decision", "grounding", "line_id", "need_id"],
+)
+async def test_the_facts_carry_no_internal_identity(client_for: Any, forbidden: str) -> None:
+    harness = Harness(a_search())
+    client = await client_for(harness)
+
+    raw = (await client.post("/v1/chat", json=body("sofas", include_facts=True))).text
+
+    assert '"facts"' in raw, "the guard must not pass by sending nothing"
+    assert f'"{forbidden}"' not in raw, forbidden
+
+
+async def test_a_fallback_turn_says_so_in_its_facts(client_for: Any) -> None:
+    """A search ran, then nothing usable twice: the fixed reply, and its facts
+    say the turn fell back and keep none of what was undone."""
+    search = a_search()[0]
+    harness = Harness([search, step(), step()])
+    client = await client_for(harness)
+
+    payload = (await client.post("/v1/chat", json=body("sofas", include_facts=True))).json()
+
+    assert payload["response"]["message"] == FALLBACK_REPLY["en"]
+    facts = payload["facts"]
+    assert facts["outcome"] == "fallback"
+    assert facts["fallback"]
+    assert facts["tools"] == []
+    assert facts["path"] == []
+    assert facts["searched"] is None
+    assert facts["steps"], "the steps it took before it fell back are still told"
+
+
+async def test_facts_that_cannot_be_built_never_cost_the_reply(
+    client_for: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("a defect in the facts")
+
+    monkeypatch.setattr(turn_facts_module, "_built", broken)
+    harness = Harness(a_search())
+    client = await client_for(harness)
+
+    reply = await client.post("/v1/chat", json=body("sofas", include_facts=True))
+
+    assert reply.status_code == 200
+    assert reply.json()["response"]["message"] == REPLY
+    assert "facts" not in reply.json()
+    assert harness.sessions.saves == 1, "the turn was committed as ever"

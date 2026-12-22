@@ -33,6 +33,7 @@ from app.agents.services import AgentServices
 from app.agents.team import AgentTeam, TeamResult, TeamTurn
 from app.agents.tools.common import RespondArgs
 from app.agents.trace import TraceEvent, TurnTrace
+from app.agents.work import TurnWork
 from app.core.config import SessionSettings
 from app.core.exceptions import (
     AgentTurnIncompleteError,
@@ -57,6 +58,7 @@ from app.schemas.language import ReplyLanguage
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product import ProductCandidate
 from app.schemas.retailer import RetailerContext
+from app.schemas.turn_facts import TurnFacts
 from app.schemas.visualization import (
     VISUALIZATION_ALLOWED,
     VISUALIZATION_UNRECOGNISED,
@@ -72,6 +74,7 @@ from app.services.product_interaction import build_liked, build_picks
 from app.services.reply_language import before_the_turn
 from app.services.room_form import read_room_form
 from app.services.session_turns import LoadedSession, load_for_turn, remember_turn, replied
+from app.services.turn_facts import turn_facts
 
 if TYPE_CHECKING:
     from app.services.chat_photo import ChatPhotoService
@@ -95,6 +98,9 @@ class AgentTurn:
     fold: Fold | None = None
     """The oldest messages' summary, made beside the agents, for the save to
     apply - None when nothing was due or none could be made."""
+    facts: TurnFacts | None = None
+    """What the turn did, for analytics - returned only when the request asks
+    (`ChatRequest.include_facts`). None when it could not be built."""
 
 
 class ChatRuntime:
@@ -297,6 +303,18 @@ class ChatRuntime:
         trace = TurnTrace(
             store_id=context.store_id, path="tap" if tap else "typed", listener=self.on_event
         )
+        tapped = tap.event.button if tap is not None else None
+
+        def facts(
+            work: TurnWork | None,
+            path: tuple[AgentPersona, ...] = (),
+            ended: str | None = None,
+        ) -> TurnFacts | None:
+            # Built only for a request that asks: an ordinary turn pays nothing.
+            if not request.include_facts:
+                return None
+            return turn_facts(trace, work, path=path, tapped=tapped, fallback=ended)
+
         try:
             # One deadline for all of it: the agents, and the reply's rewrite.
             result, reply = await within(
@@ -316,11 +334,13 @@ class ChatRuntime:
                 (),
                 language,
                 context,
+                facts=facts(None, ended="turn deadline"),
             )
         except LLMResponseInvalidError as exc:
             # Our failure to understand, never the customer's: the fixed
             # reply, with nothing the turn did kept.
-            trace.finish(owner=None, fallback=str(exc.context.get("reason", exc.code)))
+            reason = str(exc.context.get("reason", exc.code))
+            trace.finish(owner=None, fallback=reason)
             return await self._finished(
                 pre_turn,
                 pre_turn,
@@ -330,6 +350,7 @@ class ChatRuntime:
                 (),
                 language,
                 context,
+                facts=facts(None, ended=reason),
             )
         state = result.work.staged
         if reply.show == "unchanged":
@@ -354,7 +375,15 @@ class ChatRuntime:
             result.work, state, customer_response(reply).choices, language, reply.show
         )
         return await self._finished(
-            pre_turn, state, reply, screen, result.owner, result.handoffs, language, context
+            pre_turn,
+            state,
+            reply,
+            screen,
+            result.owner,
+            result.handoffs,
+            language,
+            context,
+            facts=facts(result.work, result.handoffs),
         )
 
     async def _worked(self, turn: TeamTurn, trace: TurnTrace) -> tuple[TeamResult, RespondArgs]:
@@ -423,6 +452,8 @@ class ChatRuntime:
         handoffs: tuple[AgentPersona, ...],
         language: ReplyLanguage,
         context: RetailerContext,
+        *,
+        facts: TurnFacts | None = None,
     ) -> AgentTurn:
         picks, liked, cart = await self._tray(pre_turn, state, language, context)
         return AgentTurn(
@@ -435,6 +466,7 @@ class ChatRuntime:
             picks=picks,
             liked=liked,
             cart=cart,
+            facts=facts,
         )
 
     async def _tray(
@@ -568,6 +600,9 @@ class ChatRuntime:
             labels=card_labels(turn.language if self._arabic else None),
             can_visualize=self._services.visualizer is not None
             and self.visualization(request) == VISUALIZATION_ALLOWED,
+            # Only for the backend's saved-chat analytics, which asks for them
+            # and takes them off before the reply reaches the widget.
+            facts=turn.facts if request.include_facts else None,
         )
 
     async def run(self, request: ChatRequest, context: RetailerContext) -> ChatResponse:
