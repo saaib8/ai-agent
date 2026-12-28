@@ -302,15 +302,26 @@ class OrderSupportState(_Frozen):
     delivery_address: str | None = None
     """Where the order goes now, on one line, for its card only - shown to no
     model. Only for a shopper who `proved` the order by their own contact."""
+    address_now: dict[str, str] = Field(default_factory=dict)
+    """Where the order goes now, as the address form's fields hold it
+    (`{field: value}`), for the form to start from - shown to no model. Only
+    for a shopper who `proved` the order by their own contact."""
     proved: bool = False
     """The shopper proved this order by a contact of their own (the platform's
     `proved`): a change is made at once, with no emailed code."""
     view_only: bool = False
     """Opened by its number alone, with nothing proving it theirs: to read, and
     nothing changed or asked of the store about it until they prove it."""
+    tracking_hidden: bool = False
+    """The store shows an order's status and parcels only to shoppers signed in
+    to it, and this one is a guest: `order` comes without them. Changes and
+    requests to the store go on as usual."""
     ways_in: tuple[str, ...] = ()
     """For a `view_only` order, how this store's platform lets them prove it:
     "email", "phone"."""
+    store_sign_in: bool = True
+    """False where the store's platform gives no sign-in the widget can trust
+    (Zid, Magento): a guest is offered only to verify."""
     asked_before_proof: str | None = None
     """What they asked for on a `view_only` order - a change or a request to the
     store - so it goes on once they have signed in or verified."""
@@ -358,6 +369,11 @@ class OrdersFound(_Frozen):
     ways_in: tuple[str, ...] = ()
     """With no orders: the contacts this store can find orders by ("email",
     "phone"), for proving another one."""
+    store_sign_in: bool = True
+    """As `OrderSupportState.store_sign_in`."""
+    tracking_hidden: bool = False
+    """The orders come without their status: the store shows it only to
+    shoppers signed in to it (`OrderSupportState.tracking_hidden`)."""
 
 
 # ── what a client draws ───────────────────────────────────────────────────────
@@ -441,6 +457,9 @@ class OrderFormField(_Frozen):
     choices: tuple[tuple[str, str], ...] = ()
     """For `choice`: (value, label) pairs."""
     length: int | None = None
+    value: str | None = Field(default=None, max_length=255)
+    """What the field starts with: the order's current address, for a shopper
+    who proved it. For `city` and `district`, the place's id on the list."""
 
 
 class OrderFormPresentation(_Frozen):

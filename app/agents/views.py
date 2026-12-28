@@ -723,6 +723,26 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
     )
 
 
+TRACKING_HIDDEN = (
+    "this store shows an order's status, parcels and tracking only to shoppers signed in to the "
+    "store, and they are a guest: say so, and that signing in to the store shows where it is. "
+    "Never guess or state a status. Changes and questions to the store go on as usual"
+)
+
+TRACKING_HIDDEN_VERIFY = (
+    "this store shows an order's status, parcels and tracking only to shoppers who verify the "
+    "email or phone the order was placed with, and they have not: say so, and that verifying it "
+    "with the card beneath your reply shows where it is. Shoppers cannot sign in to this store: "
+    "never name signing in. Never guess or state a status"
+)
+
+
+def hidden_tracking(store_sign_in: bool) -> str:
+    """What to tell a shopper an order's status is held back from: sign in to
+    the store, or where it has no sign-in (Odoo), verify the order's email or phone."""
+    return TRACKING_HIDDEN if store_sign_in else TRACKING_HIDDEN_VERIFY
+
+
 VIEW_ONLY_NEXT = (
     "call change_order (cancel, change_address, edit, return) or ask_store_about_order for it now: "
     "that draws the buttons to sign in or verify. It is possible once they do - never say it is "
@@ -762,6 +782,9 @@ def order_brief(state: AgentStateV1) -> OrderBrief | None:
         refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
         view_only=record.view_only,
         if_they_want_more_than_to_read_it=VIEW_ONLY_NEXT if record.view_only else None,
+        status_and_tracking=hidden_tracking(record.store_sign_in)
+        if record.tracking_hidden
+        else None,
         changes_possible_here=None if record.view_only else possible,
         change_needs_code=not record.proved and not record.view_only,
         address_on_file=record.address_on_file is not None,

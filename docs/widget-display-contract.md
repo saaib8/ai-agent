@@ -671,6 +671,13 @@ answer is
 A wrong value comes back as the same form again, so check before sending: the
 short address is four letters and four digits and ends in the building number.
 
+**A form that starts from the current address** (2026-12-15). For a shopper who
+proved the order by their own email or phone, an `address` field may carry
+`value`: what the order holds now, for the field to start with. For `city` and
+`district` it is the place's `id`: choose that place once the list is read, and
+leave the picker empty when it is not on it. `location` never has one - the new
+address is always pinned. A field without `value` starts empty, as before.
+
 Draw the fields in the order given; `format` is a hint (`country`: a two-letter
 code picker; `phone`: with country code; `choice`: radio buttons from
 `choices`). A card belongs to the latest reply only.

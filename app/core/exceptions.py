@@ -212,6 +212,8 @@ class OrderRefusedError(ZoryError):
         detail_arabic: str | None = None,
         status: int | None = None,
         ways_in: tuple[str, ...] | None = None,
+        stock: tuple[tuple[str, int, int], ...] = (),
+        store_sign_in: bool = True,
     ) -> None:
         self.refusal = refusal
         self.detail = detail
@@ -219,6 +221,12 @@ class OrderRefusedError(ZoryError):
         self.ways_in = ways_in
         """With `identity_required`: how this store lets a guest prove who
         they are ("sign_in", "phone") - None when the platform did not say."""
+        self.stock = stock
+        self.store_sign_in = store_sign_in
+        """False where the store's platform gives no sign-in the widget can
+        trust (Zid, Magento): the card offers none."""
+        """With `not_enough_stock`: each line short of stock, as the platform's
+        `(variant_id, in_order, more_available)`."""
         super().__init__(refusal=refusal, status=status)
 
 

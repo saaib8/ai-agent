@@ -10,7 +10,7 @@ Reviewed by a native speaker before Arabic reaches production
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Literal
 
@@ -246,7 +246,7 @@ _USUAL_ADDRESS: tuple[AddressField, ...] = tuple(
 
 
 def _address_fields(
-    asked: Sequence[AddressField], words: Mapping[str, str]
+    asked: Sequence[AddressField], words: Mapping[str, str], now: Mapping[str, str]
 ) -> tuple[OrderFormField, ...]:
     known = all(f.name in _ADDRESS_FIELDS for f in asked if f.required)
     return tuple(
@@ -256,10 +256,28 @@ def _address_fields(
             required=f.required,
             format=_ADDRESS_FIELDS[f.name][0],
             length=_ADDRESS_FIELDS[f.name][1],
+            value=_starting_value(f.name, now.get(f.name)),
         )
         for f in (asked if asked and known else _USUAL_ADDRESS)
         if f.name in _ADDRESS_FIELDS
     )
+
+
+def _starting_value(name: str, value: str | None) -> str | None:
+    """`value` for the field `name` to start with, where the field would take
+    it as it is: exactly its length, a list's id, never a spot on the map."""
+    if not value or len(value) > 255:
+        return None
+    entered, length = _ADDRESS_FIELDS[name]
+    if entered == "location":
+        return None
+    if entered in ("city", "district"):
+        return value if value.isascii() and value.isdigit() else None
+    if entered == "digits":
+        return value if value.isascii() and value.isdigit() and len(value) == length else None
+    if entered == "code":
+        return value if value.isascii() and value.isalnum() and len(value) == length else None
+    return value
 
 
 _FORM_WORDS: Mapping[ReplyLanguage, Mapping[str, str]] = MappingProxyType(
@@ -344,16 +362,66 @@ def status_label(
 
 
 def order_action_chips(
-    order: OrderPresentation, language: ReplyLanguage | None
+    order: OrderPresentation,
+    language: ReplyLanguage | None,
+    leave_out: Collection[str] = (),
 ) -> tuple[tuple[str, str], ...]:
     """What the platform allows on this order, then the requests its store
-    takes: each a label and the words a tap sends."""
+    takes: each a label and the words a tap sends. `leave_out` names the
+    actions not to offer (a change just made)."""
     words = _ACTIONS[_language(language)]
     offered = (*order.changes_possible_here, *order.requests_to_the_store)
     return tuple(
         (words[action][0], words[action][1].replace("{number}", order.number))
         for action in offered
-        if action in words
+        if action in words and action not in leave_out
+    )[:MAX_ACTION_CHIPS]
+
+
+_MORE_IN_STOCK: Mapping[ReplyLanguage, tuple[str, str, str]] = MappingProxyType(
+    {
+        _EN: (
+            "Add {more} more",
+            "Add {more} more {title}",
+            "Yes, add {more} more {title} to order {number}, making it {total}",
+        ),
+        _AR: (
+            "أضف {more}",
+            "أضف {more} من {title}",
+            "نعم، أضف {more} من {title} إلى الطلب {number} ليصبح العدد {total}",
+        ),
+    }
+)
+
+
+def more_in_stock_chips(
+    lines: Sequence[object], number: str, language: ReplyLanguage | None
+) -> tuple[tuple[str, str], ...]:
+    """After `not_enough_stock`: a button for each line the store has some more
+    of, to add just those; each a label and the words a tap sends. A line with
+    none left gets none."""
+    one, named, said = _MORE_IN_STOCK[_language(language)]
+    offered = [
+        line
+        for line in lines
+        if isinstance(line, Mapping)
+        and isinstance(line.get("title"), str)
+        and type(line.get("in_order")) is int
+        and type(line.get("more_available")) is int
+        and line["more_available"] > 0
+    ]
+    label = one if len(offered) == 1 else named
+    return tuple(
+        (
+            label.format(more=line["more_available"], title=line["title"]),
+            said.format(
+                more=line["more_available"],
+                title=line["title"],
+                number=number,
+                total=line["in_order"] + line["more_available"],
+            ),
+        )
+        for line in offered
     )[:MAX_ACTION_CHIPS]
 
 
@@ -396,16 +464,21 @@ def code_card(pending: PendingOrderChange, language: ReplyLanguage | None) -> Or
 
 
 def order_form(
-    kind: str, language: ReplyLanguage | None, *, asked: Sequence[AddressField] = ()
+    kind: str,
+    language: ReplyLanguage | None,
+    *,
+    asked: Sequence[AddressField] = (),
+    now: Mapping[str, str] | None = None,
 ) -> OrderFormPresentation:
-    """The address form - the fields the store's platform asks for - or the
-    reply-contact form, its every word in the reply's language."""
+    """The address form - the fields the store's platform asks for, starting
+    from where the order goes `now` - or the reply-contact form, its every
+    word in the reply's language."""
     words = _FORM_WORDS[_language(language)]
     if kind == "address":
         return OrderFormPresentation(
             kind="address",
             title=words["address_title"],
-            fields=_address_fields(asked, words),
+            fields=_address_fields(asked, words, now or {}),
             submit_label=words["address_submit"],
             cancel_label=words["cancel"],
         )

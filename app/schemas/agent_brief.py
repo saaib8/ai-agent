@@ -408,6 +408,9 @@ class OrderBrief(_Brief):
     if_they_want_more_than_to_read_it: str | None = None
     """What to do then, on a `view_only` order: said here because an empty list
     of changes reads as "cannot be changed", which nobody knows yet."""
+    status_and_tracking: str | None = None
+    """Why `status` and `shipments` are absent for a guest, where the store
+    shows them only to signed-in shoppers; None otherwise."""
     changes_possible_here: tuple[str, ...] | None = ()
     """What change_order may do now, as the platform said when it was read; None
     on a `view_only` order, where it is not known until they prove it."""

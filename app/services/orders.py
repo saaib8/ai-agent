@@ -104,11 +104,14 @@ class OrderService:
             ),
             proved=bool(answer.get("proved")),
             view_only=bool(answer.get("view_only")),
+            tracking_hidden=answer.get("tracking_hidden") is True,
             ways_in=ways_in_of(answer.get("ways_in")),
+            store_sign_in=answer.get("store_sign_in") is not False,
             # The platform gives it only for an order they proved; held to here too.
             delivery_address=_text(answer.get("delivery_address"))
             if answer.get("proved")
             else None,
+            address_now=_address_now(answer) if answer.get("proved") else {},
         )
 
     async def my_orders(
@@ -132,6 +135,8 @@ class OrderService:
                 else None
             ),
             ways_in=ways_in_of(answer.get("ways_in")),
+            store_sign_in=answer.get("store_sign_in") is not False,
+            tracking_hidden=answer.get("tracking_hidden") is True,
         )
 
     # ── changing ───────────────────────────────────────────────────────────
@@ -370,6 +375,28 @@ def _text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+MAX_ADDRESS_NOW_FIELDS = 20
+
+
+def _address_now(answer: Mapping[str, Any]) -> dict[str, str]:
+    """The platform's `address_now` - where the order goes, by the address
+    form's fields - held to short text by field name; {} for anything else."""
+    now = answer.get("address_now")
+    if not isinstance(now, Mapping):
+        return {}
+    kept: dict[str, str] = {}
+    for name, value in list(now.items())[:MAX_ADDRESS_NOW_FIELDS]:
+        if (
+            isinstance(name, str)
+            and name.isidentifier()
+            and len(name) <= 40
+            and isinstance(value, str)
+            and 0 < len(value.strip()) <= 255
+        ):
+            kept[name] = value.strip()
+    return kept
 
 
 def _when(value: Any) -> datetime | None:

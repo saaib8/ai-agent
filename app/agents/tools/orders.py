@@ -21,7 +21,7 @@ from app.agents.payloads import OrderShown, ProductShown, SupportShown
 from app.agents.tools.base import Handler, ToolArgs, ToolOutcome, ZoryTool
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shopping import UNAVAILABLE, NoArgs, closer_look, focused
-from app.agents.views import order_brief
+from app.agents.views import hidden_tracking, order_brief
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import OrderRefusedError, OrdersUnavailableError
 from app.schemas.agent_persona import AgentPersona
@@ -150,11 +150,46 @@ def _refused(
     if exc.ways_in is not None:
         # What this store's platform supports, so the reply offers only those.
         facts["ways_in"] = list(exc.ways_in)
+        facts.update(_no_sign_in(exc.store_sign_in))
     return ToolOutcome(status=ToolStatus.REFUSED, code=exc.refusal, facts=facts, state=state)
+
+
+def _no_sign_in(offered: bool) -> dict[str, Any]:
+    """`store_sign_in: False` where the store's platform gives no sign-in the
+    widget can trust (Zid, Magento): the card beneath the reply offers none
+    (app/agents/screen.py), and the reply never names signing in."""
+    return {} if offered else {"store_sign_in": False}
 
 
 def _record(state: AgentStateV1) -> OrderSupportState:
     return state.order_support or OrderSupportState()
+
+
+def _short_of_stock(exc: OrderRefusedError, record: OrderSupportState) -> dict[str, Any]:
+    """`not_enough_stock`'s lines as the model reads them: by their place on the
+    order and title, never by the platform's id; nothing for another refusal."""
+    if exc.refusal != "not_enough_stock" or record.order is None:
+        return {}
+    places = {
+        line.variant_id: (place, line.title)
+        for place, line in enumerate(record.order.items, start=1)
+        if line.variant_id
+    }
+    lines = []
+    for variant_id, in_order, more in exc.stock:
+        if variant_id not in places:
+            continue
+        place, title = places[variant_id]
+        lines.append(
+            {
+                "position": place,
+                "title": title,
+                "in_order": in_order,
+                "more_available": more,
+                "most_it_can_have": in_order + more,
+            }
+        )
+    return {"not_enough_stock": lines} if lines else {}
 
 
 async def _prove_it_first(
@@ -188,8 +223,11 @@ async def _prove_it_first(
         code=PROVE_IT_FIRST,
         facts={
             "ways_in": list(record.ways_in),
-            # A guest's card also signs in to the store (app/agents/screen.py).
-            "sign_in_button_shown": context.shopper_identity == "anonymous",
+            # A guest's card also signs in to the store (app/agents/screen.py),
+            # where its platform gives one.
+            "sign_in_button_shown": context.shopper_identity == "anonymous"
+            and record.store_sign_in,
+            **_no_sign_in(record.store_sign_in),
         },
         state=remember_order(
             work.staged,
@@ -405,6 +443,8 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             return UNAVAILABLE_ORDERS
         state = list_orders(work.staged, mine.orders)
         facts: dict[str, Any] = {"orders_on_record": [o.number for o in mine.orders]}
+        if mine.tracking_hidden:
+            facts["status_and_tracking"] = hidden_tracking(mine.store_sign_in)
         if told_apart := in_short(mine.orders):
             facts["orders_in_short"] = list(told_apart)
         # The order they could only read before proving who they are.
@@ -431,16 +471,19 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             elif read.asked_before_proof and not (
                 read.told_not_theirs and read.orders_listed == mine.orders
             ):
-                # Placed with another email or phone: only that is told, with the
-                # card to try another or contact the store. Their other orders are
-                # not what they asked about.
+                # Placed with another email or phone: that is told first, so the
+                # code they entered never reads as refused, then the orders they
+                # did place with it, with the card to try another or contact the
+                # store.
                 told = _record(state).model_copy(update={"told_not_theirs": True})
                 return await _with_store_contacts(
                     ToolOutcome(
                         code=PROVE_IT_FIRST,
                         facts={
+                            **facts,
                             "order_is_not_under_what_they_verified": waiting,
                             "ways_in": list(read.ways_in),
+                            **_no_sign_in(read.store_sign_in),
                         },
                         state=remember_order(state, told),
                     ),
@@ -453,6 +496,7 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             # Nothing placed with what they proved: the card to verify another
             # email or phone is drawn beneath the reply.
             facts["ways_in"] = list(mine.ways_in)
+            facts.update(_no_sign_in(mine.store_sign_in))
             if context.shopper_identity in SIGNED_IN:
                 # Signed in or phone-verified, so a known contact of theirs was
                 # actually searched - the reply says so before asking for another.
@@ -473,7 +517,8 @@ def my_orders_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "type an email, a phone number or a code. One order is shown at once; several: "
             "offer them by number. identity_required, as a guest: the "
             "card beneath your reply offers to sign in to the store or to verify the email or "
-            "phone the order was placed with. no_orders_on_record, already signed in or "
+            "phone the order was placed with - with store_sign_in false, only to verify: never "
+            "name signing in. no_orders_on_record, already signed in or "
             "phone-verified: the same card without sign-in - never ask a signed-in shopper to "
             "sign in - only to verify the email or phone. nothing_on_what_they_proved true: say "
             "plainly, in that same short reply, that no orders were found for the email or "
@@ -637,7 +682,9 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
                     changes_possible_here=possible,
                     enter_again="address",
                 )
-            return _refused(exc, context, changes_possible_here=possible)
+            return _refused(
+                exc, context, changes_possible_here=possible, **_short_of_stock(exc, record)
+            )
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
         facts: dict[str, Any] = {"change": pending.change.value}
@@ -668,7 +715,12 @@ def change_tool(schemas: ToolSchemas) -> ZoryTool[ChangeArgs]:
             "store emails a code to the address on the order (code_sent_to) "
             "and a card for it is drawn beneath your reply: tell them to enter it there. "
             "address_needed: a form for the new address is drawn beneath your reply; ask them in "
-            "one short sentence to fill it in, never to type it. A return is "
+            "one short sentence to fill it in, never to type it. "
+            "not_enough_stock: nothing changed; each line in not_enough_stock says how many more "
+            "the store has (more_available). 0: say no more are in stock, so its quantity stays "
+            "as it is. More than 0: say only that many more are in stock and offer to add them - "
+            "a button for it is drawn beneath your reply. Never offer the store's team for it. "
+            "A return is "
             "a request the store approves. An exchange, or a change not listed, is the store's "
             "team: contact_store."
         ),
@@ -699,8 +751,12 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                 "too_many_code_attempts",
                 "change_request_not_found",
             )
-            state = settle_order_change(work.staged) if dead else forget_entered_code(work.staged)
-            return _refused(exc, context, state=state)
+            state = (
+                settle_order_change(work.staged)
+                if dead or exc.refusal == "not_enough_stock"
+                else forget_entered_code(work.staged)
+            )
+            return _refused(exc, context, state=state, **_short_of_stock(exc, record))
         except OrdersUnavailableError:
             return UNAVAILABLE_ORDERS
         return _settled(facts, facts.get("status"), pending.change, work)
@@ -713,7 +769,8 @@ def confirm_change_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "change is made. only_asked_the_store: it was only sent to the store as a request, "
             "nothing is changed yet - never say it is. "
             "code_incorrect: ask them to enter it again in the card; code_expired: start the "
-            "change again. Look the order up again before stating its status."
+            "change again. not_enough_stock: as change_order says. "
+            "Look the order up again before stating its status."
         ),
         args=NoArgs,
         owners=FAYSAL,

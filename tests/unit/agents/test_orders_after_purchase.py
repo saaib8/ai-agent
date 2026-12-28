@@ -29,7 +29,7 @@ from app.agents.tools.orders import (
     request_tool,
 )
 from app.agents.tools.shopping import NoArgs
-from app.agents.views import order_brief, session_brief
+from app.agents.views import TRACKING_HIDDEN, TRACKING_HIDDEN_VERIFY, order_brief, session_brief
 from app.agents.work import ToolStatus, TurnWork
 from app.core.config import StoreOrdersSettings
 from app.core.exceptions import OrderRefusedError, OrdersUnavailableError
@@ -302,6 +302,30 @@ async def test_a_platform_refusal_keeps_its_code_and_words() -> None:
     assert (caught.value.detail, caught.value.detail_arabic) == ("Sign in or verify.", "سجّل.")
 
 
+async def test_a_stock_refusal_keeps_each_whole_line() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            409,
+            json={
+                "code": "not_enough_stock",
+                "detail": "Not enough stock.",
+                "lines": [
+                    {"variant_id": "4401", "in_order": 2, "more_available": 0},
+                    {"variant_id": "5502", "in_order": 1, "more_available": 1},
+                    {"variant_id": 7, "in_order": 1, "more_available": 1},
+                    {"variant_id": "8", "in_order": -1, "more_available": 1},
+                    {"variant_id": "9", "in_order": 1, "more_available": True},
+                    "not a line",
+                ],
+            },
+        )
+
+    with pytest.raises(OrderRefusedError) as caught:
+        await _client(handler).start_change(SHOPPER, {"change": "edit"})
+    assert caught.value.refusal == "not_enough_stock"
+    assert caught.value.stock == (("4401", 2, 0), ("5502", 1, 1))
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -499,9 +523,20 @@ async def test_an_order_shown_has_what_may_be_done_with_it_as_buttons() -> None:
     args = LookUpArgs(order_number="1052", contact="ali@example.com")
     outcome = await _run(look_up_tool(SCHEMAS), args, context, work)
 
-    def record(tool: str, payload: Any = None) -> ToolRecord:
+    def record(
+        tool: str,
+        payload: Any = None,
+        facts: dict[str, Any] | None = None,
+        status: ToolStatus = ToolStatus.OK,
+        code: str | None = None,
+    ) -> ToolRecord:
         return ToolRecord(
-            agent=AgentPersona.FAYSAL, tool=tool, status=ToolStatus.OK, payload=payload
+            agent=AgentPersona.FAYSAL,
+            tool=tool,
+            status=status,
+            code=code,
+            payload=payload,
+            facts=facts or {},
         )
 
     work.records.append(record("look_up_order", outcome.payload))
@@ -513,12 +548,40 @@ async def test_an_order_shown_has_what_may_be_done_with_it_as_buttons() -> None:
     arabic = screen(work, state, (), ReplyLanguage.AR)
     assert arabic is not None and arabic.choices[0].label == "إرجاع منتجات"
 
-    # A question of the reply's own, or a change made this turn, stands alone.
+    # A question of the reply's own, or a change not made, stands alone.
     asking = screen(work, state, (), ReplyLanguage.EN, asks=True)
     assert asking is not None and asking.choices == ()
-    work.records.append(record("change_order"))
-    changed = screen(work, state, (), ReplyLanguage.EN)
-    assert changed is not None and changed.choices == ()
+    shown = list(work.records)
+    for not_made in (
+        record("change_order"),
+        record("change_order", status=ToolStatus.REFUSED, facts={"change": "return"}),
+        record("change_order", facts={"change": "return", "code_sent_to": "a***@example.com"}),
+        record(
+            "confirm_order_change",
+            facts={"change": "return", "done": False, "only_asked_the_store": True},
+        ),
+        record("ask_store_about_order", facts={"done": True}),
+    ):
+        work.records[:] = [*shown, not_made]
+        changed = screen(work, state, (), ReplyLanguage.EN)
+        assert changed is not None and changed.choices == (), not_made
+
+    # A change made: the others the order still allows, so nobody asks again.
+    for made in ("change_order", "confirm_order_change"):
+        work.records[:] = [*shown, record(made, facts={"change": "return", "done": True})]
+        after = screen(work, state, (), ReplyLanguage.EN)
+        assert after is not None
+        assert [c.label for c in after.choices] == ["Item damaged", "Item missing"]
+
+    # Refused, then made in the same turn: the last one decides.
+    work.records[:] = [
+        *shown,
+        record("change_order", status=ToolStatus.REFUSED, code="lines_needed"),
+        record("change_order", facts={"change": "return", "done": True}),
+    ]
+    retried = screen(work, state, (), ReplyLanguage.EN)
+    assert retried is not None
+    assert [c.label for c in retried.choices] == ["Item damaged", "Item missing"]
 
 
 async def test_a_change_needs_the_customers_yes_and_a_change_the_platform_allows() -> None:
@@ -737,6 +800,80 @@ async def test_a_proved_shoppers_change_is_made_at_once_with_no_code() -> None:
     assert record is not None and record.pending_change is None and record.stale is True
 
 
+EDITABLE = {**PLATFORM_ORDER, "can": {**PLATFORM_ORDER["can"], "edit": True}}
+
+
+async def _short(
+    stock: tuple[tuple[str, int, int], ...], language: ReplyLanguage = ReplyLanguage.EN
+) -> tuple[ToolOutcome, TurnWork]:
+    """Asked for more of the sofa than the store has left."""
+    short = OrderRefusedError(
+        refusal="not_enough_stock", detail="Not enough stock.", status=409, stock=stock
+    )
+    context, work = await _looked_up(FakeClient(lookup=EDITABLE, change=short))
+    context = replace(context, language=language)
+    outcome = await _run(
+        change_tool(SCHEMAS),
+        ChangeArgs(
+            change=OrderChange.EDIT,
+            customer_confirmed=True,
+            lines=[LineQuantity(position=1, quantity=4)],
+        ),
+        context,
+        work,
+    )
+    return outcome, work
+
+
+async def test_too_few_in_stock_says_how_many_more_by_line_and_offers_no_store_team() -> None:
+    outcome, _ = await _short((("4401", 1, 1), ("unknown", 1, 5)))
+    assert (outcome.status, outcome.code) == (ToolStatus.REFUSED, "not_enough_stock")
+    assert outcome.facts["not_enough_stock"] == [
+        {
+            "position": 1,
+            "title": "Oslo Sofa",
+            "in_order": 1,
+            "more_available": 1,
+            "most_it_can_have": 2,
+        }
+    ]
+    # Not one the store's team takes over: no contacts drawn for it.
+    assert outcome.beside is None
+    assert "not_enough_stock" in change_tool(SCHEMAS).description
+
+
+async def test_a_button_adds_what_the_store_still_has_and_none_when_it_has_none() -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    def shown(outcome: ToolOutcome, work: TurnWork, language: ReplyLanguage) -> Any:
+        work.records.append(
+            ToolRecord(
+                agent=AgentPersona.FAYSAL,
+                tool="change_order",
+                status=outcome.status,
+                code=outcome.code,
+                facts=cast(Any, outcome.facts),
+            )
+        )
+        return screen(work, work.staged, (), language, asks=True)
+
+    outcome, work = await _short((("4401", 1, 1),))
+    built = shown(outcome, work, ReplyLanguage.EN)
+    assert built is not None
+    assert [(c.label, c.value) for c in built.choices] == [
+        ("Add 1 more", "Yes, add 1 more Oslo Sofa to order #1052, making it 2")
+    ]
+
+    outcome, work = await _short((("4401", 1, 1),), ReplyLanguage.AR)
+    arabic = shown(outcome, work, ReplyLanguage.AR)
+    assert arabic is not None and arabic.choices[0].label == "أضف 1"
+
+    outcome, work = await _short((("4401", 2, 0),))
+    none_left = shown(outcome, work, ReplyLanguage.EN)
+    assert none_left is None or none_left.choices == ()
+
+
 # ── what the review found ───────────────────────────────────────────────────
 
 
@@ -921,6 +1058,77 @@ def test_the_card_offers_only_the_ways_the_store_supports(
     access = built.order_access if built is not None else None
     assert access is not None and access.sign_in_label is not None
     assert (access.email_label is not None, access.phone_label is not None) == (email, phone)
+
+
+@pytest.mark.parametrize(
+    "tool, code",
+    [
+        ("my_orders", "identity_required"),
+        ("change_order", "sign_in_or_verify_first"),
+        ("my_orders", "no_orders_on_record"),
+    ],
+)
+def test_a_store_with_no_sign_in_of_its_own_offers_a_guest_only_to_verify(
+    tool: str, code: str
+) -> None:
+    """Zid and Magento give no sign-in the widget can trust (`store_sign_in`
+    false): the card verifies an email or phone, and never signs in."""
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    def card(facts: dict[str, Any]) -> Any:
+        work = TurnWork.starting(_state())
+        work.record(
+            ToolRecord(
+                agent=AgentPersona.FAYSAL,
+                tool=tool,
+                status=ToolStatus.REFUSED,
+                code=code,
+                facts=facts,
+            )
+        )
+        built = screen(work, _state(), (), ReplyLanguage.EN, None, shopper_identity="anonymous")
+        return built.order_access if built is not None else None
+
+    ways = {"ways_in": ["email", "phone"]}
+    without = card({**ways, "store_sign_in": False})
+    assert without is not None and without.sign_in_label is None
+    assert without.email_label is not None and without.phone_label is not None
+    # Every other store, and a platform that does not say: as before.
+    with_it = card(ways)
+    assert with_it is not None and with_it.sign_in_label is not None
+
+
+async def test_a_store_with_no_sign_in_says_so_from_the_platform_to_the_facts() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={"code": "identity_required", "ways_in": ["email"], "store_sign_in": False},
+        )
+
+    with pytest.raises(OrderRefusedError) as caught:
+        await _client(handler).mine(SHOPPER)
+    assert caught.value.store_sign_in is False
+
+    refused = refusal("identity_required", "Verify.")
+    refused.ways_in, refused.store_sign_in = ("email",), False
+    outcome = await _run(
+        my_orders_tool(SCHEMAS),
+        NoArgs(),
+        _tools_context(FakeClient(mine=refused)),
+        TurnWork.starting(_state()),
+    )
+    assert outcome.facts == {"store_says": "Verify.", "ways_in": ["email"], "store_sign_in": False}
+
+    # An order read by its number: asked to change it, the guest is offered
+    # only to verify, and the reply names no sign-in.
+    client = FakeClient(lookup={**VIEW_ONLY, "store_sign_in": False})
+    context, work, _ = await _viewed(client)
+    args = ChangeArgs(change=OrderChange.CANCEL, customer_confirmed=True)
+    asked = await _run(change_tool(SCHEMAS), args, context, work)
+    assert asked.code == "sign_in_or_verify_first"
+    assert asked.facts["sign_in_button_shown"] is False
+    assert asked.facts["store_sign_in"] is False
 
 
 def test_a_signed_in_shopper_is_never_offered_sign_in_even_with_no_ways_in() -> None:
@@ -1498,6 +1706,117 @@ async def test_the_delivery_address_is_hidden_from_anyone_who_did_not_prove_the_
     assert brief.delivery_address_needs_their_own_contact is True
 
 
+ADDRESS_NOW = {
+    "short_address": "RHOA6045",
+    "listed_city": "10",
+    "listed_district": "20",
+    "street": "Olaya St",
+    "building_number": "6045",
+    "additional_number": "23",  # not its length: left for the shopper
+    "postal_code": "12611",
+    "location": "24.69,46.68",  # never: a new address is pinned anew
+}
+
+
+async def _address_form(answer: dict[str, Any], *, stale: bool = False) -> dict[str, Any]:
+    """The address form drawn for `answer`'s order, by field name."""
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    can = {**PLATFORM_ORDER["can"], "change_address": True}
+    lookup = {**PLATFORM_ORDER, **answer, "can": can, "address_fields": NATIONAL_FIELDS}
+    context, work = await _looked_up(FakeClient(lookup=lookup))
+    args = ChangeArgs(change=OrderChange.CHANGE_ADDRESS, customer_confirmed=False)
+    needed = await _run(change_tool(SCHEMAS), args, context, work)
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="change_order",
+            status=ToolStatus.REFUSED,
+            code=needed.code,
+            facts={},
+        )
+    )
+    state = work.staged
+    if stale and state.order_support is not None:
+        record = state.order_support.model_copy(update={"stale": True})
+        state = state.model_copy(update={"order_support": record})
+    built = screen(work, state, (), ReplyLanguage.EN, None, shopper_identity="signed_in")
+    assert built is not None and built.order_form is not None
+    return {f.name: f.value for f in built.order_form.fields}
+
+
+async def test_the_address_form_starts_from_where_the_order_goes_now() -> None:
+    values = await _address_form({"proved": True, "address_now": ADDRESS_NOW})
+    assert values == {
+        "short_address": "RHOA6045",
+        "listed_city": "10",
+        "listed_district": "20",
+        "street": "Olaya St",
+        "building_number": "6045",
+        "additional_number": None,
+        "postal_code": "12611",
+        "location": None,
+    }
+    _, work = await _looked_up(
+        FakeClient(lookup={**PLATFORM_ORDER, "proved": True, "address_now": ADDRESS_NOW})
+    )
+    brief = order_brief(work.staged)
+    assert brief is not None and "Olaya" not in _dump(brief) and "RHOA" not in _dump(brief)
+
+
+async def test_the_address_form_starts_empty_unless_the_order_was_proved_and_is_unchanged() -> None:
+    typed = await _address_form({"proved": False, "address_now": ADDRESS_NOW})
+    assert not any(typed.values())
+    changed = await _address_form({"proved": True, "address_now": ADDRESS_NOW}, stale=True)
+    assert not any(changed.values())
+    odd = await _address_form({"proved": True, "address_now": {"listed_city": "Riyadh", 7: "x"}})
+    assert not any(odd.values())
+
+
+# ── a guest, where the store shows tracking only to signed-in shoppers ──────
+
+HIDDEN_TRACKING: dict[str, Any] = {
+    **PLATFORM_ORDER,
+    "order": {**PLATFORM_ORDER["order"], "status": None, "shipments": []},
+    "proved": True,
+    "view_only": False,
+    "tracking_hidden": True,
+}
+
+
+async def test_a_guest_without_tracking_is_told_to_sign_in_and_still_changes_the_order() -> None:
+    context = _tools_context(FakeClient(lookup=HIDDEN_TRACKING), identity="phone_verified")
+    work = TurnWork.starting(_state())
+    outcome = await _run(look_up_tool(SCHEMAS), LookUpArgs(order_number="1052"), context, work)
+    assert outcome.status is ToolStatus.OK and isinstance(outcome.payload, OrderShown)
+    assert outcome.payload.order.status is None and outcome.payload.order.shipments == ()
+    brief = order_brief(_staged(outcome))
+    assert brief is not None and brief.status is None and brief.shipments == ()
+    assert brief.status_and_tracking == TRACKING_HIDDEN
+    assert brief.changes_possible_here == ("cancel", "return")
+    assert outcome.facts is not None and outcome.facts["status_and_tracking"] == TRACKING_HIDDEN
+
+
+async def test_tracking_is_told_as_ever_where_the_store_shows_it() -> None:
+    context = _tools_context(FakeClient(lookup={**PLATFORM_ORDER, "proved": True}))
+    work = TurnWork.starting(_state())
+    outcome = await _run(look_up_tool(SCHEMAS), LookUpArgs(order_number="1052"), context, work)
+    brief = order_brief(_staged(outcome))
+    assert brief is not None and brief.status == "shipped" and brief.status_and_tracking is None
+    assert outcome.facts is not None and "status_and_tracking" not in outcome.facts
+
+
+async def test_a_guests_orders_listed_without_status_are_said_to_need_sign_in() -> None:
+    listed = {"orders": [{"number": "#1052", "status": None}], "tracking_hidden": True}
+    context = _tools_context(FakeClient(mine=listed), identity="phone_verified")
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    assert outcome.facts is not None and outcome.facts["status_and_tracking"] == TRACKING_HIDDEN
+    shown = _tools_context(FakeClient(mine={"orders": [{"number": "#1052"}]}))
+    plain = await _run(my_orders_tool(SCHEMAS), NoArgs(), shown, TurnWork.starting(_state()))
+    assert plain.facts is not None and "status_and_tracking" not in plain.facts
+
+
 # ── a guest with only the order's number ────────────────────────────────────
 
 VIEW_ONLY: dict[str, Any] = {
@@ -1534,6 +1853,128 @@ async def test_a_guest_reads_an_order_by_its_number_and_is_offered_no_change() -
     assert outcome.facts["if_they_want_more_than_to_read_it"]
     assert "changes_possible_here" not in outcome.facts
     assert "requests_to_the_store" not in outcome.facts
+
+
+async def test_a_guest_opening_an_order_without_tracking_is_told_to_sign_in_for_it() -> None:
+    hidden = {
+        **VIEW_ONLY,
+        "order": {**VIEW_ONLY["order"], "status": None, "shipments": []},
+        "tracking_hidden": True,
+    }
+    _, work, outcome = await _viewed(FakeClient(lookup=hidden))
+    assert isinstance(outcome.payload, OrderShown) and outcome.payload.order.status is None
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.view_only is True and brief.status is None
+    assert brief.status_and_tracking == TRACKING_HIDDEN
+    # Changes wait on proof exactly as before.
+    assert outcome.facts is not None and outcome.facts["if_they_want_more_than_to_read_it"]
+
+
+@pytest.mark.parametrize("tool", ["look_up_order", "my_orders"])
+def test_a_guest_shown_an_order_without_tracking_is_offered_only_the_stores_sign_in(
+    tool: str,
+) -> None:
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    def built(identity: str, facts: dict[str, Any], then: str | None = None) -> Any:
+        work = TurnWork.starting(_state())
+        work.record(
+            ToolRecord(agent=AgentPersona.FAYSAL, tool=tool, status=ToolStatus.OK, facts=facts)
+        )
+        if then is not None:
+            work.record(
+                ToolRecord(
+                    agent=AgentPersona.FAYSAL,
+                    tool=then,
+                    status=ToolStatus.REFUSED,
+                    code="not_enough_stock",
+                )
+            )
+        shown = screen(work, _state(), (), ReplyLanguage.EN, None, shopper_identity=identity)
+        return shown.order_access if shown is not None else None
+
+    access = built("anonymous", {"status_and_tracking": TRACKING_HIDDEN})
+    assert access is not None and access.sign_in_label is not None
+    assert (access.email_label, access.phone_label) == (None, None)
+    # A verified phone does not sign them in to the store: offered the same.
+    verified = built("phone_verified", {"status_and_tracking": TRACKING_HIDDEN})
+    assert verified is not None and verified.sign_in_label is not None
+    assert verified.phone_label is None
+    assert built("anonymous", {"status": "shipped"}) is None
+    # A turn about a change is never about where the order is: no sign-in.
+    hidden = {"status_and_tracking": TRACKING_HIDDEN}
+    assert built("phone_verified", hidden, then="change_order") is None
+    assert built("phone_verified", hidden, then="ask_store_about_order") is None
+    going_on = {**hidden, "asked_before_they_proved_it": "a quantity change"}
+    assert built("phone_verified", going_on) is None
+
+
+# ── a store no shopper can sign in to (Odoo): verifying shows the status ─────
+
+NO_SIGN_IN_HIDDEN: dict[str, Any] = {
+    **VIEW_ONLY,
+    "order": {**VIEW_ONLY["order"], "status": None, "shipments": []},
+    "tracking_hidden": True,
+    "ways_in": ["email", "phone"],
+    "store_sign_in": False,
+}
+
+
+async def test_where_no_one_signs_in_a_hidden_status_is_told_to_verify_never_to_sign_in() -> None:
+    _, work, outcome = await _viewed(FakeClient(lookup=NO_SIGN_IN_HIDDEN))
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.status is None
+    assert brief.status_and_tracking == TRACKING_HIDDEN_VERIFY
+    assert (
+        outcome.facts is not None and outcome.facts["status_and_tracking"] == TRACKING_HIDDEN_VERIFY
+    )
+
+
+def _access_beneath(work: TurnWork, outcome: ToolOutcome) -> Any:
+    """The card drawn beneath a reply on the turn that read the order."""
+    from app.agents.screen import presentation as screen
+    from app.agents.work import ToolRecord
+
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.FAYSAL,
+            tool="look_up_order",
+            status=ToolStatus.OK,
+            facts=outcome.facts,
+        )
+    )
+    shown = screen(work, work.staged, (), ReplyLanguage.EN, None, shopper_identity="anonymous")
+    return shown.order_access if shown is not None else None
+
+
+async def test_where_no_one_signs_in_the_card_beneath_verifies_the_email_or_phone() -> None:
+    _, work, outcome = await _viewed(FakeClient(lookup=NO_SIGN_IN_HIDDEN))
+    access = _access_beneath(work, outcome)
+    assert access is not None and access.sign_in_label is None
+    assert access.email_label is not None and access.phone_label is not None
+
+
+async def test_where_no_one_signs_in_listed_orders_without_status_are_told_to_verify() -> None:
+    listed = {
+        "orders": [{"number": "#1052", "status": None}],
+        "tracking_hidden": True,
+        "store_sign_in": False,
+    }
+    context = _tools_context(FakeClient(mine=listed), identity="phone_verified")
+    outcome = await _run(my_orders_tool(SCHEMAS), NoArgs(), context, TurnWork.starting(_state()))
+    assert (
+        outcome.facts is not None and outcome.facts["status_and_tracking"] == TRACKING_HIDDEN_VERIFY
+    )
+
+
+async def test_where_the_store_has_a_sign_in_a_hidden_status_still_offers_it() -> None:
+    hidden = {**NO_SIGN_IN_HIDDEN, "store_sign_in": True}
+    _, work, outcome = await _viewed(FakeClient(lookup=hidden))
+    brief = order_brief(work.staged)
+    assert brief is not None and brief.status_and_tracking == TRACKING_HIDDEN
+    access = _access_beneath(work, outcome)
+    assert access is not None and access.sign_in_label is not None
 
 
 async def test_a_guest_proves_the_order_before_anything_is_done_with_it() -> None:
@@ -1597,8 +2038,8 @@ async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() 
     record = _staged(outcome).order_support
     assert record is not None and record.proved and record.asked_before_proof is None
 
-    # Not one of theirs: only that is said, with the store to contact; the
-    # orders they did place are not named, not even a single one.
+    # Not one of theirs: that is said first, so what they verified never reads as
+    # refused, with the orders they did place and the store to contact.
     class Contacts:
         async def for_store(self, context: Any) -> SupportContacts:
             return SupportContacts(email="help@example.test", whatsapp="966500000001")
@@ -1611,10 +2052,15 @@ async def test_what_a_guest_asked_for_goes_on_once_they_have_proved_the_order() 
     other = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)
     assert other.code == "sign_in_or_verify_first" and other.payload is None
     assert other.facts == {
+        "orders_on_record": ["#1060", "#1061"],
         "order_is_not_under_what_they_verified": "#1052",
         "ways_in": ["email"],
         "store_contacts_shown_beneath": True,
     }
+    # Offered by number: either can be opened next.
+    listed = _staged(other).order_support
+    assert listed is not None
+    assert [o.number for o in listed.orders_listed] == ["#1060", "#1061"]
     # Told once: asking again for their orders shows them.
     work.staged = _staged(other)
     again = await _run(my_orders_tool(SCHEMAS), NoArgs(), verified, work)

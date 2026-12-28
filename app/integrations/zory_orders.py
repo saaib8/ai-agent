@@ -32,6 +32,8 @@ MINE_PATH = "/ecommerce-stores/orders/mine/"
 CHANGE_PATH = "/ecommerce-stores/orders/changes/"
 CHANGE_CONFIRM_PATH = "/ecommerce-stores/orders/changes/confirm/"
 TICKET_PATH = "/ecommerce-stores/orders/tickets/"
+MAX_STOCK_LINES = 20
+"""The most lines a `not_enough_stock` refusal is read for (the backend's MAX_EDIT_ITEMS)."""
 
 JsonObject = dict[str, Any]
 
@@ -104,7 +106,7 @@ class ZoryOrdersClient:
         if refusal is None:
             logger.warning("zory_orders_failed", step=step, status=response.status_code)
             raise OrdersUnavailableError(step=step, reason=f"status_{response.status_code}")
-        code, detail, detail_arabic, ways_in = refusal
+        code, detail, detail_arabic, ways_in, stock, store_sign_in = refusal
         logger.info("zory_orders_refused", step=step, status=response.status_code, zory_code=code)
         raise OrderRefusedError(
             refusal=code,
@@ -112,6 +114,8 @@ class ZoryOrdersClient:
             detail_arabic=detail_arabic,
             status=response.status_code,
             ways_in=ways_in,
+            stock=stock,
+            store_sign_in=store_sign_in,
         )
 
 
@@ -124,9 +128,14 @@ def _json(response: httpx.Response, *, step: str) -> Any:
 
 def _refusal(
     response: httpx.Response,
-) -> tuple[str, str | None, str | None, tuple[str, ...] | None] | None:
-    """The platform's `{code, detail, detail_arabic, ways_in?}`, or None for an
-    answer that is not one of its refusals (a proxy's page, a crash)."""
+) -> (
+    tuple[
+        str, str | None, str | None, tuple[str, ...] | None, tuple[tuple[str, int, int], ...], bool
+    ]
+    | None
+):
+    """The platform's `{code, detail, detail_arabic, ways_in?, lines?, store_sign_in?}`, or None
+    for an answer that is not one of its refusals (a proxy's page, a crash)."""
     try:
         body = response.json()
     except ValueError:
@@ -144,4 +153,33 @@ def _refusal(
         detail if isinstance(detail, str) else None,
         detail_arabic if isinstance(detail_arabic, str) else None,
         ways_in_of(ways) if isinstance(ways, list) else None,
+        _stock_lines(body.get("lines")),
+        # Only an explicit false hides it: an older platform never says.
+        body.get("store_sign_in") is not False,
     )
+
+
+def _stock_lines(lines: Any) -> tuple[tuple[str, int, int], ...]:
+    """`not_enough_stock`'s `lines` as `(variant_id, in_order, more_available)`;
+    a line that is not whole is left out."""
+    if not isinstance(lines, list):
+        return ()
+    kept: list[tuple[str, int, int]] = []
+    for line in lines[:MAX_STOCK_LINES]:
+        if not isinstance(line, dict):
+            continue
+        variant, held, more = (
+            line.get("variant_id"),
+            line.get("in_order"),
+            line.get("more_available"),
+        )
+        if (
+            isinstance(variant, str)
+            and 0 < len(variant) <= 64
+            and type(held) is int
+            and type(more) is int
+            and held >= 0
+            and more >= 0
+        ):
+            kept.append((variant, held, more))
+    return tuple(kept)
