@@ -98,6 +98,7 @@ it, so new instructions write new profiles. `:claim` beside it is held by the
 process writing it."""
 
 CATALOG_OVERVIEW_KEY_TEMPLATE = "zory:store:{store_id}:catalog_overview:{taxonomy_version}"
+STORE_TOPICS_KEY_TEMPLATE = "zory:store:{store_id}:knowledge_topics"
 """The store's shelf summary (`repositories/catalog_cache.py`): keyed by store
 like every key here, so one shop's summary is never read for another."""
 
@@ -144,6 +145,10 @@ def preferences_pending_key(person_ref: str) -> str:
 
 def type_profile_key(written_by: str, family: str, kind: str) -> str:
     return TYPE_PROFILE_KEY_TEMPLATE.format(written_by=written_by, family=family, kind=kind)
+
+
+def store_topics_key(store_id: int) -> str:
+    return STORE_TOPICS_KEY_TEMPLATE.format(store_id=store_id)
 
 
 def catalog_overview_key(store_id: int, taxonomy_version: str) -> str:

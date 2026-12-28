@@ -167,7 +167,7 @@ class ZoryFinderClient:
         The detection is sent as a step of the ai-agent turn (`step_type`), so
         the platform does not charge for it again.
         """
-        headers = _shopper_headers(shopper)
+        headers = shopper_headers(shopper)
         uploaded = _json(
             await self._send(
                 "post",
@@ -246,7 +246,7 @@ class ZoryFinderClient:
             "post",
             RECOMMEND_PATH,
             step="recommend",
-            headers=_shopper_headers(shopper),
+            headers=shopper_headers(shopper),
             json={
                 "image_url": image_url,
                 "category": category,
@@ -441,7 +441,7 @@ def _match(item: Any) -> ZoryMatch | None:
     )
 
 
-def _shopper_headers(shopper: ShopperCredentials | None) -> dict[str, str]:
+def shopper_headers(shopper: ShopperCredentials | None) -> dict[str, str]:
     headers = {"Accept": "application/json"}
     if shopper is None:
         return headers

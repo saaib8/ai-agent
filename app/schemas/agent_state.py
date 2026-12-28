@@ -57,6 +57,7 @@ from app.schemas.discovery import (
 from app.schemas.floor_plan import FloorPlanState
 from app.schemas.geometry import MAX_WALL_NOTES, RoomGeometry, WallNote
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import OrderSupportState
 from app.schemas.product_form import ProductFormRecord
 from app.schemas.query import (
     ConstraintSemantics,
@@ -1528,6 +1529,11 @@ class AgentStateV1(BaseModel):
     against what it offered (docs/room-form-plan.md). Left out while unset, so
     every saved session still reads."""
 
+    order_support: OrderSupportState | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The order after purchase this chat is about, once the shopper proved it is
+    theirs - its contact for the platform's next call, the order as read, and a
+    change waiting on its code (CLAUDE.md 38). Forgotten with everything else on
+    `forget_me`."""
     product_form: ProductFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
     """Sara's product form last shown, so what is tapped on it is read back
     against what it offered (docs/product-form-plan.md). Left out while unset,
