@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react'
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
   BriefChip,
   BundleAction,
@@ -63,7 +64,6 @@ interface ChatPanelProps {
   onAddToRoom: (ordinal: number, piece: string) => void
   /** "Use this" on a room piece's options: the swap into the room, never the cart. */
   onUseRoomOption: (piece: number, ordinal: number) => void
-  onShowMoreOptions: () => void
   onExcludeProduct: (product: GroundedProduct) => void
   onVisualize: (view: RenderView, viewLabel: string) => void
   /** Place the room package in the customer's own room: a new photo, or
@@ -126,6 +126,7 @@ interface ChatPanelProps {
   /** Answers tapped on a card of questions. */
   onBriefSubmit: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit: (answer: RoomFormAction, summary: string) => void
+  onProductFormSubmit: (answer: ProductFormAction, summary: string) => void
   onDropChip: (chip: BriefChip) => void
   onCombination: (op: 'choose' | 'dismiss' | 'more', position: number | null) => void
 }
@@ -157,7 +158,6 @@ export function ChatPanel({
   onPickAlternative,
   onAddToRoom,
   onUseRoomOption,
-  onShowMoreOptions,
   onExcludeProduct,
   onVisualize,
   onVisualizeInRoom,
@@ -194,6 +194,7 @@ export function ChatPanel({
   onChoice,
   onBriefSubmit,
   onRoomFormSubmit,
+  onProductFormSubmit,
   onDropChip,
   onCombination,
 }: ChatPanelProps) {
@@ -505,7 +506,7 @@ export function ChatPanel({
                       }
                       refine={
                         turn.id === lastAssistantId
-                          ? { onShowMore: onShowMoreOptions, onExclude: onExcludeProduct }
+                          ? { onExclude: onExcludeProduct }
                           : undefined
                       }
                       selection={selectionFor(turn.data.presentation?.list_revision)}
@@ -518,6 +519,7 @@ export function ChatPanel({
                         : {})}
                       onBriefSubmit={onBriefSubmit}
                       onRoomFormSubmit={onRoomFormSubmit}
+                      onProductFormSubmit={onProductFormSubmit}
                       onDropChip={onDropChip}
                       onCombination={turn.id === lastAssistantId ? onCombination : undefined}
                       showBrief={turn.id === briefTurnId}

@@ -19,6 +19,7 @@ from app.agents.payloads import (
     OptionsShown,
     OrderShown,
     PhotoPiecesShown,
+    ProductFormShown,
     ProductShown,
     RenderShown,
     RoomFormShown,
@@ -28,7 +29,7 @@ from app.agents.payloads import (
     SelectionShown,
     SupportShown,
 )
-from app.agents.work import ToolStatus, TurnWork
+from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
@@ -112,6 +113,18 @@ def _more_in_stock(
     )
 
 
+def shows_a_screen(record: ToolRecord) -> bool:
+    """Whether a tool call put something on the screen beside the reply -
+    not a form, a support card or knowledge drawn under it."""
+    return (
+        record.status is ToolStatus.OK
+        and record.payload is not None
+        and not isinstance(
+            record.payload, SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown
+        )
+    )
+
+
 def _chip_key(label: str) -> str:
     return " ".join(label.casefold().split())
 
@@ -156,7 +169,7 @@ def presentation(
     last thing a tool showed when it chose nothing this turn produced. `asks`:
     the reply asks the customer something, so no buttons answer anything else."""
     shown = [r.payload for r in work.records if r.status is ToolStatus.OK and r.payload is not None]
-    screens = [p for p in shown if not isinstance(p, SupportShown | KnowledgeShown | RoomFormShown)]
+    screens = [r.payload for r in work.records if shows_a_screen(r)]
     # A room just designed is a draft until Nora has read it: it is drawn only
     # when she says so (show: "room"), never as the default.
     drafts = [
@@ -191,6 +204,7 @@ def presentation(
         None,
     )
     form = next((p for p in reversed(shown) if isinstance(p, RoomFormShown)), None)
+    product_form = next((p for p in reversed(shown) if isinstance(p, ProductFormShown)), None)
     pieces = next(
         (
             r.beside
@@ -204,16 +218,15 @@ def presentation(
     match screen:
         case SearchShown(
             grounding=grounding,
-            more_options=more_options,
             kind_cards=kind_cards,
             kind_names=kind_names,
             grid_chips=grid_chips,
+            shown_first=shown_first,
         ) if grounding.products:
             beside_grid = grid_chips
             fields.update(
                 products=grounding.products,
                 product_source="search",
-                more_options=more_options,
                 kind_cards=kind_cards,
                 kind_names={
                     kind: (arabic if language is ReplyLanguage.AR and arabic else english)
@@ -221,7 +234,13 @@ def presentation(
                 },
                 list_revision=state.product_interaction.presented_search_revision,
             )
-        case OptionsShown(products=products) if products:
+            if shown_first is not None and shown_first < len(grounding.products):
+                fields["shown_first"] = shown_first
+            if shown_first is not None and not kind_cards:
+                # A chat search: once every card shows, the two ways on.
+                fields["different_options"] = True
+                fields["similar_options"] = grounding.eligible_count > len(grounding.products)
+        case OptionsShown(products=products, shown_first=shown_first) if products:
             piece = open_room_options(state)
             fields.update(
                 products=products,
@@ -229,10 +248,15 @@ def presentation(
                 options_for_piece=piece,
                 list_revision=state.product_interaction.presented_search_revision,
             )
+            if shown_first is not None and shown_first < len(products):
+                fields["shown_first"] = shown_first
         case SelectionShown(products=products, liked=liked):
             fields.update(products=products, product_source="liked" if liked else "selection")
         case ProductShown(product=product):
             fields.update(products=(product,), product_source="detail")
+            if product.presented_ordinal is not None:
+                # One of the cards on screen: its buttons act on that list.
+                fields["list_revision"] = state.product_interaction.presented_search_revision
         case ComparisonShown(comparison=comparison):
             fields.update(comparison=comparison)
         case RoomShown(room=room):
@@ -248,6 +272,9 @@ def presentation(
     if form is not None:
         # The room form is drawn beneath the reply, whatever else it shows.
         fields["room_form"] = form.form
+    if product_form is not None:
+        # Sara's product form, beneath her reply, whatever else it shows.
+        fields["product_form"] = product_form.form
     if pieces is not None:
         fields["photo_pieces"] = pieces.photo
     if support is not None:
@@ -334,6 +361,10 @@ def presentation(
             # Where it goes now, for the form to start from - unless changed since it was read.
             now=record.address_now if record is not None and not record.stale else None,
         )
+    if fields.get("support") is not None:
+        # The store's channels are drawn as buttons: a chip the reply wrote
+        # ("WhatsApp", "Email") would only repeat one of them.
+        choices = ()
     kinds = _kinds_offered(work)
     if fields.get("kind_cards"):
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the

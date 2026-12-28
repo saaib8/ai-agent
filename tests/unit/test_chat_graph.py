@@ -184,7 +184,8 @@ def test_the_runner_takes_the_runtime_per_invocation() -> None:
     ]
 
     assert parameters == ["runtime", "request", "context"]
-    assert inspect.signature(ChatGraphRunner.__init__).parameters.keys() == {"self"}
+    # Tracing is the process's, like the compiled graph - never a request's.
+    assert inspect.signature(ChatGraphRunner.__init__).parameters.keys() == {"self", "tracing"}
 
 
 # ── running it ══════════════════════════════════════════════════════════════

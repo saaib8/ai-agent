@@ -65,3 +65,12 @@ shown_with:
   sofa:
     - sofa-set
     - sectional-sofa
+
+# The shapes a shopper asking for this kind is asked to choose between, each
+# with the type it searches: a straight sofa is a sofa, a corner sofa a
+# sectional sofa - never a sofa set. Asked on every sofa form. Confirmed by the
+# user 2026-12-15.
+shapes:
+  sofa:
+    straight: sofa
+    corner: sectional-sofa

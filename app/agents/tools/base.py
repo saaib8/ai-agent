@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.agents.context import ToolContext
 from app.agents.work import ToolStatus, TurnWork
+from app.prompts.agents import luna_layer
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1
 
@@ -87,13 +88,18 @@ class ZoryTool[ToolArgsT: BaseModel]:
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": self.description,
+                "description": _description(self.name, self.description),
                 "parameters": _tags_required(self.args.model_json_schema()),
                 # Validated here, with one correction - never the provider's
                 # strict mode, which these optional fields would fail.
                 "strict": False,
             },
         }
+
+
+def _description(name: str, description: str) -> str:
+    """A tool's description, with Luna's note on it where it has one."""
+    return luna_layer.tool_description(name, description)
 
 
 def _tags_required(schema: dict[str, Any]) -> dict[str, Any]:

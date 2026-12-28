@@ -144,7 +144,6 @@ async def test_beside_kind_cards_only_codes_chips_are_drawn() -> None:
             status=ToolStatus.OK,
             payload=SearchShown(
                 grounding=run.grounding,
-                more_options=False,
                 kind_cards=True,
                 grid_chips=(
                     GridChip(offers="another_of_its_kind", name="sofa", name_ar="كنبة"),

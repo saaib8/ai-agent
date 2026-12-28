@@ -722,6 +722,14 @@ class RoomFormSettings(BaseModel):
     """How many of the store's looks are offered as chips."""
 
 
+class ProductFormSettings(BaseModel):
+    """Sara's product form (docs/product-form-plan.md). Its options, sizes and
+    budget come from the store's own data; only how many options a question
+    shows is set here."""
+
+    max_options: int = Field(default=10, ge=2, le=20)
+
+
 class CatalogSettings(BaseModel):
     """Browsing the store's catalog and rendering a room from what was picked.
 
@@ -909,6 +917,17 @@ class CustomerAgentSettings(BaseModel):
     """How many products the liked list keeps. Past this the oldest like is
     let go: a like is a taste signal, not a commitment to keep."""
 
+    search_fetch: int = Field(default=9, ge=1, le=50)
+    """How many products a list shown a few at a time finds (every
+    agent's `search_products` and its pages, more like this, a kind's page after
+    a pick, a room piece's options): shown `search_shown_first` at a time,
+    Show more revealing the rest (docs/show-more-plan.md). Never filled up by
+    widening: relaxation's target is its own (`relaxation.target_candidates`)."""
+
+    search_shown_first: int = Field(default=3, ge=1, le=50)
+    """How many of a chat search's cards show first, and how many more each
+    Show more reveals. At most `search_fetch`."""
+
     presentation_limit: int | None = Field(default=None, ge=1)
     """How many products one turn shows, applied only after ranking.
 
@@ -920,6 +939,13 @@ class CustomerAgentSettings(BaseModel):
     Deliberately unrelated to `discovery.max_candidate_limit`. The pool this
     selects from is unbounded, so that ceiling bounds nothing here.
     """
+
+    @model_validator(mode="after")
+    def _search_shows_what_it_finds(self) -> CustomerAgentSettings:
+        """A chat search cannot show more first than it finds."""
+        if self.search_shown_first > self.search_fetch:
+            raise ValueError("customer_agent search_shown_first cannot exceed search_fetch")
+        return self
 
 
 class AgentRoleSettings(BaseModel):
@@ -1105,6 +1131,35 @@ class ObservabilitySettings(BaseModel):
     trace_header: str = "X-Request-ID"
 
 
+class LangSmithSettings(BaseModel):
+    """LangSmith tracing (docs/langsmith.md): each turn as a tree of steps in
+    LangSmith's web app. On only once a key is given; `enabled=false` turns it
+    off with the key kept.
+
+    What is sent is fixed in code (`app/observability/tracing.py`), whatever is
+    set here: each step's name, timing, model and tokens, an error's type, and
+    the turn's store, session, trace id, environment and prompt version - never
+    a word of the conversation, a prompt, a tool's arguments or results, or an
+    error's message (CLAUDE.md 22)."""
+
+    enabled: bool = True
+    api_key: SecretStr | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=100)
+    """The LangSmith project the traces go to. Unset, `zory-agent-<environment>`,
+    so each environment's turns are kept apart."""
+    endpoint: str = Field(default="https://api.smith.langchain.com", pattern=r"^https://")
+    """LangSmith's API in the region the account was made in. The EU's is
+    `https://eu.api.smith.langchain.com`."""
+    sampling_rate: float = Field(default=1.0, ge=0, le=1)
+    """The share of turns traced: 1 is every turn."""
+    flush_timeout_s: float = Field(default=5.0, gt=0, le=60)
+    """At shutdown, how long traces not yet sent are waited for."""
+
+    @property
+    def active(self) -> bool:
+        return self.enabled and self.api_key is not None
+
+
 class AwsSettings(BaseModel):
     """Where stage/prod secret material is read from."""
 
@@ -1230,10 +1285,12 @@ class Settings(BaseSettings):
     floor_plan: FloorPlanSettings | None = None
     catalog: CatalogSettings = CatalogSettings()
     room_form: RoomFormSettings = RoomFormSettings()
+    product_form: ProductFormSettings = ProductFormSettings()
     vocabulary: VocabularySettings = VocabularySettings()
     products: ProductDataSettings = ProductDataSettings()
     salla: SallaSettings = SallaSettings()
     observability: ObservabilitySettings = ObservabilitySettings()
+    langsmith: LangSmithSettings = LangSmithSettings()
     health: HealthSettings = HealthSettings()
     aws: AwsSettings = AwsSettings()
 
@@ -1429,6 +1486,7 @@ class Settings(BaseSettings):
             "store_orders_upstream": (
                 self.store_orders.zory_base_url if self.store_orders else None
             ),
+            "langsmith_tracing": self.langsmith.active,
         }
 
 

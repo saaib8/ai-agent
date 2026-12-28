@@ -45,10 +45,12 @@ from app.schemas.orders import (
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
+from app.schemas.product_form import ProductForm, ProductFormAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.room_form import RoomForm, RoomFormAction
 from app.schemas.search_action import SearchActionRequest
 from app.schemas.support import SupportActionRequest, SupportPresentation
+from app.schemas.turn_facts import TurnFacts
 from app.schemas.visualization import RoomRenderPresentation, VisualizationAccess
 
 MAX_MESSAGE_CHARS = 2000
@@ -132,6 +134,12 @@ class ChatRequest(BaseModel):
     shopper's own words (docs/room-form-plan.md). The budget and size are
     saved before any agent runs; the turn then goes to Nora."""
 
+    product_form_action: ProductFormAction | None = None
+    """The answers to Sara's product form, sent with one tap on its button -
+    each question's options tapped, its boxes or the shopper's own words, read
+    back against the form the session remembers (docs/product-form-plan.md).
+    The turn goes straight to Sara, who searches with them."""
+
     visualization: VisualizationAccess = None
     """Whether this shopper may have a room drawn, as the backend's gateway
     worked it out for this request - one of five fixed values: `allowed`,
@@ -178,6 +186,11 @@ class ChatRequest(BaseModel):
 
     Omitted (None) means the client did not read it: our cart stays as it is.
     An empty list means the store's cart is empty: ours is emptied too."""
+
+    include_facts: bool = False
+    """Return what this turn did (`ChatResponse.facts`) for the analytics built
+    from saved chats. The backend's gateway sets it only behind its own setting
+    and takes the facts off before the reply reaches the shopper's widget."""
 
     expected_session_revision: int | None = Field(default=None, ge=0)
     """The session revision the client's screen was rendered from.
@@ -229,6 +242,7 @@ class ChatRequest(BaseModel):
                 self.support_action,
                 self.room_form_action,
                 self.order_action,
+                self.product_form_action,
             )
             if action is not None
         ]
@@ -287,10 +301,21 @@ class ChatPresentation(BaseModel):
     """
 
     product_source: Literal["search", "selection", "liked", "detail", "room_options"] | None = None
-    more_options: bool = True
-    """Whether a client offers "different options" (`search_action` more_options)
-    under these products. False on the grid of what goes with a pick - one
-    product per kind, where the kind chips show more of any one kind."""
+    more_options: Literal[False] = False
+    """Always false, the old "different options" button: kept so a widget that
+    still reads it draws none. See `similar_options` and `different_options`."""
+    similar_options: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A chat search with more to find: once every card shows (Show more has
+    revealed them all, or there was none), draw "Show similar options"
+    (`labels.show_similar`), sending `search_action` `more_options`."""
+    different_options: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A chat search: once every card shows, draw "Show different options"
+    (`labels.show_different`), sending `search_action` `different_options`
+    (docs/follow-up-questions-plan.md)."""
+    shown_first: int | None = Field(default=None, ge=1)
+    """A product search in the chat: draw this many of `products` first, and a
+    Show more button revealing as many more each tap, gone once all show
+    (`labels.show_more`). None: draw them all (docs/show-more-plan.md)."""
     kind_cards: bool = False
     """True on that grid: each product stands for its kind. A client draws it
     small - its image and its kind's name, no price or buttons - and a tap sends
@@ -418,6 +443,12 @@ class ChatPresentation(BaseModel):
     look, each with chips and a box to type, and one Design it button. Built by
     code from the store's data in the reply's language (docs/room-form-plan.md)."""
 
+    product_form: ProductForm | None = None
+    """Sara's product form beneath her reply: up to three questions about the
+    kind - the budget, and options or size boxes from what the store stocks -
+    and one button. Built by code in the reply's language
+    (docs/product-form-plan.md)."""
+
     photo_pieces: PhotoPieces | None = None
     """The photo they sent with what the finder outlined in it, on a turn that
     looked in it - drawn above the cards; tapping a piece finds products like it."""
@@ -442,6 +473,7 @@ class ChatPresentation(BaseModel):
             and self.brief is None
             and self.support is None
             and self.room_form is None
+            and self.product_form is None
             and self.photo_pieces is None
             and self.order is None
             and self.order_access is None
@@ -512,3 +544,9 @@ class ChatResponse(BaseModel):
     """The words a client draws around the products - card buttons, the picks
     tray, the compare bar, catalogue tiles - in the reply's language, so a
     widget never keeps its own English copy (`app/services/card_labels.py`)."""
+
+    facts: TurnFacts | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What this turn did - who worked, which tools ran and what they reported,
+    each step's time - built by code, only when the request asked for it
+    (`ChatRequest.include_facts`). Absent otherwise, so a reply without the
+    flag is exactly what it was before (`app/services/turn_facts.py`)."""

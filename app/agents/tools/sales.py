@@ -217,7 +217,6 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                 state=committed,
                 payload=SearchShown(
                     grounding=grounding,
-                    more_options=False,
                     kind_cards=True,
                     kind_names={c.commerce_subcategory: (c.label, c.label_ar) for c in companions},
                     grid_chips=chips,
@@ -238,7 +237,7 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
             _without(cart, services.companion_search.build(anchor, kind)), anchor, kind_plan
         )
         run = await services.search.new(
-            resolved, work.staged, context.retailer, alongside=False, asked=False
+            resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         if run.grounding is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")

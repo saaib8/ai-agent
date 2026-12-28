@@ -25,6 +25,7 @@ from itertools import pairwise
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
+from app.observability.tracing import TURN_STEP, Tracing
 from app.orchestration.state import ChatGraphState
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.retailer import RetailerContext
@@ -97,8 +98,9 @@ class ChatGraphRunner:
     rebuild the same nodes for every customer message (M13 3).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, tracing: Tracing | None = None) -> None:
         self._compiled = build_chat_graph().compile()
+        self._tracing = tracing or Tracing.off()
 
     async def run(
         self, runtime: ChatRuntime, request: ChatRequest, context: RetailerContext
@@ -106,12 +108,16 @@ class ChatGraphRunner:
         """One exchange, through the graph.
 
         The runtime travels in the invocation rather than being captured at
-        compile time, because it holds a per-request database session.
+        compile time, because it holds a per-request database session. With
+        tracing on, the exchange is one trace in LangSmith - its steps, never
+        its words (`app/observability/tracing.py`).
         """
-        final = await self._compiled.ainvoke(
-            {"request": request, "context": context},
-            context=ChatGraphContext(chat=runtime),
-        )
+        with self._tracing.turn(store_id=context.store_id, session_id=request.session_id):
+            final = await self._compiled.ainvoke(
+                {"request": request, "context": context},
+                config={"run_name": TURN_STEP},
+                context=ChatGraphContext(chat=runtime),
+            )
         reply = final["reply"]
         assert isinstance(reply, ChatResponse), "the last node builds the reply"
         return reply

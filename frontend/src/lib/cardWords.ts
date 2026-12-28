@@ -54,6 +54,9 @@ export const ENGLISH: CardLabels = {
   offer_not_now: 'Not now',
   add: 'Add',
   view: 'View',
+  show_more: 'Show more',
+  show_similar: 'Show similar options',
+  show_different: 'Show different options',
   room_limit: 'A room can show up to {max} products',
   room_package: 'Room package',
   your_seating: 'Your seating',
@@ -257,6 +260,32 @@ export const ENGLISH: CardLabels = {
   room_form_budget_needed: 'Choose or type a budget',
   room_form_sent: 'Here are my answers',
   room_form_no_preference: 'No preference on size or look',
+  product_form_budget: 'Budget',
+  product_form_budget_hint: 'In this store: {from} to {to} {unit}',
+  product_form_up_to: 'Up to',
+  product_form_size: 'Size',
+  product_form_size_hint: 'In this store: {from} to {to} cm {side}',
+  product_form_side_wide: 'wide',
+  product_form_side_long: 'long',
+  product_form_side_deep: 'deep',
+  product_form_from: 'From',
+  product_form_to: 'to',
+  product_form_cm: 'cm',
+  product_form_colours: 'Colour',
+  product_form_colours_box: 'Or describe the colour you want',
+  product_form_styles: 'Style',
+  product_form_styles_box: 'Or describe the style you want',
+  product_form_materials: 'Material',
+  product_form_materials_box: "Or tell me how you'll use it, and I'll help you choose",
+  product_form_seats: 'Seats',
+  product_form_seats_box: 'Or tell me the seats you want',
+  product_form_kind: 'Type',
+  product_form_kind_box: 'Or tell me the kind you want',
+  product_form_pick_any: 'pick any',
+  product_form_note: "Anything else you'd like me to keep in mind? (Optional)",
+  product_form_note_box: 'Tell me about your space or anything you love',
+  product_form_submit: 'Show me {kind} options',
+  product_form_sent: "Here's what I'm looking for",
 }
 
 export interface CardWords {
@@ -304,6 +333,9 @@ export interface CardWords {
   tile: {
     add: string
     view: string
+    showMore: string
+    showSimilar: string
+    showDifferent: string
     roomLimit: (max: number) => string
   }
   room: {
@@ -545,6 +577,9 @@ export function cardWords(labels: CardLabels | null | undefined): CardWords {
     tile: {
       add: l.add,
       view: l.view,
+      showMore: l.show_more,
+      showSimilar: l.show_similar,
+      showDifferent: l.show_different,
       roomLimit: (max) => fill(l.room_limit, { max }),
     },
     room: {

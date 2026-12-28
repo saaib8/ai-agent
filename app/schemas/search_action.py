@@ -35,6 +35,16 @@ class MoreOptionsAction(BaseModel):
     kind: Literal["more_options"] = "more_options"
 
 
+class DifferentOptionsAction(BaseModel):
+    """ "Show different options", tapped under a chat search once every card
+    shows: Sara asks what they would like to change
+    (docs/follow-up-questions-plan.md)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["different_options"] = "different_options"
+
+
 class ExcludeProductAction(BaseModel):
     """Drop one product the customer turned down, then re-run the search.
 
@@ -133,6 +143,7 @@ class TasteAnswerAction(BaseModel):
 
 SearchActionRequest = Annotated[
     MoreOptionsAction
+    | DifferentOptionsAction
     | ExcludeProductAction
     | BriefAnswerAction
     | DropFacetAction

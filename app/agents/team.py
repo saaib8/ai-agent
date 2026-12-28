@@ -54,6 +54,7 @@ from app.core.exceptions import (
     ZoryError,
 )
 from app.integrations.chat_models import call_chat_model
+from app.observability.tracing import TEAM_STEP
 from app.prompts.agents.v2 import SUPERVISOR, agent_instructions, reply_correction
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1, CrossSellPlan
@@ -223,7 +224,7 @@ class AgentTeam:
         }
         try:
             final = await within(
-                self._graph.ainvoke(initial),
+                self._graph.ainvoke(initial, config={"run_name": TEAM_STEP}),
                 short_s=self._settings.work_deadline_s,
                 long_s=self._settings.room_work_deadline_s,
                 extended=lambda: trace.room_design or trace.rendering,

@@ -109,6 +109,9 @@ export interface CardLabels {
   offer_not_now: string
   add: string
   view: string
+  show_more: string
+  show_similar: string
+  show_different: string
   room_limit: string
   room_package: string
   your_seating: string
@@ -323,6 +326,32 @@ export interface CardLabels {
   order_warranty_until?: string
   order_no_longer_sold?: string
   order_quantity?: string
+  product_form_budget: string
+  product_form_budget_hint: string
+  product_form_up_to: string
+  product_form_size: string
+  product_form_size_hint: string
+  product_form_side_wide: string
+  product_form_side_long: string
+  product_form_side_deep: string
+  product_form_from: string
+  product_form_to: string
+  product_form_cm: string
+  product_form_colours: string
+  product_form_colours_box: string
+  product_form_styles: string
+  product_form_styles_box: string
+  product_form_materials: string
+  product_form_materials_box: string
+  product_form_seats: string
+  product_form_seats_box: string
+  product_form_kind: string
+  product_form_kind_box: string
+  product_form_pick_any: string
+  product_form_note: string
+  product_form_note_box: string
+  product_form_submit: string
+  product_form_sent: string
 }
 
 export interface GroundedProduct {
@@ -446,8 +475,14 @@ export interface ChatPresentation {
    *  ticks and "Not this one" count into; picks and a single product are
    *  cards with no position there. */
   product_source?: 'search' | 'selection' | 'liked' | 'detail' | 'room_options' | null
-  /** False: offer no "different options" under these products (the grid of what goes with a pick). */
+  /** Always false now: no "different options" button is drawn under products. */
   more_options?: boolean
+  /** A chat search: draw this many of `products` first, Show more revealing as many more each tap. */
+  shown_first?: number | null
+  /** Once every card shows: "Show similar options" (`search_action` more_options). */
+  similar_options?: boolean
+  /** Once every card shows: "Show different options" (`search_action` different_options). */
+  different_options?: boolean
   /** True: each product stands for its kind - draw it small (image and kind name); a tap sends `companion` for that kind. */
   kind_cards?: boolean
   /** With kind_cards: each card's kind in the customer's words and the reply's language, by commerce.subcategory. */
@@ -464,6 +499,8 @@ export interface ChatPresentation {
   brief?: ProductBrief | null
   /** The room form beneath Nora's reply: budget, size, colours and style. */
   room_form?: RoomForm | null
+  /** Sara's product form beneath her reply (docs/product-form-plan.md). */
+  product_form?: ProductForm | null
   /** The photo sent in the chat with what the finder outlined in it, on a
    *  turn that looked in it - drawn above the cards; a tap picks a piece. */
   photo_pieces?: PhotoPieces | null
@@ -827,6 +864,11 @@ export interface MoreOptionsAction {
   kind: 'more_options'
 }
 
+/** "Show different options": Sara asks what they would like to change. */
+export interface DifferentOptionsAction {
+  kind: 'different_options'
+}
+
 export interface ExcludeProductAction {
   kind: 'exclude'
   /** Position of the product to drop, among those on screen (1-based). */
@@ -873,6 +915,7 @@ export interface TasteAnswerAction {
 
 export type SearchAction =
   | MoreOptionsAction
+  | DifferentOptionsAction
   | ExcludeProductAction
   | BriefAnswerAction
   | DropFacetAction
@@ -1057,6 +1100,7 @@ export interface ChatRequest {
   search_action?: SearchAction
   product_action?: ProductAction
   room_form_action?: RoomFormAction
+  product_form_action?: ProductFormAction
   /** A photo sent with the message, base64 JPEG/PNG/WebP, no data: prefix.
    *  The message may then be empty: the photo alone is the turn. */
   photo?: string
@@ -1272,6 +1316,61 @@ export interface RoomFormAction {
   colours?: string[]
   styles?: string[]
   look_text?: string | null
+}
+
+/** Sara's product form (docs/product-form-plan.md). */
+export type ProductFormQuestionKind =
+  | 'budget'
+  | 'kind'
+  | 'colours'
+  | 'styles'
+  | 'materials'
+  | 'seats'
+  | 'size'
+
+export interface ProductFormRange {
+  minimum: string | number
+  maximum: string | number
+  step: string | number
+  unit: string
+  /** Set for two boxes (From, To); null for one (Up to). */
+  from_label?: string | null
+  to_label: string
+}
+
+export interface ProductFormQuestion {
+  kind: ProductFormQuestionKind
+  label: string
+  hint?: string | null
+  choices: RoomFormChoice[]
+  max_choices: number
+  placeholder?: string | null
+  range?: ProductFormRange | null
+}
+
+export interface ProductForm {
+  number: number
+  questions: ProductFormQuestion[]
+  /** The last section: anything else, in their own words (optional). */
+  note_label?: string
+  note_placeholder?: string
+  submit_label: string
+}
+
+export interface ProductFormAnswer {
+  question: ProductFormQuestionKind
+  picked?: string[]
+  text?: string | null
+  amount_from?: number | null
+  amount_to?: number | null
+}
+
+/** The answers, sent with one tap on the form's button. */
+export interface ProductFormAction {
+  form: number
+  answers: ProductFormAnswer[]
+  /** What they typed in the form's last box. */
+  note?: string | null
 }
 
 /** POST /v1/speech/transcriptions: the words heard in a recording, for the

@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from app.agents.chip_check import worded_in_their_language
 from app.agents.context import ToolContext
 from app.agents.deadline import within
 from app.agents.reply import customer_response, fallback, repaired, unsupported_figure
@@ -32,6 +33,7 @@ from app.agents.services import AgentServices
 from app.agents.team import AgentTeam, TeamResult, TeamTurn, last_agent
 from app.agents.tools.common import RespondArgs
 from app.agents.trace import TraceEvent, TurnTrace
+from app.agents.work import TurnWork
 from app.core.config import SessionSettings
 from app.core.exceptions import (
     AgentTurnIncompleteError,
@@ -58,6 +60,7 @@ from app.schemas.picks import LikedView, PickView
 from app.schemas.product import ProductCandidate
 from app.schemas.retailer import RetailerContext
 from app.schemas.text_choice import asks_a_question
+from app.schemas.turn_facts import TurnFacts
 from app.schemas.visualization import (
     VISUALIZATION_ALLOWED,
     VISUALIZATION_UNRECOGNISED,
@@ -70,8 +73,10 @@ from app.services.cross_store_preferences import CrossStorePreferences
 from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
+from app.services.reply_language import before_the_turn
 from app.services.room_form import read_room_form
 from app.services.session_turns import LoadedSession, load_for_turn, remember_turn, replied
+from app.services.turn_facts import turn_facts
 
 if TYPE_CHECKING:
     from app.services.chat_photo import ChatPhotoService
@@ -95,6 +100,9 @@ class AgentTurn:
     fold: Fold | None = None
     """The oldest messages' summary, made beside the agents, for the save to
     apply - None when nothing was due or none could be made."""
+    facts: TurnFacts | None = None
+    """What the turn did, for analytics - returned only when the request asks
+    (`ChatRequest.include_facts`). None when it could not be built."""
 
 
 class ChatRuntime:
@@ -268,7 +276,7 @@ class ChatRuntime:
     ) -> AgentTurn:
         pre_turn = loaded.envelope.state
         language = self._language(request, pre_turn)
-        tap = tap_of(request)
+        tap = tap_of(request, pre_turn)
         plan_now = bool(
             request.photo is not None
             and pre_turn.floor_plan is not None
@@ -301,6 +309,18 @@ class ChatRuntime:
         trace = TurnTrace(
             store_id=context.store_id, path="tap" if tap else "typed", listener=self.on_event
         )
+        tapped = tap.event.button if tap is not None else None
+
+        def facts(
+            work: TurnWork | None,
+            path: tuple[AgentPersona, ...] = (),
+            ended: str | None = None,
+        ) -> TurnFacts | None:
+            # Built only for a request that asks: an ordinary turn pays nothing.
+            if not request.include_facts:
+                return None
+            return turn_facts(trace, work, path=path, tapped=tapped, fallback=ended)
+
         try:
             # One deadline for all of it: the agents, and the reply's rewrite.
             result, reply = await within(
@@ -320,11 +340,13 @@ class ChatRuntime:
                 (),
                 language,
                 context,
+                facts=facts(None, ended="turn deadline"),
             )
         except LLMResponseInvalidError as exc:
             # Our failure to understand, never the customer's: the fixed
             # reply, with nothing the turn did kept.
-            trace.finish(owner=None, fallback=str(exc.context.get("reason", exc.code)))
+            reason = str(exc.context.get("reason", exc.code))
+            trace.finish(owner=None, fallback=reason)
             return await self._finished(
                 pre_turn,
                 pre_turn,
@@ -334,6 +356,7 @@ class ChatRuntime:
                 (),
                 language,
                 context,
+                facts=facts(None, ended=reason),
             )
         state = result.work.staged
         if reply.show == "unchanged":
@@ -347,6 +370,13 @@ class ChatRuntime:
         if self._arabic and language is not pre_turn.reply_language:
             state = state.model_copy(update={"reply_language": language})
         trace.finish(owner=result.owner.value)
+        reply = reply.model_copy(
+            update={
+                "choices": worded_in_their_language(
+                    reply.choices, self._services.attributes, language is ReplyLanguage.AR
+                )
+            }
+        )
         screen = build_presentation(
             result.work,
             state,
@@ -357,7 +387,15 @@ class ChatRuntime:
             asks=asks_a_question(reply.message, reply.follow_up_question),
         )
         return await self._finished(
-            pre_turn, state, reply, screen, result.owner, result.handoffs, language, context
+            pre_turn,
+            state,
+            reply,
+            screen,
+            result.owner,
+            result.handoffs,
+            language,
+            context,
+            facts=facts(result.work, result.handoffs),
         )
 
     async def _worked(self, turn: TeamTurn, trace: TurnTrace) -> tuple[TeamResult, RespondArgs]:
@@ -426,6 +464,8 @@ class ChatRuntime:
         handoffs: tuple[AgentPersona, ...],
         language: ReplyLanguage,
         context: RetailerContext,
+        *,
+        facts: TurnFacts | None = None,
     ) -> AgentTurn:
         picks, liked, cart = await self._tray(pre_turn, state, language, context)
         return AgentTurn(
@@ -438,6 +478,7 @@ class ChatRuntime:
             picks=picks,
             liked=liked,
             cart=cart,
+            facts=facts,
         )
 
     async def _tray(
@@ -515,7 +556,7 @@ class ChatRuntime:
         said = turn.response.message
         if turn.response.follow_up_question:
             said = f"{said} {turn.response.follow_up_question}"
-        tap = tap_of(request)
+        tap = tap_of(request, loaded.envelope.state)
         customer = (
             tap.recorded if tap is not None and not request.message.strip() else request.message
         )
@@ -571,6 +612,9 @@ class ChatRuntime:
             labels=card_labels(turn.language if self._arabic else None),
             can_visualize=self._services.visualizer is not None
             and self.visualization(request) == VISUALIZATION_ALLOWED,
+            # Only for the backend's saved-chat analytics, which asks for them
+            # and takes them off before the reply reaches the widget.
+            facts=turn.facts if request.include_facts else None,
         )
 
     async def run(self, request: ChatRequest, context: RetailerContext) -> ChatResponse:
@@ -591,9 +635,14 @@ class ChatRuntime:
         return self.public_response(request, revision, turn)
 
     def _language(self, request: ChatRequest, state: AgentStateV1) -> ReplyLanguage:
+        """The language this turn's tools word what they build in (a form, the
+        cards) before any agent has replied: the store's locale, else Arabic
+        letters in the message, else the session's own (docs/arabic-replies-plan.md)."""
         if not self._arabic:
             return ReplyLanguage.EN
-        return request.locale or state.reply_language or ReplyLanguage.EN
+        if request.locale is not None:
+            return request.locale
+        return before_the_turn(state.reply_language, request.message, None).reply
 
 
 def offered(turn: AgentTurn) -> tuple[str, ...]:

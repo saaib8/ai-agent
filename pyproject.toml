@@ -23,6 +23,10 @@ dependencies = [
     "pillow>=11,<13",
     "httpx>=0.28,<0.29",
     "langchain-openai>=1.1,<2",
+    # Tracing to LangSmith, with the conversation hidden in code
+    # (app/observability/tracing.py). Already installed beside LangChain; named
+    # because the service builds its client itself.
+    "langsmith>=0.14,<0.15",
 ]
 
 [project.optional-dependencies]
