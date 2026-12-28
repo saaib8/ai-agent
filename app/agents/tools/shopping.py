@@ -1304,7 +1304,10 @@ STORE_WORDS_NOTE = (
 
 
 async def closer_look(
-    services: AgentServices, product_id: int, context: ToolContext, state: AgentStateV1 | None = None
+    services: AgentServices,
+    product_id: int,
+    context: ToolContext,
+    state: AgentStateV1 | None = None,
 ) -> tuple[dict[str, Any], GroundedProduct] | None:
     """Every listed fact about one product and the store's words on it, with
     the card to draw; None when the catalog cannot be read. Given the chat's
@@ -1323,8 +1326,9 @@ async def closer_look(
             warranty_listed=bool(found[0].listing.warranty_months),
         ),
     }
-    card = single_card(found[0], state) if state is not None else to_grounded_product(found[0], grounding_ref=1)
-    return facts, card
+    if state is not None:
+        return facts, single_card(found[0], state)
+    return facts, to_grounded_product(found[0], grounding_ref=1)
 
 
 def single_card(product: ProductCandidate, state: AgentStateV1) -> GroundedProduct:
