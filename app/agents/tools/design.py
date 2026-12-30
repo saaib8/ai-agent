@@ -16,14 +16,21 @@ from typing import Any, Literal, Union, cast, get_args, get_origin
 from pydantic import Field, create_model, model_validator
 
 from app.agents.context import ToolContext
-from app.agents.facts import product_facts
+from app.agents.facts import in_their_cart, place_on_list, product_facts
 from app.agents.operations.rooms import PieceRevision, RoomDesignInputs, RoomOutcome
-from app.agents.payloads import OptionsShown, RoomShown
+from app.agents.payloads import OptionsShown, ProductShown, RoomShown
 from app.agents.services import AgentServices
 from app.agents.tools.base import ToolArgs, ToolOutcome, ZoryTool, list_of, one_of
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shelf import _room_hints
-from app.agents.tools.shopping import NoArgs, ProductRef, hydrated, resolve_product
+from app.agents.tools.shopping import (
+    NoArgs,
+    ProductRef,
+    focused,
+    hydrated,
+    resolve_product,
+    single_card,
+)
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_persona import AgentPersona
@@ -57,7 +64,7 @@ from app.schemas.product import ProductCandidate
 from app.schemas.product_reference import ProductReferenceSelector
 from app.services.agent_state import plan_cross_sell, remember_next_sizes, remember_placements
 from app.services.bundle_cards import group_bundle_cards
-from app.services.cross_sell import plain_shopper
+from app.services.cross_sell import kinds_already_offered, plain_shopper
 from app.services.design_checks import figure_free, stocked_direction, usable_next_sizes
 from app.services.fit import fit_checks, fit_words, floor_share, knows_room_size, room_spaces
 from app.services.room_cart import picks_for_design
@@ -163,6 +170,15 @@ def _alongside(
     return [(role, pid) for pid, role in found.items()][:MAX_ALONGSIDE]
 
 
+MEASURE_FIT = "measure_fit"
+
+
+def _designing(room: RoomProjectState | None) -> bool:
+    """Whether a room is being designed or bought, whose screen a fit check
+    of one of its pieces must not replace."""
+    return room is not None and bool(room.in_cart or room.bundle_items or room.pieces)
+
+
 def measure_fit_tool(schemas: ToolSchemas) -> ZoryTool[FitArgs]:
     """The facts a design judgement needs, measured - never the judgement.
 
@@ -191,13 +207,20 @@ def measure_fit_tool(schemas: ToolSchemas) -> ZoryTool[FitArgs]:
         room = work.staged.room_project
         geometry = geometry_of(args.size) or (room.geometry if room else None)
         measured = fit_checks(products, room_spaces(geometry))
+        held = in_their_cart(work.staged)
         facts: dict[str, object] = {
-            "products": [product_facts(p, None) for p in products],
+            "products": [
+                product_facts(
+                    p, place_on_list(work.staged, p.product_id), in_cart=held.get(p.product_id)
+                )
+                for p in products
+            ],
             "room_size_known": knows_room_size(geometry),
         }
         if roles:
             facts["already_theirs"] = [
-                {"where": role, **product_facts(p, None)} for role, p in roles
+                {"where": role, **product_facts(p, None, in_cart=held.get(p.product_id))}
+                for role, p in roles
             ]
             taken = floor_share([p for _, p in roles], geometry)
             if taken is not None:
@@ -213,10 +236,21 @@ def measure_fit_tool(schemas: ToolSchemas) -> ZoryTool[FitArgs]:
                 }
                 for c in measured
             ]
+        if len(products) == 1 and not _designing(room):
+            # "Will it fit?" about one product is answered beside its card,
+            # in focus, so the chips under the answer act on the piece the
+            # customer sees (docs/fit-form-plan.md).
+            piece = products[0]
+            known = work.staged.product_interaction.knows(piece.product_id)
+            return ToolOutcome(
+                facts=facts,
+                state=focused(work.staged, piece.product_id) if known else None,
+                payload=ProductShown(product=single_card(piece, work.staged)),
+            )
         return ToolOutcome(facts=facts)
 
     return ZoryTool(
-        name="measure_fit",
+        name=MEASURE_FIT,
         description=(
             "Measure pieces for a design judgement: each against their walls and doorway, "
             "how much floor what they have takes, and the pieces they already have "
@@ -336,10 +370,22 @@ def cross_sell_advice_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             return anchor
         if anchor not in work.staged.product_interaction.selected_product_ids:
             return ToolOutcome(status=ToolStatus.REFUSED, code="not_a_finished_pick")
+        # Its grid of kinds is on screen and they asked again: the kinds it
+        # offered were turned down, so the new plan names others (known issue 46).
+        offered = kinds_already_offered(work.staged, anchor)
+        if offered and all(item.kind in offered for item in args.kinds):
+            return ToolOutcome(
+                status=ToolStatus.REFUSED,
+                code="kinds_already_shown",
+                facts={
+                    "already_shown": list(offered),
+                    "choose": "other stocked kinds that go with the piece",
+                },
+            )
         plans: list[CrossSellKindPlan] = []
         applied: list[dict[str, Any]] = []
         for item in args.kinds:
-            if any(plan.kind == item.kind for plan in plans):
+            if item.kind in offered or any(plan.kind == item.kind for plan in plans):
                 continue
             kept, looks_known = await _stocked_lean(services, context, item)
             plans.append(kept)
@@ -367,6 +413,7 @@ def cross_sell_advice_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             services.cross_sell_plans is not None
             and picks == (anchor,)
             and plain_shopper(work.staged)
+            and not offered
         ):
             # Planned for the piece on its own: the next shopper who picks it
             # alone is shown the same plan without asking again.
@@ -376,6 +423,7 @@ def cross_sell_advice_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             facts={
                 **({"goes_with": piece[0].name_english} if piece else {}),
                 "kinds": applied,
+                **({"left_out_already_shown": list(offered)} if offered else {}),
                 "why": args.why,
                 "reply_by": "salman",
             },
@@ -905,12 +953,50 @@ class _OneOrMoreRevisions(ToolArgs):
         return data
 
 
+CUSTOMER_ROOM_CHANGES = frozenset(
+    {
+        "swap_room_piece",
+        "accept_over_budget",
+        "decline_over_budget",
+        "add_to_room",
+        "change_room",
+        "remove_room_piece",
+        "set_room_piece",
+    }
+)
+"""Changes to a room the customer asked for. After one is applied in a turn,
+the room is as they chose it: Nora's own round of putting pieces right is for
+a room she built, never for their choice (2026-12-30: a table they chose with
+Use this was replaced by another)."""
+
+
+def _customer_changed_the_room(work: TurnWork) -> bool:
+    return any(
+        r.tool in CUSTOMER_ROOM_CHANGES
+        and r.status is ToolStatus.OK
+        and (r.facts.get("committed") is True or r.tool == "decline_over_budget")
+        for r in work.records
+    )
+
+
 def revise_piece_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
     async def revise(args: Any, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
         room = work.staged.room_project
         if room is None or not room.bundle_items:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_room")
+        if _customer_changed_the_room(work):
+            return ToolOutcome(
+                status=ToolStatus.REFUSED,
+                code="their_choice_stands",
+                facts={
+                    "why": (
+                        "the customer's own change to the room was applied this turn: every "
+                        "piece stays as it is. Reply now; anything you would change, offer in "
+                        "words for their next message."
+                    )
+                },
+            )
         try:
             overview = await services.capabilities.overview(context.retailer)
         except IntegrationUnavailableError:
@@ -1213,15 +1299,15 @@ def accept_over_budget_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
                 work.staged, context.retailer, offer.chosen_product_id, allow_over_budget=True
             )
         else:
-            shown = work.staged.product_interaction.presented_product_ids
-            if offer.chosen_product_id not in shown:
-                return ToolOutcome(status=ToolStatus.REFUSED, code="options_expired")
+            # The product they were asked about, whatever list is on screen by
+            # now: cheaper options shown beside the question never change it.
             outcome = await services.rooms.swap(
                 work.staged,
                 context.retailer,
                 offer.bundle_ordinal,
-                shown.index(offer.chosen_product_id) + 1,
+                None,
                 allow_over_budget=True,
+                held_product_id=offer.chosen_product_id,
             )
         done = room_outcome(outcome)
         if outcome.committed:
@@ -1244,11 +1330,20 @@ def decline_over_budget_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
     async def decline(args: NoArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
         if work.staged.swap_budget_offer is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_offer_to_decline")
-        return ToolOutcome(state=work.staged.model_copy(update={"swap_budget_offer": None}))
+        # The room as it was, on screen again with its chips; that piece's
+        # options are done with (docs/room-swap-plan.md).
+        declined = work.staged.model_copy(update={"swap_budget_offer": None, "room_swap": None})
+        current = await context.services.rooms.current(declined, context.retailer)
+        if current is None:
+            return ToolOutcome(state=declined)
+        return replace(room_outcome(current), state=declined)
 
     return ZoryTool(
         name="decline_over_budget",
-        description="They said no to going over the budget: the room stays as it is.",
+        description=(
+            "They said no to going over the budget: the room stays as it is, shown again "
+            "with its chips."
+        ),
         args=NoArgs,
         owners=DESIGNERS,
         handler=decline,
@@ -1390,8 +1485,9 @@ def room_additions_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
             "The kinds the store stocks that could finish the room - those the room guide "
             "often puts in such a room and those reviewed to go with its pieces first, "
             "including kinds it already has (in_room: how many) - with whether each fits "
-            "the budget left and comes in the room's colours. You choose which would "
-            "finish this room best; show one with search_products, then add_to_room."
+            "the budget left and comes in the room's colours. On Add finishing pieces, ask "
+            "which kind - the kinds the room holds none of as choices - then show the one "
+            "they choose with search_products, and add_to_room on their word."
         ),
         args=NoArgs,
         owners=DESIGNERS,

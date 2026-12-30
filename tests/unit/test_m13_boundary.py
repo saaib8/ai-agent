@@ -306,6 +306,9 @@ def test_the_request_asks_for_nothing_that_does_not_exist_yet() -> None:
         # Sara's product form's answers: keys it offered, numbers in its boxes
         # and the shopper's own words (docs/product-form-plan.md).
         "product_form_action",
+        # Nora's fit form's answers: a room key it offered, two sizes in metres
+        # and the shopper's own words (docs/fit-form-plan.md).
+        "fit_form_action",
         # Asks for the turn's facts for the backend's saved-chat analytics: a
         # yes or no, never an identity, and the backend strips the facts.
         "include_facts",

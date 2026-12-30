@@ -12,13 +12,16 @@ interface RoomFormCardProps {
   onSubmit: (answer: RoomFormAction, summary: string) => void
 }
 
-/** The room form beneath Nora's reply: budget (required), size, colours and
- *  style - chips plus a box to type (docs/room-form-plan.md). */
+/** The room form beneath Nora's reply: budget (required), the room's
+ *  dimensions (length × width, no chips), how many sit there and what it is
+ *  for (where the room asks them), colours and style - chips plus a box to
+ *  type - and a box for anything else (docs/room-one-form-plan.md). */
 export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormCardProps) {
   const words = labels ?? ENGLISH
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [sides, setSides] = useState<{ length: string; width: string }>({ length: '', width: '' })
+  const [note, setNote] = useState('')
   const [needBudget, setNeedBudget] = useState(!!form.budget_missing)
   const [sent, setSent] = useState<string | null>(null)
   const disabled = !active || busy || sent !== null
@@ -33,8 +36,6 @@ export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormC
       return { ...current, [question.kind]: next }
     })
     if (question.kind === 'budget') setNeedBudget(false)
-    // A size chip and the size boxes are one answer: the newest wins.
-    if (question.kind === 'size') setSides({ length: '', width: '' })
   }
 
   const submit = () => {
@@ -51,20 +52,19 @@ export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormC
       form: form.number,
       budget,
       budget_text: budget ? null : budgetText,
-      size: picked.size?.[0] ?? null,
-      length_m: picked.size?.[0] || !sized ? null : length,
-      width_m: picked.size?.[0] || !sized ? null : width,
+      length_m: sized ? length : null,
+      width_m: sized ? width : null,
       colours: picked.colours ?? [],
       styles: picked.style ?? [],
       look_text: typed.style?.trim() || null,
+      seats: picked.seats?.[0] ?? null,
+      purpose: picked.purpose?.[0] ?? null,
+      note: note.trim() || null,
     }
     const parts = form.questions.map((q) => {
       const labelsOf = (picked[q.kind] ?? []).map((k) => q.choices.find((c) => c.key === k)?.label ?? k)
       const text = typed[q.kind]?.trim()
-      const size =
-        q.kind === 'size' && sized && !picked.size?.[0] && q.dimensions
-          ? [`${length} × ${width} ${q.dimensions.unit}`]
-          : []
+      const size = q.dimensions && sized ? [`${length} × ${width} ${q.dimensions.unit}`] : []
       return { kind: q.kind, said: [...labelsOf, ...size, ...(text ? [text] : [])] }
     })
     // Only about the form's own questions: a blank size and look are left to
@@ -73,7 +73,8 @@ export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormC
     const asked = parts.some((p) => p.kind !== 'budget')
     const summary = [
       ...parts.flatMap((p) => p.said),
-      ...(asked && !lookOrSize ? [words.room_form_no_preference] : []),
+      ...(note.trim() ? [note.trim()] : []),
+      ...(asked && !lookOrSize && !note.trim() ? [words.room_form_no_preference] : []),
     ].join(' · ')
     setSent(summary || words.room_form_no_preference)
     onSubmit(answer, summary || words.room_form_no_preference)
@@ -110,51 +111,59 @@ export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormC
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {question.choices.map((choice) => {
-                const on = chosen.includes(choice.key)
-                return (
-                  <button
-                    key={choice.key}
-                    onClick={() => toggle(question, choice.key)}
-                    disabled={disabled}
-                    aria-pressed={on}
-                    className={
-                      'max-w-full rounded-full border px-3 py-1 text-start text-[13px] font-medium leading-snug transition focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/30 disabled:cursor-not-allowed ' +
-                      (on
-                        ? 'border-clay bg-clay text-white'
-                        : 'border-line bg-surface text-ink/80 hover:border-clay/50 hover:text-ink disabled:opacity-60')
-                    }
-                  >
-                    {choice.label}
-                  </button>
-                )
-              })}
-            </div>
+            {question.choices.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {question.choices.map((choice) => {
+                  const on = chosen.includes(choice.key)
+                  return (
+                    <button
+                      key={choice.key}
+                      onClick={() => toggle(question, choice.key)}
+                      disabled={disabled}
+                      aria-pressed={on}
+                      className={
+                        'max-w-full rounded-full border px-3 py-1 text-start text-[13px] font-medium leading-snug transition focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/30 disabled:cursor-not-allowed ' +
+                        (on
+                          ? 'border-clay bg-clay text-white'
+                          : 'border-line bg-surface text-ink/80 hover:border-clay/50 hover:text-ink disabled:opacity-60')
+                      }
+                    >
+                      {choice.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             {question.dimensions && (
-              <div className="flex flex-wrap gap-3">
-                {(['length', 'width'] as const).map((side) => (
-                  <label key={side} className="flex flex-col gap-1 text-xs text-muted">
-                    {side === 'length' ? question.dimensions!.length_label : question.dimensions!.width_label}
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step={Number(question.dimensions!.step)}
-                        min={Number(question.dimensions!.minimum)}
-                        max={Number(question.dimensions!.maximum)}
-                        value={sides[side]}
-                        onChange={(event) => {
-                          setSides((current) => ({ ...current, [side]: event.target.value }))
-                          setPicked((current) => ({ ...current, size: [] }))
-                        }}
-                        disabled={disabled}
-                        className="w-24 rounded-xl border border-line bg-canvas/60 px-3 py-1.5 text-sm text-ink focus:border-clay/50 focus:outline-none disabled:opacity-60"
-                      />
-                      <span className="text-sm text-muted">{question.dimensions!.unit}</span>
-                    </div>
-                  </label>
+              // One field, the room's dimensions: length × width, in metres.
+              <div className="flex items-center gap-2">
+                {(['length', 'width'] as const).map((side, index) => (
+                  <div key={side} className="flex items-center gap-2">
+                    {index > 0 && (
+                      <span className="text-sm text-muted" aria-hidden="true">
+                        ×
+                      </span>
+                    )}
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step={Number(question.dimensions!.step)}
+                      min={Number(question.dimensions!.minimum)}
+                      max={Number(question.dimensions!.maximum)}
+                      value={sides[side]}
+                      placeholder={
+                        side === 'length' ? question.dimensions!.length_label : question.dimensions!.width_label
+                      }
+                      aria-label={
+                        side === 'length' ? question.dimensions!.length_label : question.dimensions!.width_label
+                      }
+                      onChange={(event) => setSides((current) => ({ ...current, [side]: event.target.value }))}
+                      disabled={disabled}
+                      className="w-24 rounded-xl border border-line bg-canvas/60 px-3 py-1.5 text-sm text-ink focus:border-clay/50 focus:outline-none disabled:opacity-60"
+                    />
+                  </div>
                 ))}
+                <span className="text-sm text-muted">{question.dimensions!.unit}</span>
               </div>
             )}
             {question.placeholder && (
@@ -175,6 +184,18 @@ export function RoomFormCard({ form, labels, active, busy, onSubmit }: RoomFormC
           </div>
         )
       })}
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted">{form.note_label}</span>
+        <textarea
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          disabled={disabled}
+          maxLength={200}
+          rows={2}
+          placeholder={form.note_placeholder}
+          className="w-full rounded-xl border border-line bg-canvas/60 px-3 py-1.5 text-sm text-ink placeholder:text-muted focus:border-clay/50 focus:outline-none disabled:opacity-60"
+        />
+      </label>
       <div className="pt-0.5">
         <button
           onClick={submit}

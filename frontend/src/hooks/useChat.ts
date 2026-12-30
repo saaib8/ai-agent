@@ -26,6 +26,7 @@ import type {
   RenderView,
   ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   RoomPhotoResponse,
   SearchAction,
 } from '../api/types'
@@ -70,6 +71,8 @@ export interface SendOptions {
   roomForm?: RoomFormAction
   /** Sara's product form's answers. */
   productForm?: ProductFormAction
+  /** Nora's fit form's answers. */
+  fitForm?: FitFormAction
   rejected?: RejectedRef
   /** A photo sent with the message - the message may then be empty. */
   photo?: File
@@ -281,6 +284,7 @@ export function useChat(): UseChat {
           ...(opts?.product ? { product_action: opts.product } : {}),
           ...(opts?.roomForm ? { room_form_action: opts.roomForm } : {}),
           ...(opts?.productForm ? { product_form_action: opts.productForm } : {}),
+          ...(opts?.fitForm ? { fit_form_action: opts.fitForm } : {}),
           ...(photoB64 ? { photo: photoB64 } : {}),
         },
         setWorking,

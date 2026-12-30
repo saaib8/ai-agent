@@ -221,12 +221,13 @@ def render_reply(
         render(reply.follow_up_question, table) if reply.follow_up_question else (None, ())
     )
     broken = [*unknown, *missing]
-    choices = []
-    for choice in reply.choices:
-        label, a = render(choice.label, table)
-        value, b = render(choice.value, table)
-        broken.extend((*a, *b))
-        choices.append({"label": label, "value": value})
+    chips: dict[str, list[dict[str, str]]] = {"choices": [], "card_actions": []}
+    for field, written in (("choices", reply.choices), ("card_actions", reply.card_actions)):
+        for choice in written:
+            label, a = render(choice.label, table)
+            value, b = render(choice.value, table)
+            broken.extend((*a, *b))
+            chips[field].append({"label": label, "value": value})
     rules = [f"{{{key}}} names no figure: use a key from figures" for key in dict.fromkeys(broken)]
     try:
         written_reply = RespondArgs.model_validate(
@@ -234,7 +235,7 @@ def render_reply(
                 **reply.model_dump(),
                 "message": message,
                 "follow_up_question": question,
-                "choices": choices,
+                **chips,
             }
         )
     except ValidationError as exc:

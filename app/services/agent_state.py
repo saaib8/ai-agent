@@ -76,6 +76,7 @@ from app.schemas.agent_updates import (
 )
 from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placement
 from app.schemas.discovery import ProductSearchRequest
+from app.schemas.fit_form import FitFormRecord
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
 from app.schemas.orders import (
     AddressSent,
@@ -120,6 +121,7 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         room_form=state.room_form,
         order_support=state.order_support,
         product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -216,6 +218,7 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         room_form=state.room_form,
         order_support=state.order_support,
         product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -331,6 +334,7 @@ def remember_measurements(state: AgentStateV1, *, save_budget: bool = True) -> A
         room_form=state.room_form,
         order_support=state.order_support,
         product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
         signals=state.signals,
         streaks=state.streaks,
@@ -833,10 +837,13 @@ def _room(
             else _merged_geometry(base.geometry, update.geometry)
         ),
         budget=None if update.clear_budget else (update.budget or base.budget),
+        # How many sit there belongs to the room it was given for, as its
+        # purpose does: another room asks it again (docs/room-one-form-plan.md).
         regular_seating_count=(
             None
             if update.clear_regular_seating_count
-            else (update.regular_seating_count or base.regular_seating_count)
+            else update.regular_seating_count
+            or (None if _another_room(base, update) else base.regular_seating_count)
         ),
         design_preferences=apply_items(base.design_preferences, update.design_preferences),
         layout=_merged_layout(base, update),
@@ -1493,6 +1500,12 @@ def record_product_form(state: AgentStateV1, record: ProductFormRecord) -> Agent
     """The product form just shown, replacing the one before: what a tap on it
     may name (docs/product-form-plan.md)."""
     return state.model_copy(update={"product_form": record})
+
+
+def record_fit_form(state: AgentStateV1, record: FitFormRecord) -> AgentStateV1:
+    """The fit form just shown, replacing the one before: the product it checks
+    and the rooms a tap on it may name (docs/fit-form-plan.md)."""
+    return state.model_copy(update={"fit_form": record})
 
 
 def record_room_form(state: AgentStateV1, record: RoomFormRecord) -> AgentStateV1:

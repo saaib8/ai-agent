@@ -11,9 +11,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from pydantic import BaseModel
+
 from app.agents.operations.rooms import open_room_options
 from app.agents.payloads import (
     ComparisonShown,
+    FitFormShown,
     GridChip,
     KnowledgeShown,
     OptionsShown,
@@ -31,13 +34,21 @@ from app.agents.payloads import (
 )
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.schemas.agent_state import AgentStateV1
+from app.schemas.bundle_action import AddRoomToCartAction, FinishingTouchesAction, RoomDoneAction
+from app.schemas.bundle_presentation import GroundedBundlePresentation
 from app.schemas.chat import ChatPresentation
 from app.schemas.language import ReplyLanguage
 from app.schemas.orders import ORDER_TOOLS, PROVE_IT_FIRST, WAYS_IN, ShopperIdentity
 from app.schemas.product_action import CompanionAction
 from app.schemas.reply_choice import ReplyChoice
+from app.schemas.search_action import (
+    DifferentOptionsAction,
+    MoreOptionsAction,
+    SearchActionRequest,
+)
 from app.schemas.text_choice import TextReplyChoice
 from app.services.agent_state import room_key
+from app.services.bundle_cards import group_bundle_cards
 from app.services.card_labels import card_labels
 from app.services.media_wording import ARABIC_ROOMS
 from app.services.order_words import (
@@ -120,8 +131,35 @@ def shows_a_screen(record: ToolRecord) -> bool:
         record.status is ToolStatus.OK
         and record.payload is not None
         and not isinstance(
-            record.payload, SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown
+            record.payload,
+            SupportShown | KnowledgeShown | RoomFormShown | ProductFormShown | FitFormShown,
         )
+    )
+
+
+def keeps_the_screen(show: str | None, work: TurnWork) -> bool:
+    """Whether a reply's "unchanged" holds the screen as it was. A grid of kinds
+    (`what_goes_with`, built from Nora's plan) is never a draft for the reply to
+    hold back (CLAUDE.md 10.3), and neither are a room piece's options the
+    customer asked to see - a reply offering them needs them on screen
+    (docs/room-swap-plan.md): with one this turn, it is shown whatever the
+    reply chose."""
+    return show == "unchanged" and _always_shown(work) is None
+
+
+def _always_shown(work: TurnWork) -> SearchShown | OptionsShown | None:
+    """The turn's last grid of kinds or room piece options, if it made one."""
+    return next(
+        (
+            r.payload
+            for r in reversed(work.records)
+            if shows_a_screen(r)
+            and (
+                (isinstance(r.payload, SearchShown) and r.payload.kind_cards)
+                or isinstance(r.payload, OptionsShown)
+            )
+        ),
+        None,
     )
 
 
@@ -152,6 +190,19 @@ def _kinds_offered(work: TurnWork) -> dict[str, CompanionAction]:
                 if isinstance(words, str) and words:
                     offered[_chip_key(words)] = action
     return offered
+
+
+def _search_buttons() -> dict[str, SearchActionRequest]:
+    """The two answers to "more like these, or something different?", by their
+    words in either language: a chip worded exactly as one is that button, so
+    a tap is the fixed command - the next page, or what_could_change - rather
+    than words to be read (docs/follow-up-questions-plan.md)."""
+    buttons: dict[str, SearchActionRequest] = {}
+    for language in ReplyLanguage:
+        labels = card_labels(language)
+        buttons[_chip_key(labels.show_similar)] = MoreOptionsAction()
+        buttons[_chip_key(labels.show_different)] = DifferentOptionsAction()
+    return buttons
 
 
 def presentation(
@@ -191,8 +242,11 @@ def presentation(
     ]
     candidates = chosen or [p for p in screens if not any(p is d for d in drafts)]
     # "unchanged": the agent judged this turn's results wrong to show - they
-    # were drafts, and the screen stays as the customer last saw it.
-    screen = candidates[-1] if candidates and show != "unchanged" else None
+    # were drafts, and the screen stays as the customer last saw it. A grid of
+    # kinds is never one of them.
+    screen: BaseModel | None = candidates[-1] if candidates else None
+    if show == "unchanged":
+        screen = None if keeps_the_screen(show, work) else _always_shown(work)
     # The store's contacts: asked for, or beside an order change the agent
     # could not make here.
     support = next(
@@ -205,6 +259,7 @@ def presentation(
     )
     form = next((p for p in reversed(shown) if isinstance(p, RoomFormShown)), None)
     product_form = next((p for p in reversed(shown) if isinstance(p, ProductFormShown)), None)
+    fit_form = next((p for p in reversed(shown) if isinstance(p, FitFormShown)), None)
     pieces = next(
         (
             r.beside
@@ -215,6 +270,7 @@ def presentation(
     )
     fields: dict[str, object] = {}
     beside_grid: tuple[GridChip, ...] = ()
+    beside_room: tuple[ReplyChoice, ...] = ()
     match screen:
         case SearchShown(
             grounding=grounding,
@@ -236,10 +292,6 @@ def presentation(
             )
             if shown_first is not None and shown_first < len(grounding.products):
                 fields["shown_first"] = shown_first
-            if shown_first is not None and not kind_cards:
-                # A chat search: once every card shows, the two ways on.
-                fields["different_options"] = True
-                fields["similar_options"] = grounding.eligible_count > len(grounding.products)
         case OptionsShown(products=products, shown_first=shown_first) if products:
             piece = open_room_options(state)
             fields.update(
@@ -260,11 +312,16 @@ def presentation(
         case ComparisonShown(comparison=comparison):
             fields.update(comparison=comparison)
         case RoomShown(room=room):
+            room = _tagged_in_cart(room, state)
             fields.update(room=room, room_in_cart=room_in_cart(state) is not None)
+            # A reply that asks its own question - which piece to swap - keeps
+            # the chips that answer it.
+            beside_room = () if asks else _room_chips(room, state, language)
         case SeatingShown(solution=solution):
             fields.update(seating_bundles=present_seating_solution(solution))
-        case RenderShown(render=render):
+        case RenderShown(render=render, chips=picture_chips):
             fields.update(render=render)
+            beside_grid = picture_chips
         case OrderShown(order=order):
             fields.update(order=order)
         case _:
@@ -275,6 +332,9 @@ def presentation(
     if product_form is not None:
         # Sara's product form, beneath her reply, whatever else it shows.
         fields["product_form"] = product_form.form
+    if fit_form is not None:
+        # Nora's fit form, beneath her reply, whatever else it shows.
+        fields["fit_form"] = fit_form.form
     if pieces is not None:
         fields["photo_pieces"] = pieces.photo
     if support is not None:
@@ -366,10 +426,18 @@ def presentation(
         # ("WhatsApp", "Email") would only repeat one of them.
         choices = ()
     kinds = _kinds_offered(work)
-    if fields.get("kind_cards"):
+    if fields.get("kind_cards") or beside_grid:
         # Beside a grid of kinds code draws the chips (CLAUDE.md 10.3): the
         # cards are the kinds, so a chip the reply wrote would only repeat one.
+        # Beside a picture of a piece in the cart too: a chip the reply wrote
+        # could offer to add it again.
         fields["choices"] = _grid_choices(beside_grid, language)
+        built = ChatPresentation.model_validate(fields)
+        return None if built.is_empty() else built
+    if beside_room or (not asks and _room_went_in(work, state)):
+        # Beside a designed room, and after it goes into the cart, code draws
+        # the next steps (docs/room-one-form-plan.md), in place of the reply's.
+        fields["choices"] = beside_room or _after_room_in_cart(language)
         built = ChatPresentation.model_validate(fields)
         return None if built.is_empty() else built
     more = _more_in_stock(work, state, language)
@@ -393,31 +461,121 @@ def presentation(
             for label, value in order_action_chips(screen.order, language, leave_out=made)
         )
         return ChatPresentation.model_validate(fields)
+    searches = _search_buttons() if state.active_search is not None else {}
     fields["choices"] = tuple(
-        ReplyChoice(label=c.label, value=c.value, product_action=kinds.get(_chip_key(c.label)))
+        ReplyChoice(
+            label=c.label,
+            value=c.value,
+            product_action=kinds.get(_chip_key(c.label)),
+            search_action=None if _chip_key(c.label) in kinds else searches.get(_chip_key(c.label)),
+        )
         for c in choices
     )
     built = ChatPresentation.model_validate(fields)
     return None if built.is_empty() else built
 
 
+def _tagged_in_cart(
+    room: GroundedBundlePresentation, state: AgentStateV1
+) -> GroundedBundlePresentation:
+    """The room with each piece their cart already holds tagged - the sofa it is
+    designed around. The cards run in the room's own order (`group_bundle_cards`),
+    so the nth card is the nth group; a room whose cards do not line up with
+    the room on record is left untagged."""
+    project = state.room_project
+    cart = set(state.product_interaction.selected_product_ids)
+    if project is None or project.in_cart or not cart:
+        return room
+    groups = group_bundle_cards(project.bundle_items)
+    if len(groups) != len(room.items):
+        return room
+    items = tuple(
+        item.model_copy(update={"in_cart": True}) if group.product_id in cart else item
+        for item, group in zip(room.items, groups, strict=True)
+    )
+    return room.model_copy(update={"items": items})
+
+
+def _room_chips(
+    room: GroundedBundlePresentation, state: AgentStateV1, language: ReplyLanguage
+) -> tuple[ReplyChoice, ...]:
+    """The chips beside a designed room not yet in the cart: Swap a product,
+    Add finishing pieces - even with its budget used - and Add remaining
+    products when a piece of it is already in the cart, else Add the room to
+    my cart. None while a held change or a room over its budget waits on the
+    customer's answer: the reply's own question stands."""
+    if room_in_cart(state) is not None or state.swap_budget_offer is not None:
+        return ()
+    if not room.items or room.totals.within_budget is False:
+        return ()
+    labels = card_labels(language)
+    some_in_cart = any(item.in_cart for item in room.items)
+    add_label, add_said = (
+        (labels.add_remaining_products, labels.say_add_remaining_products)
+        if some_in_cart
+        else (labels.add_room_to_my_cart, labels.say_add_room_to_my_cart)
+    )
+    return (
+        ReplyChoice(label=labels.swap_a_product, value=labels.say_swap_a_product),
+        ReplyChoice(
+            label=labels.add_finishing_pieces,
+            value=labels.say_add_finishing_pieces,
+            bundle_action=FinishingTouchesAction(),
+        ),
+        ReplyChoice(label=add_label, value=add_said, bundle_action=AddRoomToCartAction()),
+    )
+
+
+def _room_went_in(work: TurnWork, state: AgentStateV1) -> bool:
+    """The room went into the cart whole this turn, and nothing was shown
+    after. A room the store took only part of is the reply's to answer - what
+    is missing and the closest match - so its chips stand."""
+    if room_in_cart(state) is None:
+        return False
+    last_add = max(
+        (
+            n
+            for n, r in enumerate(work.records)
+            if r.tool == "add_room_to_cart" and r.status is ToolStatus.OK
+        ),
+        default=None,
+    )
+    if last_add is None or work.records[last_add].facts.get("refused_by_store"):
+        return False
+    return not any(shows_a_screen(r) for r in work.records[last_add + 1 :])
+
+
+def _after_room_in_cart(language: ReplyLanguage) -> tuple[ReplyChoice, ...]:
+    """After the room goes into the cart: their cart, and the next room."""
+    labels = card_labels(language)
+    return (
+        ReplyChoice(label=labels.go_to_my_cart, value=labels.say_go_to_my_cart),
+        ReplyChoice(
+            label=labels.design_another_room,
+            value=labels.say_design_another_room,
+            bundle_action=RoomDoneAction(),
+        ),
+    )
+
+
 def _grid_choices(chips: Sequence[GridChip], language: ReplyLanguage) -> tuple[ReplyChoice, ...]:
     labels = card_labels(language)
     choices = []
     for chip in chips:
-        if chip.offers == "another_of_its_kind":
-            label, said = labels.another_kind, labels.say_another_kind
-        elif chip.offers == "a_room":
-            label, said = labels.design_a_room, labels.say_design_a_room
+        if chip.offers == "a_room":
+            label, said = labels.design_my_room, labels.say_design_a_room
         elif chip.offers == "visualize":
-            if chip.room is not None:
-                label, said = labels.visualize_named_room, labels.say_visualize_named_room
-            else:
-                label, said = labels.visualize_cart, labels.say_visualize_cart
+            label, said = labels.visualize_piece, labels.say_visualize_piece
+        elif chip.offers == "shop_another":
+            label, said = labels.shop_another_product, labels.say_shop_another_product
+        elif chip.offers == "cart":
+            label, said = labels.go_to_my_cart, labels.say_go_to_my_cart
+        elif chip.offers == "matching":
+            label, said = labels.explore_matching_items, labels.say_what_goes_with
         elif chip.room is not None:
-            label, said = labels.design_named_room, labels.say_design_named_room
+            label, said = labels.design_my_room, labels.say_design_named_room
         else:
-            label, said = labels.design_room_around, labels.say_design_room_around
+            label, said = labels.design_my_room, labels.say_design_room_around
         name = chip.name_ar if language is ReplyLanguage.AR and chip.name_ar else chip.name
         room = _room_words(chip.room, language)
         choices.append(

@@ -1,9 +1,12 @@
-"""Building the room form and reading its answers back (docs/room-form-plan.md).
+"""Building the room form and reading its answers back (docs/room-one-form-plan.md).
 
-The form asks what every room shares - the budget (required), the room's size
-and its look - leaving off what is already known. Its chips are fixed amounts
-and sizes from settings and the looks this store stocks for the room's main
-piece; nothing is worked out from the store's prices. Answers come back as
+The form asks everything a room needs - the budget (required), the room's
+size, how many usually sit there and what it is for where the room asks them
+(`room_pieces_v1.yaml` `form`), its look, and a box for anything else -
+leaving off what is already known. The size is the room's length and width in
+two number boxes, with no chips. Its chips are fixed amounts from settings, the
+reviewed seats and purposes, and the looks this store stocks for
+the room's main piece; nothing is worked out from the store's prices. Answers come back as
 keys the form offered, or the shopper's own words: a key it did not offer is
 ignored, a figure is read only where it can be read without guessing, and
 anything else is handed to Nora as their words.
@@ -35,12 +38,16 @@ from app.schemas.room_form import (
     RoomFormQuestion,
     RoomFormRecord,
 )
+from app.services.card_labels import card_labels
 from app.services.product_display import ProductDisplayWords, price_words
 from app.taxonomy.attributes import AttributeFamily
+from app.taxonomy.rooms import RoomFormAsks
 
-_SIZES = ("small", "medium", "large")
+NOTHING_MORE = RoomFormAsks()
+"""A room that asks neither seats nor a purpose."""
 
-_TIMES = "\u00d7"
+_PURPOSES = ("family", "hosting", "reading", "children")
+
 """The multiplication sign, as in "3 \u00d7 3 m"."""
 _FIGURE = re.compile(r"\d[\d,.]*\s*[kK]?")
 
@@ -53,8 +60,13 @@ class FormKnown:
 
     budget: bool = False
     size: bool = False
+    seats: bool = False
+    purpose: bool = False
     colours: bool = False
     styles: bool = False
+    look_from_pick: bool = False
+    """A piece in their cart sets the room's look (the sofa it is designed
+    around): colours and style are left off, but never counted as answered."""
 
 
 def build_room_form(
@@ -67,14 +79,17 @@ def build_room_form(
     overview: CatalogOverview,
     main_kinds: Sequence[str],
     known: FormKnown,
+    asks: RoomFormAsks = NOTHING_MORE,
     budget_missing: bool = False,
+    room: str | None = None,
 ) -> tuple[RoomForm, RoomFormRecord] | None:
-    """The form for what is still unknown, and its record - or None when the
-    budget, the size, the colours and the style are all known already."""
+    """The form for what is still unknown, and its record - or None when
+    everything it would ask is known already."""
     currency = overview.currency
     questions: list[RoomFormQuestion] = []
     budgets: dict[str, Decimal] = {}
-    sizes: dict[str, Decimal] = {}
+    seats: dict[str, int] = {}
+    purposes: dict[str, str] = {}
     colours: tuple[str, ...] = ()
     style_keys: tuple[str, ...] = ()
     if not known.budget:
@@ -97,24 +112,11 @@ def build_room_form(
             )
         )
     if not known.size:
-        sides = (settings.small_room_cm, settings.medium_room_cm, settings.large_room_cm)
-        worded = (
-            labels.room_form_size_small,
-            labels.room_form_size_medium,
-            labels.room_form_size_large,
-        )
-        for key, side in zip(_SIZES, sides, strict=True):
-            sizes[key] = Decimal(side)
+        # One question, the room's dimensions: length and width, no size chips.
         questions.append(
             RoomFormQuestion(
                 kind="size",
                 label=labels.room_form_size,
-                choices=tuple(
-                    RoomFormChoice(
-                        key=key, label=template.replace("{size}", _square(side, language))
-                    )
-                    for key, side, template in zip(_SIZES, sides, worded, strict=True)
-                ),
                 dimensions=RoomFormDimensions(
                     length_label=labels.room_form_length,
                     width_label=labels.room_form_width,
@@ -122,7 +124,30 @@ def build_room_form(
                 ),
             )
         )
-    if not known.colours:
+    if asks.seats and not known.seats:
+        seats = dict(asks.seats)
+        questions.append(
+            RoomFormQuestion(
+                kind="seats",
+                label=labels.room_form_seats,
+                choices=tuple(
+                    RoomFormChoice(key=key, label=key.replace("-", "\u2013")) for key in seats
+                ),
+            )
+        )
+    if asks.purpose and not known.purpose:
+        english = card_labels(ReplyLanguage.EN)
+        purposes = {key: _purpose(english, key) for key in _PURPOSES}
+        questions.append(
+            RoomFormQuestion(
+                kind="purpose",
+                label=labels.room_form_purpose,
+                choices=tuple(
+                    RoomFormChoice(key=key, label=_purpose(labels, key)) for key in _PURPOSES
+                ),
+            )
+        )
+    if not (known.colours or known.look_from_pick):
         colours = _stocked(overview, main_kinds, settings.max_looks, "colours")
         if colours:
             questions.append(
@@ -138,7 +163,7 @@ def build_room_form(
                     max_choices=min(MAX_COLOURS_CHOSEN, len(colours)),
                 )
             )
-    if not known.styles:
+    if not (known.styles or known.look_from_pick):
         styles = _stocked(overview, main_kinds, settings.max_looks, "styles")
         style_keys = (*styles, YOU_DECIDE)
         questions.append(
@@ -163,15 +188,19 @@ def build_room_form(
     form = RoomForm(
         number=number,
         questions=tuple(questions),
+        note_label=labels.room_form_note,
+        note_placeholder=labels.room_form_note_box,
         submit_label=labels.room_form_submit,
         budget_needed=labels.room_form_budget_needed,
         budget_missing=budget_missing and not known.budget,
     )
     record = RoomFormRecord(
         number=number,
+        room=room,
         currency=currency,
         budgets=budgets,
-        sizes=sizes,
+        seats=seats,
+        purposes=purposes,
         colours=colours,
         styles=style_keys,
         looks_answered=known.colours and known.styles,
@@ -193,6 +222,12 @@ class RoomFormAnswers:
     budget_words: str | None
     """A typed budget that could not be read as one amount."""
     look_words: str | None
+    head_count: int | None = None
+    """How many usually sit there, from the seats chip."""
+    purpose: str | None = None
+    """What the room is mostly for, from the purpose chip, in words."""
+    note: str | None = None
+    """Anything else they typed, their own words."""
 
     @property
     def budget_missing(self) -> bool:
@@ -217,9 +252,9 @@ def read_room_form(record: RoomFormRecord, action: RoomFormAction) -> RoomFormAn
     geometry: RoomGeometry | None = None
     if action.size is not None and action.size in record.sizes:
         side = record.sizes[action.size]
-        geometry = _rectangle(side, side)
+        geometry = rectangle(side, side)
     elif action.length_m is not None and action.width_m is not None:
-        geometry = _rectangle(action.length_m * 100, action.width_m * 100)
+        geometry = rectangle(action.length_m * 100, action.width_m * 100)
     styles = tuple(key for key in action.styles if key in record.styles)
     return RoomFormAnswers(
         budget=budget,
@@ -229,7 +264,19 @@ def read_room_form(record: RoomFormRecord, action: RoomFormAction) -> RoomFormAn
         look_left_to_nora=YOU_DECIDE in styles,
         budget_words=budget_words,
         look_words=action.look_text,
+        head_count=record.seats.get(action.seats) if action.seats else None,
+        purpose=record.purposes.get(action.purpose) if action.purpose else None,
+        note=action.note,
     )
+
+
+def _purpose(labels: CardLabels, key: str) -> str:
+    return {
+        "family": labels.room_form_purpose_family,
+        "hosting": labels.room_form_purpose_hosting,
+        "reading": labels.room_form_purpose_reading,
+        "children": labels.room_form_purpose_children,
+    }[key]
 
 
 def _stocked(
@@ -252,13 +299,6 @@ def _stocked(
     return tuple(stocked[:limit])
 
 
-def _square(side_cm: int, language: ReplyLanguage) -> str:
-    metres = Decimal(side_cm) / 100
-    figure = f"{metres.normalize():f}"
-    unit = "م" if language is ReplyLanguage.AR else "m"
-    return f"{figure} {_TIMES} {figure} {unit}"
-
-
 def _amount(text: str) -> Decimal | None:
     """One amount in what they typed ("8000", "8,000 SAR", "8k"), or None."""
     figures = _FIGURE.findall(text)
@@ -271,7 +311,7 @@ def _amount(text: str) -> Decimal | None:
     return amount if amount > 0 else None
 
 
-def _rectangle(length_cm: Decimal, width_cm: Decimal) -> RoomGeometry:
+def rectangle(length_cm: Decimal, width_cm: Decimal) -> RoomGeometry:
     return RoomGeometry(
         measurements=(
             RoomMeasurement(role=RoomMeasurementRole.ROOM_LENGTH, centimetres=length_cm),

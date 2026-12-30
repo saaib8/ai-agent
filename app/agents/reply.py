@@ -98,7 +98,7 @@ def unsupported_figure(
     )
     if checked is not None:
         return checked
-    for choice in reply.choices:
+    for choice in (*reply.choices, *reply.card_actions):
         violation = check_numeric_policy(
             message=choice.label, follow_up_question=choice.value, allowance=allowance
         )
@@ -132,18 +132,24 @@ def repaired(
     if question is not None and not clean(question):
         question = None
     choices = tuple(c for c in reply.choices if clean(c.label) and clean(c.value))
+    actions = tuple(c for c in reply.card_actions if clean(c.label) and clean(c.value))
     try:
         return RespondArgs(
             message=kept,
             follow_up_question=question,
             choices=choices,
+            card_actions=actions,
             language=reply.language,
             show=reply.show,
         )
     except ValidationError:
         # The question that the choices answered went: they go with it.
         return RespondArgs(
-            message=kept, follow_up_question=question, language=reply.language, show=reply.show
+            message=kept,
+            follow_up_question=question,
+            card_actions=actions,
+            language=reply.language,
+            show=reply.show,
         )
 
 
@@ -178,14 +184,21 @@ def customer_response(reply: RespondArgs) -> CustomerResponse:
     """The reply as the client receives it. Chips that answer no question are
     dropped rather than shown as a dead end, and a reply with a follow-up asks
     it once: the client shows the follow-up apart, so a question the message
-    also asks - the same one in other words - is left out of the message. Only
-    when the follow-up is itself a question: worded as a request ("Choose a
-    colour"), the message's question is the one the choices answer, so it stays."""
+    also asks - the same one in other words - is left out of the message. A
+    message that is nothing but that question keeps it, and the follow-up is
+    dropped instead: the question is asked once, never above itself, and never
+    beside an empty bubble. Only when the follow-up is itself a question: worded
+    as a request ("Choose a colour"), the message's question is the one the
+    choices answer, so it stays."""
     message = _plain(reply.message)
     question = _plain(reply.follow_up_question) if reply.follow_up_question else None
+    if asks_a_question(question):
+        rest = keep_sentences(message, lambda s: not asks_a_question(s))
+        if rest:
+            message = rest
+        else:
+            question = None
     reply = reply.model_copy(update={"follow_up_question": question})
-    if asks_a_question(reply.follow_up_question):
-        message = keep_sentences(message, lambda s: not asks_a_question(s)) or message
     try:
         return CustomerResponse(
             message=message,

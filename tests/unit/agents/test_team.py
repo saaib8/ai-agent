@@ -80,12 +80,23 @@ GOES_WITH = ZoryTool(
     handler=_noted,
 )
 
+
+async def _added(args: NoteArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
+    """A real add puts the product in the cart: product 7, new to it."""
+    interaction = work.staged.product_interaction
+    picks = tuple(dict.fromkeys((*interaction.selected_product_ids, 7)))
+    added = interaction.model_copy(
+        update={"selected_product_ids": picks, "last_added_product_id": 7}
+    )
+    return ToolOutcome(state=work.staged.model_copy(update={"product_interaction": added}))
+
+
 ADD_TO_CART = ZoryTool(
     name="add_to_cart",
     description="add a selected product",
     args=NoteArgs,
     owners=frozenset({SARA}),
-    handler=_noted,
+    handler=_added,
 )
 
 

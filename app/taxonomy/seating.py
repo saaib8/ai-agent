@@ -133,12 +133,24 @@ class SeatingSemantics:
         return self._shown_with.get(subcategory, ())
 
     def shapes(self, subcategory: str | None) -> tuple[tuple[str, str], ...]:
-        """The shapes a shopper asking for this kind chooses between, each with
-        the type it searches - a sofa straight (`sofa`) or corner
-        (`sectional-sofa`) - in the file's order; empty for any other kind."""
+        """The types a shopper asking for this kind chooses one of, each with
+        the type it searches - a sofa straight (`sofa`), sectional
+        (`sectional-sofa`), a single seater or a chaise lounge - in the file's
+        order; empty for any other kind."""
         if subcategory is None:
             return ()
         return self._shapes.get(subcategory, ())
+
+    def shapes_with(self, subcategory: str | None) -> tuple[tuple[str, str], ...]:
+        """The shapes a list of this kind may change to - a sectional sofa's are
+        a sofa's; empty for a single seater or a chaise lounge, which compare
+        with chairs, and for any other kind."""
+        if subcategory is None or not self.seats_several(subcategory):
+            return ()
+        for kind, shapes in self._shapes.items():
+            if subcategory == kind or any(searched == subcategory for _, searched in shapes):
+                return shapes
+        return ()
 
     def __repr__(self) -> str:
         return (
@@ -224,15 +236,16 @@ def load_seating_semantics(
     )
 
 
-SHAPES = ("straight", "corner")
+SHAPES = ("straight", "sectional", "single", "chaise")
 """The shapes a seating kind may be asked in."""
 
 
 def _shapes(
     raw: Any, multi_seat: frozenset[str], source: Path, taxonomy: CommerceTaxonomy | None
 ) -> dict[str, tuple[tuple[str, str], ...]]:
-    """Which shape searches which type, per kind asked about. Each is a type
-    that seats several, and every shape names a different type."""
+    """Which shape searches which type, per kind asked about: at least two
+    known shapes, each naming a different seating type, the first of them one
+    that seats several - the kind's own plain shape."""
     if not isinstance(raw, dict):
         raise TaxonomyConfigurationError(
             detail=f"{source.name}: 'shapes' must map a type to its shapes"
@@ -244,16 +257,17 @@ def _shapes(
                 detail=f"{source.name}: 'shapes' must map a type to shape: type"
             )
         _require_seating(key, source, taxonomy)
-        if set(values) != set(SHAPES):
+        if len(values) < 2 or not set(values) <= set(SHAPES):
             raise TaxonomyConfigurationError(
-                detail=f"{source.name}: 'shapes.{key}' must name exactly {list(SHAPES)}"
+                detail=f"{source.name}: 'shapes.{key}' must name two or more of {list(SHAPES)}"
             )
-        kinds = _type_list(list(values.values()), f"shapes.{key}", source, taxonomy)
-        if len(kinds) != len(SHAPES) or not kinds <= multi_seat:
+        # Each a seating type, none named twice.
+        _type_list(list(values.values()), f"shapes.{key}", source, taxonomy)
+        if next(iter(values.values())) not in multi_seat:
             raise TaxonomyConfigurationError(
-                detail=f"{source.name}: 'shapes.{key}' must name different types that seat several"
+                detail=f"{source.name}: 'shapes.{key}' must start with a type that seats several"
             )
-        shapes[key] = tuple((shape, str(values[shape])) for shape in SHAPES)
+        shapes[key] = tuple((str(shape), str(kind)) for shape, kind in values.items())
     return shapes
 
 

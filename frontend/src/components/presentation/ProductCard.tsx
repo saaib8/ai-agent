@@ -218,7 +218,7 @@ export function ProductCard({
               onClick={() => pick.onPick(product.presented_ordinal ?? product.grounding_ref)}
               className="w-full rounded-lg bg-clay px-3 py-2 text-xs font-semibold text-white transition hover:bg-clay-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/40"
             >
-              {pick.adds ? words.room.addToRoom : `Use this ${pick.role}`}
+              {pick.adds ? words.room.addToRoom : words.room.useThisPiece(product.display?.kind ?? pick.role)}
             </button>
           )}
           {!pick && onMoreLikeThis && product.presented_ordinal != null && (

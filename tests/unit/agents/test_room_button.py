@@ -7,8 +7,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from app.agents.next_chips import room_to_design
 from app.agents.services import AgentServices
-from app.agents.tools.sales import _room_to_design
 from app.schemas.agent_state import (
     AgentStateV1,
     BundleAcquisition,
@@ -75,7 +75,7 @@ def living_room(*pieces: Any, in_cart: bool = False) -> RoomProjectState:
 
 
 def room_button(added: Any, state: AgentStateV1, *in_cart: Any) -> list[tuple[str, str | None]]:
-    chips = _room_to_design(SERVICES, added, added, state, in_cart or (added,))
+    chips = room_to_design(SERVICES, added, added, state, in_cart or (added,))
     return [(c.offers, c.room) for c in chips]
 
 
@@ -182,11 +182,11 @@ def stock(*kinds: str) -> Any:
 
 
 def test_a_room_whose_must_haves_the_store_lacks_is_not_offered() -> None:
-    from app.agents.tools.sales import _room_to_design
+    from app.agents.next_chips import room_to_design
 
     chair = _product(7, subcategory="office-chair")
-    no_desks = _room_to_design(SERVICES, chair, chair, cart(chair), (chair,), stock("office-chair"))
-    with_desks = _room_to_design(
+    no_desks = room_to_design(SERVICES, chair, chair, cart(chair), (chair,), stock("office-chair"))
+    with_desks = room_to_design(
         SERVICES, chair, chair, cart(chair), (chair,), stock("office-chair", "office-table")
     )
 
@@ -216,7 +216,7 @@ def test_what_they_own_is_kept_on_the_room_and_survives_later_notes() -> None:
 
 
 def test_the_brief_lists_the_rooms_this_store_can_and_cannot_design() -> None:
-    from app.agents.views import _rooms_store_can_design
+    from app.agents.views import rooms_store_can_design
     from app.schemas.catalog_overview import CatalogOverview, SubcategoryShelf
 
     def shelf(category: str, kind: str) -> SubcategoryShelf:
@@ -238,7 +238,7 @@ def test_the_brief_lists_the_rooms_this_store_can_and_cannot_design() -> None:
         ),
     )
 
-    can, cannot = _rooms_store_can_design(SERVICES, overview)
+    can, cannot = rooms_store_can_design(SERVICES, overview)
 
     assert can == ("living room", "bedroom", "dining room")
     assert cannot == {"home office": ("office table", "office chair")}

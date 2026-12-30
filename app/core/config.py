@@ -713,11 +713,6 @@ class RoomFormSettings(BaseModel):
 
     budget_amounts: tuple[int, ...] = Field(default=(5000, 10000, 15000, 20000), min_length=1)
     """The budget chips, in the store's currency."""
-    small_room_cm: int = Field(default=300, gt=0)
-    medium_room_cm: int = Field(default=400, gt=0)
-    large_room_cm: int = Field(default=500, gt=0)
-    """Each size chip as a square room's side: small about 3 x 3 m, medium
-    about 4 x 4 m, large 5 x 5 m or more."""
     max_looks: int = Field(default=6, ge=1, le=12)
     """How many of the store's looks are offered as chips."""
 
@@ -842,6 +837,10 @@ class RelaxationSettings(BaseModel):
         return self
 
 
+CHEAPER_BUDGET_STEPS = (Decimal("0.10"), Decimal("0.20"), Decimal("0.30"))
+"""The default for `customer_agent.cheaper_budget_steps`."""
+
+
 class CustomerAgentSettings(BaseModel):
     """Runtime behaviour of the customer-facing commerce capabilities.
 
@@ -849,6 +848,21 @@ class CustomerAgentSettings(BaseModel):
     mixed sofa searches, Arabic replies, store support. What the agents ask or
     show is theirs to decide (CLAUDE.md 10); no flag scripts it.
     """
+
+    cheaper_budget_steps: tuple[Decimal, ...] = CHEAPER_BUDGET_STEPS
+    """How far below a product's price the budgets Sara asks with lie, when the
+    customer calls it too expensive and names no figure: shares of the price,
+    each rounded down to a round figure and offered only when something like it
+    costs no more (`app/agents/tools/cheaper_budget.py`, simulator scenario 13)."""
+
+    @field_validator("cheaper_budget_steps")
+    @classmethod
+    def _check_cheaper_budget_steps(cls, steps: tuple[Decimal, ...]) -> tuple[Decimal, ...]:
+        if not steps or any(not 0 < step < 1 for step in steps):
+            raise ValueError("customer_agent cheaper_budget_steps must be shares between 0 and 1")
+        if list(steps) != sorted(set(steps)):
+            raise ValueError("customer_agent cheaper_budget_steps must be strictly increasing")
+        return steps
 
     comparison_max_products: int = Field(default=10, ge=2, le=20)
     """How many products one comparison may cover.
