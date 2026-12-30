@@ -26,6 +26,7 @@ from app.schemas.discovery import (
 )
 from app.taxonomy.attributes import AttributeFamily, CatalogAttributes
 from app.taxonomy.dimensions import DimensionRole, FloorSide, UnsupportedDimensionReason
+from app.taxonomy.features import FeatureValues
 from app.taxonomy.registry import CommerceTaxonomy
 
 WeightUnit = Literal["kg", "g", "lb"]
@@ -609,6 +610,10 @@ class RankingLean(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    features_wanted: tuple[FeatureValues, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Features the customer would like (CLAUDE.md 39): products listed with
+    one first, those that do not say next, those listed as something else last
+    - right after their own colours and styles, never hidden."""
     learned: bool = False
     """Taste learned from likes, picks and More like this has been worked out
     for this search - so a ✕ on a suggested chip stays removed (phase 5)."""
@@ -659,7 +664,13 @@ class RankingLean(BaseModel):
         a width that suits a sofa says nothing about a sofa set, nor a
         mattress's size about anything else."""
         return self.model_copy(
-            update={"size_target_cm": None, "space_fitted": False, "fit_side_cm": None}
+            update={
+                "size_target_cm": None,
+                "space_fitted": False,
+                "fit_side_cm": None,
+                # A headboard says nothing about a wardrobe.
+                "features_wanted": (),
+            }
         )
 
 

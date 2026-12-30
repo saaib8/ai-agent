@@ -230,7 +230,8 @@ def test_the_capability_service_exists_and_owns_no_vocabulary() -> None:
     ]
 
     # `cache`: the shelf summary is reused briefly (catalog.overview_ttl_s).
-    assert parameters == ["repository", "taxonomy", "seating", "size", "cache"]
+    # `features`: which of them a kind is chosen by, from the vocabulary (CLAUDE.md 39).
+    assert parameters == ["repository", "taxonomy", "seating", "size", "cache", "features"]
 
 
 def test_capabilities_carry_no_products_or_prices() -> None:

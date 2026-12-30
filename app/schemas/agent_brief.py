@@ -53,6 +53,9 @@ class BriefProduct(_Brief):
     percent_off: int | None = None
     """A checked reduction: the old price, the saving on one and the whole
     percent."""
+    features: dict[str, str] | None = None
+    """What it is listed with, by feature; one asked for that the store does
+    not say is "not listed" - never a no (CLAUDE.md 39)."""
 
 
 class CartLine(BriefProduct):
@@ -119,6 +122,8 @@ class SearchBrief(_Brief):
     styles_required: tuple[str, ...] | None = None
     colours_preferred: tuple[str, ...] | None = None
     styles_preferred: tuple[str, ...] | None = None
+    features_required: tuple[str, ...] | None = None
+    features_preferred: tuple[str, ...] | None = None
     wording: str | None = None
     """Their descriptive words, which rank by meaning and filter nothing."""
     seats_at_least: int | None = None

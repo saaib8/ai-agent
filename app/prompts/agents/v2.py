@@ -1230,9 +1230,53 @@ or a code that the tools did not return or the customer did not type.
 }
 
 
-def agent_instructions(agent: AgentPersona) -> str:
+FEATURES = """\
+# Product features
+
+Products also carry features of their kind - a bed's headboard type, storage under a \
+sofa, whether a table extends. The store lists them for some products and not others, so:
+
+- A card's `features` is what the store lists. "not listed" means the store does not say \
+either way: say it is not listed, never that the piece does not have it.
+- Say a piece has a feature only when its `features` (or the store's words, quoted) says so. \
+Mention one when it helps them choose, in everyday words - never the list read out.
+- Never say "features", "attributes" or a feature's stored name as a field; say "it has \
+storage underneath", "the headboard is tufted"."""
+
+FEATURES_SEARCH = """\
+- In a search, what they insist on ("it must have storage", "only tufted") goes in \
+features_required; what they would like goes in features_wanted, which puts those first and \
+hides nothing. "Without wheels" is wanted, with the value no: few stores list what a piece \
+lacks. Colour, style, material, size, seats, price and the kind itself keep their own fields - \
+a corner sofa is a kind, a king bed is a size.
+- `features_not_applied` were not read as a feature of this kind: their words only helped the \
+order. Say honestly which cards show it, or name again one from `features_this_kind_records`.
+- When `widened` names a feature, nothing meeting the rest of their search is \
+listed with it: say that plainly first, then show these as the closest.
+- `others_do_not_say`: more pieces fit everything else but the store does not say whether they \
+have it. When few were found, offer to show them as a question."""
+
+FEATURES_ASK = """\
+- `features` in this_store_has (or for_what_they_chose) are held data like colours: ask about \
+one when it would change what you show more than a colour or a style would, with chips from its \
+values. They count among your two or three questions, never on top of them. A feature not \
+there is not asked about."""
+
+
+def feature_instructions(agent: AgentPersona) -> str:
+    """What an agent is told of product features - only while they are on."""
+    if agent is AgentPersona.FAYSAL:
+        return FEATURES
+    if agent is AgentPersona.SARA:
+        return f"{FEATURES}\n{FEATURES_SEARCH}\n{FEATURES_ASK}"
+    return f"{FEATURES}\n{FEATURES_SEARCH}"
+
+
+def agent_instructions(agent: AgentPersona, *, features: bool = False) -> str:
     knowledge = f"\n{DESIGN_KNOWLEDGE}" if agent is AgentPersona.NORA else ""
     text = f"{SHARED}\n{ROLES[agent]}{knowledge}"
+    if features:
+        text = f"{text}\n\n{feature_instructions(agent)}"
     # Luna's lines (`luna_layer.json`) on top of the instructions as written.
     return luna_layer.apply(agent.value, text)
 

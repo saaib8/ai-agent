@@ -53,6 +53,11 @@ class RelaxableField(StrEnum):
     filter is removed and ranking puts the closest products first. Carried by
     `AttributeRelaxationChange`, which records what was asked for."""
 
+    FEATURE = "feature"
+    """The features they insisted on, lifted the same way and before a colour
+    or style: whether a product has one is the least complete data there is
+    (CLAUDE.md 39)."""
+
 
 class RelaxationChange(BaseModel):
     """One scalar bound moved, and the permission that allowed it."""
@@ -69,15 +74,15 @@ class RelaxationChange(BaseModel):
         """A measurement needs its role and its kind; this shape carries neither."""
         if self.field is RelaxableField.DIMENSION:
             raise ValueError("a dimension change must use DimensionRelaxationChange")
-        if self.field in (RelaxableField.COLOR, RelaxableField.STYLE):
-            raise ValueError("a colour or style change must use AttributeRelaxationChange")
+        if self.field in (RelaxableField.COLOR, RelaxableField.STYLE, RelaxableField.FEATURE):
+            raise ValueError("a colour, style or feature change must use AttributeRelaxationChange")
         if self.field is RelaxableField.SIZE:
             raise ValueError("a closest-size change must use ClosestSizeChange")
         return self
 
 
 class AttributeRelaxationChange(BaseModel):
-    """A strict colour or style requirement that nothing in the catalog met.
+    """A strict colour, style or feature requirement nothing in the catalog met.
 
     The last resort, taken only when the search - after every permitted
     widening - found nothing at all. The filter is lifted and ranking orders
@@ -90,7 +95,7 @@ class AttributeRelaxationChange(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    field: Literal[RelaxableField.COLOR, RelaxableField.STYLE]
+    field: Literal[RelaxableField.COLOR, RelaxableField.STYLE, RelaxableField.FEATURE]
     required: tuple[str, ...] = Field(min_length=1)
     strength: ConstraintStrength = ConstraintStrength.LOCKED
 
@@ -279,6 +284,7 @@ class SetAsideField(StrEnum):
     SIZE_PAIR = "size_pair"
     COLOR = "color"
     STYLE = "style"
+    FEATURE = "feature"
 
 
 class SetAsideOption(BaseModel):

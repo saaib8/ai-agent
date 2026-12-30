@@ -25,8 +25,17 @@ from app.agents.facts import (
     search_facts,
     searched_for,
 )
+from app.agents.features import (
+    asked_of,
+    feature_fields,
+    features_among,
+    listed_features,
+    with_features,
+    worth_asking,
+)
 from app.agents.operations.cart import CartRefused
 from app.agents.operations.rooms import open_room_options
+from app.agents.operations.search import SearchRun
 from app.agents.payloads import (
     ComparisonShown,
     PhotoPiecesShown,
@@ -77,7 +86,7 @@ from app.schemas.query import (
     UnsupportedDimensionRequirement,
     UnsupportedRequirement,
 )
-from app.schemas.relaxation import StopReason
+from app.schemas.relaxation import RelaxableField, StopReason
 from app.schemas.resolution import (
     ComparisonUnavailable,
     ResolvedProductReference,
@@ -119,6 +128,7 @@ from app.services.query_document import ranking_words
 from app.services.room_visualization import cart_room, render_record
 from app.services.shopper_memory import log_shopper_event
 from app.taxonomy.attributes import AttributeFamily, CatalogAttributes
+from app.taxonomy.features import NO_FEATURES, ProductFeatures
 from app.taxonomy.words import customer_words
 
 SARA = frozenset({AgentPersona.SARA})
@@ -204,7 +214,9 @@ def focused(state: AgentStateV1, product_id: int) -> AgentStateV1:
 
 
 def agent_search(
-    interpretation: type[CommerceInterpretation], attributes: CatalogAttributes
+    interpretation: type[CommerceInterpretation],
+    attributes: CatalogAttributes,
+    features: bool = False,
 ) -> type[ToolArgs]:
     """The search as an agent writes it: the interpretation, with colours and
     styles as plain lists of approved values - required or wanted - in place of
@@ -260,6 +272,8 @@ def agent_search(
                 ),
             ),
         )
+    if features:
+        fields.update(feature_fields())
     return cast(type[ToolArgs], create_model("Search", __base__=ToolArgs, **fields))
 
 
@@ -288,6 +302,8 @@ def as_interpretation(
             "styles_required",
             "styles_wanted",
             "materials_wanted",
+            "features_required",
+            "features_wanted",
         }
     )
     return interpretation.model_validate(
@@ -345,7 +361,9 @@ def direction_args(attributes: CatalogAttributes) -> type[ToolArgs]:
 
 
 def search_args(
-    interpretation: type[CommerceInterpretation], attributes: CatalogAttributes
+    interpretation: type[CommerceInterpretation],
+    attributes: CatalogAttributes,
+    features: bool = False,
 ) -> type[ToolArgs]:
     """The search tool's arguments: the agent's search, in approved values only."""
     materials: Any = (
@@ -359,7 +377,7 @@ def search_args(
             "SearchProductsArgs",
             __base__=ToolArgs,
             search=(
-                agent_search(interpretation, attributes),
+                agent_search(interpretation, attributes, features),
                 Field(
                     description=(
                         "The whole search as the customer wants it now - restate every "
@@ -543,10 +561,17 @@ def _executable(outcome: Any) -> tuple[ResolvedSearch | None, dict[str, Any]]:
     return resolved, {"not_enforced": not_enforced}
 
 
-def search_outcome(run: Any, extra: dict[str, Any]) -> ToolOutcome:
+def search_outcome(
+    run: Any, extra: dict[str, Any], features: ProductFeatures = NO_FEATURES
+) -> ToolOutcome:
+    """`features` tells each card's own (CLAUDE.md 39); off, there are none."""
     if run.grounding is None:
         return ToolOutcome(status=ToolStatus.REFUSED, code="search_unavailable")
-    facts = {**search_facts(run.grounding), **extra}
+    asked = asked_of(run.state.active_search) if features and run.state is not None else ()
+    facts = {
+        **search_facts(run.grounding, lambda p: listed_features(p, features, asked=asked)),
+        **extra,
+    }
     if run.shown_first is not None and run.shown_first < len(run.grounding.products):
         # The screen shows the first few, Show more the rest (show-more-plan).
         facts["shown_first"] = run.shown_first
@@ -763,7 +788,9 @@ def _seat_facts(services: AgentServices, request: ProductSearchRequest) -> dict[
 
 
 def ask_about_args(
-    interpretation: type[CommerceInterpretation], attributes: CatalogAttributes
+    interpretation: type[CommerceInterpretation],
+    attributes: CatalogAttributes,
+    features: bool = False,
 ) -> type[ToolArgs]:
     """The kind the customer named, in approved values - enough to look up what
     the store carries of it, with nothing searched."""
@@ -773,7 +800,7 @@ def ask_about_args(
             "AskAboutArgs",
             __base__=ToolArgs,
             search=(
-                agent_search(interpretation, attributes),
+                agent_search(interpretation, attributes, features),
                 Field(description="The kind the customer named, in approved values."),
             ),
             earlier_budget=(
@@ -820,17 +847,36 @@ def _what_they_chose_comes_in(
     narrowed = dict(has)
     own = [p for p in pool if p.subcategory == chosen.commerce_subcategory]
     narrowed.update(_looks(services, own))
+    if services.features:
+        narrowed.pop("features", None)
+        narrowed.update(_features(services, own, chosen.commerce_subcategory))
     narrowed["for_what_they_chose"] = True
     beside = []
     for kind in chosen.alongside_subcategories:
         theirs = [p for p in pool if p.subcategory == kind]
         if theirs:
-            beside.append({"label": customer_words(kind), **_looks(services, theirs)})
+            beside.append(
+                {
+                    "label": customer_words(kind),
+                    **_looks(services, theirs),
+                    **_features(services, theirs, kind),
+                }
+            )
     if beside:
         narrowed["shown_beside_it"] = beside
     else:
         narrowed.pop("shown_beside_it", None)
     return {**facts, "this_store_has": narrowed}
+
+
+def _features(
+    services: AgentServices, pool: Sequence[EligibleProduct], kind: str | None
+) -> dict[str, Any]:
+    """The features worth asking about among these products; none when off."""
+    if not services.features:
+        return {}
+    offered = worth_asking(features_among((p.features for p in pool), services.features.of(kind)))
+    return {"features": offered} if offered else {}
 
 
 def _looks(services: AgentServices, pool: Sequence[EligibleProduct]) -> dict[str, list[str]]:
@@ -849,7 +895,7 @@ def ask_about_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
     need ("I want a recliner") is met with a question in the agent's own words
     whose answers the store has (CLAUDE.md 10.2). Nothing is searched, no
     products shown."""
-    args_model = ask_about_args(schemas.interpretation, schemas.attributes)
+    args_model = ask_about_args(schemas.interpretation, schemas.attributes, schemas.features)
 
     async def ask_about(args: Any, context: ToolContext, work: TurnWork) -> ToolOutcome:
         learned = await learn_kind(
@@ -914,7 +960,8 @@ async def learn_kind(
     if resolved is not None:
         if earlier_budget:
             resolved = _with_budget_from_before(resolved, work.staged)
-        facts = {**facts, **_seat_facts(services, resolved.request)}
+        resolved, not_applied = with_features(services, search, resolved)
+        facts = {**facts, **_seat_facts(services, resolved.request), **not_applied}
         kind = resolved.request
     request = resolved.request if resolved is not None else None
     if not kind.commerce_category:
@@ -986,8 +1033,30 @@ def _with_budget_from_before(resolved: ResolvedSearch, state: AgentStateV1) -> R
     )
 
 
+async def _others_do_not_say(
+    run: SearchRun, services: AgentServices, context: ToolContext
+) -> dict[str, Any]:
+    """The features they insisted on that other products meeting everything else
+    do not say either way - so "these are the ones listed with storage" can be
+    said with an offer to see the rest, never "the others have none"."""
+    search = run.state.active_search if run.state is not None else None
+    if search is None or not search.request.features or run.grounding is None:
+        return {}
+    if any(r.field is RelaxableField.FEATURE for r in run.grounding.relaxations):
+        # Nothing was listed with them, and the reply says that already.
+        return {}
+    request = search.request.model_copy(update={"features": (), "exclude_product_ids": ()})
+    pool = await decided_pool(services, request, context.retailer)
+    silent = [
+        f.name.replace("_", " ")
+        for f in search.request.features
+        if any(all(has.name != f.name for has in p.features) for p in pool)
+    ]
+    return {"others_do_not_say": silent} if silent else {}
+
+
 def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
-    args_model = search_args(schemas.interpretation, schemas.attributes)
+    args_model = search_args(schemas.interpretation, schemas.attributes, schemas.features)
 
     async def search(args: Any, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
@@ -1003,7 +1072,9 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             resolved = resolved.model_copy(
                 update={"request": resolved.request.model_copy(update={"single_type": True})}
             )
-        extra = {**extra, **_seat_facts(services, resolved.request)}
+        resolved, not_applied = with_features(services, args.search, resolved)
+        extra = {**extra, **_seat_facts(services, resolved.request), **not_applied}
+        liked_features = resolved.lean.features_wanted if resolved.lean is not None else ()
         if args.head_count is not None:
             resolved = resolved.model_copy(update={"seat_preference": args.head_count})
         # Their own words rank too, whatever the agent kept of them - unless
@@ -1076,6 +1147,8 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         elif args.materials_to_avoid:
             matched = {**matched, "materials_not_put_last": "the order they asked for leads"}
         if lean is not None:
+            if liked_features:
+                lean = lean.model_copy(update={"features_wanted": liked_features})
             resolved = resolved.model_copy(update={"lean": lean})
         extra = {**extra, **matched}
         run = await services.search.new(
@@ -1103,7 +1176,10 @@ def search_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         room = run.state.room_project if run.state is not None else None
         if run.grounding is not None and room is not None:
             extra = {**extra, **room_fit(run.grounding.products, room.geometry, chosen)}
-        return await sorted_card_facts(search_outcome(run, extra), run, services, context)
+        extra = {**extra, **await _others_do_not_say(run, services, context)}
+        return await sorted_card_facts(
+            search_outcome(run, extra, services.features), run, services, context
+        )
 
     return ZoryTool(
         name="search_products",
@@ -1132,7 +1208,9 @@ def more_results_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         run = await services.search.again_excluding(shown, work.staged, context.retailer)
         if run is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_search_on_screen")
-        return await sorted_card_facts(search_outcome(run, {}), run, services, context)
+        return await sorted_card_facts(
+            search_outcome(run, {}, services.features), run, services, context
+        )
 
     return ZoryTool(
         name="more_results",
@@ -1155,7 +1233,9 @@ def exclude_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
         run = await services.search.again_excluding((product,), turned, context.retailer)
         if run is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_search_on_screen")
-        return await sorted_card_facts(search_outcome(run, {}), run, services, context)
+        return await sorted_card_facts(
+            search_outcome(run, {}, services.features), run, services, context
+        )
 
     return ZoryTool(
         name="leave_out_product",
@@ -1204,7 +1284,11 @@ def more_like_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
             resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         asked = searched_for(run.state.active_search) if run.state is not None else {}
-        return search_outcome(run, {"like": product_facts(found[0], None), "searched_for": asked})
+        return search_outcome(
+            run,
+            {"like": product_facts(found[0], None), "searched_for": asked},
+            services.features,
+        )
 
     return ZoryTool(
         name="more_like_this",
@@ -1316,7 +1400,9 @@ async def closer_look(
     if not found:
         return None
     facts = {
-        "product": product_facts(found[0], None),
+        "product": product_facts(
+            found[0], None, listed_features(found[0], services.features, all_of_them=True)
+        ),
         "arabic_name": found[0].name_arabic,
         **_listed_extras(found[0]),
         **await _store_words(
@@ -1936,7 +2022,10 @@ def compare_tool(schemas: ToolSchemas) -> ZoryTool[CompareArgs]:
             ),
         )
         facts = {
-            "columns": [product_facts(p, n) for n, p in enumerate(result.products, start=1)],
+            "columns": [
+                product_facts(p, n, listed_features(p, services.features, all_of_them=True))
+                for n, p in enumerate(result.products, start=1)
+            ],
             "rows": [
                 {
                     "field": str(row.field),

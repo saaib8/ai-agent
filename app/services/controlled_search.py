@@ -134,7 +134,10 @@ class ControlledRelaxationService:
                     original, attempts, pool, exact_count, StopReason.TARGET_REACHED, started
                 )
 
-        if not pool and await self._lift_attributes(context, pool=pool, attempts=attempts):
+        if not pool and (
+            await self._lift_features(context, pool=pool, attempts=attempts)
+            or await self._lift_attributes(context, pool=pool, attempts=attempts)
+        ):
             return self._finish(
                 original, attempts, pool, exact_count, StopReason.ATTRIBUTE_FALLBACK, started
             )
@@ -204,6 +207,8 @@ class ControlledRelaxationService:
                 )
                 if len(pool) >= self._settings.target_candidates:
                     break
+        if not pool:
+            await self._lift_features(context, pool=pool, attempts=attempts)
         return self._finish(
             original,
             attempts,
@@ -212,6 +217,37 @@ class ControlledRelaxationService:
             StopReason.ATTRIBUTE_FALLBACK if pool else StopReason.POLICY_EXHAUSTED,
             started,
         )
+
+    async def _lift_features(
+        self,
+        context: RetailerContext,
+        *,
+        pool: dict[int, RelaxedCandidate],
+        attempts: list[RelaxationAttempt],
+    ) -> bool:
+        """The last resort for features they insisted on that nothing is listed
+        with, taken before a colour or style: which products have a feature is
+        the least complete thing the catalog knows, so "none listed" often means
+        nobody wrote it down (CLAUDE.md 39). Everything else is kept, products
+        that do not say rank before those listed as something else, and the
+        reply says none is listed with it."""
+        widest = attempts[-1].request
+        if not widest.features:
+            return False
+        found = await self._attempt(
+            widest.model_copy(update={"features": ()}),
+            context,
+            depth=attempts[-1].depth + 1,
+            changes=(
+                AttributeRelaxationChange(
+                    field=RelaxableField.FEATURE,
+                    required=tuple(f.said() for f in widest.features),
+                ),
+            ),
+            pool=pool,
+            attempts=attempts,
+        )
+        return found > 0
 
     async def _lift_attributes(
         self,
@@ -351,6 +387,10 @@ class ControlledRelaxationService:
         if request.styles_all_of:
             variants.append(
                 (SetAsideField.STYLE, None, request.model_copy(update={"styles_all_of": ()}))
+            )
+        if request.features:
+            variants.append(
+                (SetAsideField.FEATURE, None, request.model_copy(update={"features": ()}))
             )
 
         options: list[SetAsideOption] = []

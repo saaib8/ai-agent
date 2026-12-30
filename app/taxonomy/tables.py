@@ -35,10 +35,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.exceptions import CatalogUnavailableError
 from app.taxonomy.attributes import AttributeFamily, CatalogAttributes, spelling_key
+from app.taxonomy.features import NO_FEATURES, FeatureRow, ProductFeatures, build_features
 from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.type_profiles import TypeProfile, arabic_name
 
@@ -107,6 +108,10 @@ class VocabularyTables(_Row):
     (`app/taxonomy/type_profiles.py`), read beside the tables and sorted. Part
     of the fingerprint, so a new profile is a new vocabulary; empty when
     profiles are switched off or in a copy saved before they existed."""
+    features: tuple[FeatureRow, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Each type's features with their values (`app/taxonomy/features.py`); empty
+    while `products.features_enabled` is off, and then left out of the
+    fingerprint, so the version is the one it always was."""
 
     @property
     def version(self) -> str:
@@ -124,6 +129,7 @@ class BuiltVocabulary:
     """Rows left out, each with why - for the log."""
     in_english: dict[str, list[str]]
     """Live values with no Arabic name yet, by family - for the log."""
+    features: ProductFeatures = NO_FEATURES
 
 
 def build_vocabulary(tables: VocabularyTables) -> BuiltVocabulary:
@@ -138,7 +144,8 @@ def build_vocabulary(tables: VocabularyTables) -> BuiltVocabulary:
         raise CatalogUnavailableError(
             detail="the vocabulary tables hold no types, colours or styles"
         )
-    return BuiltVocabulary(taxonomy, attributes, tuple(skipped), in_english)
+    features = build_features(tables.features, skipped)
+    return BuiltVocabulary(taxonomy, attributes, tuple(skipped), in_english, features)
 
 
 def _taxonomy(

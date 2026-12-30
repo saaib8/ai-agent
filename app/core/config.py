@@ -1106,6 +1106,13 @@ class ProductDataSettings(BaseModel):
     best_sellers_max_per_kind: int = Field(default=10, ge=1)
     """At most this many best sellers per kind, so the label stays special."""
 
+    features_enabled: bool = False
+    """Whether the features the product-data pipeline finds on products - a
+    sofa's shape, a bed's headboard - are searched, asked about and said
+    (CLAUDE.md 39). Switched on only once the platform's product attributes
+    migrations are applied and this service may read their tables: startup
+    checks. Off: none of it is read, and everything runs as it did."""
+
 
 class HealthSettings(BaseModel):
     """How the public health check (`GET /v1/health`) probes outside services.

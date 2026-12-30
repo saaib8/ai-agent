@@ -40,6 +40,7 @@ from app.services.query_document import build_query_document
 from app.services.query_understanding import QueryUnderstandingService
 from app.services.semantic_ranking import SemanticRankingService
 from app.taxonomy.attributes import AttributeFamily
+from app.taxonomy.features import NO_FEATURES
 from app.taxonomy.seating import load_seating_semantics
 
 from tests.fixtures.vocabulary import load_catalog_attributes, with_waiting
@@ -220,6 +221,7 @@ def _context(shelves: _Shelves | None = None, discovery: Any = None) -> ToolCont
         capabilities=shelves or _Shelves(),
         seating=SEATING,
         discovery=discovery,
+        features=NO_FEATURES,
     )
     return ToolContext(retailer=RetailerContext(store_id=1), services=cast(Any, services))
 

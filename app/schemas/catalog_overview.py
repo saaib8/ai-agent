@@ -33,6 +33,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.taxonomy.features import FeatureValues
+
 
 class SideSpread(BaseModel):
     """What one side of a kind's pieces measures in this store, in centimetres:
@@ -138,6 +140,11 @@ class SubcategoryShelf(BaseModel):
     (the 25th and 50th percentile of real prices). What a room is planned
     against: one stray 40 SAR "rug" moves the minimum, never these. ``None``
     where the summary was built without them."""
+
+    features: tuple[FeatureValues, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """What this type is listed with here, of the features people choose it by:
+    the most listed first, each value the most stocked first. Empty while
+    product features are off (CLAUDE.md 39)."""
 
     seating: SeatingSpread | None = None
     """Confirmed seat counts for this type, or ``None`` where the catalog

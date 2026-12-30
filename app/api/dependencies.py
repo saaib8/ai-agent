@@ -151,8 +151,8 @@ async def db_session(db: DatabaseDep) -> AsyncIterator[AsyncSession]:
 SessionDep = Annotated[AsyncSession, Depends(db_session)]
 
 
-def product_repository(session: SessionDep) -> ProductRepository:
-    return ProductRepository(session)
+def product_repository(session: SessionDep, app_resources: ResourcesDep) -> ProductRepository:
+    return ProductRepository(session, features=app_resources.settings.products.features_enabled)
 
 
 def store_repository(session: SessionDep) -> StoreRepository:
@@ -174,7 +174,7 @@ def product_discovery_service(
     session: SessionDep, app_resources: ResourcesDep
 ) -> ProductDiscoveryService:
     return ProductDiscoveryService(
-        ProductRepository(session),
+        product_repository(session, app_resources),
         app_resources.taxonomy,
         app_resources.settings.discovery,
         app_resources.attributes,
@@ -219,7 +219,7 @@ def controlled_relaxation_service(
     settings = app_resources.settings
     return ControlledRelaxationService(
         ProductDiscoveryService(
-            ProductRepository(session),
+            product_repository(session, app_resources),
             app_resources.taxonomy,
             settings.discovery,
             app_resources.attributes,
@@ -273,7 +273,7 @@ def product_hydration_service(
     session: SessionDep, app_resources: ResourcesDep
 ) -> ProductHydrationService:
     return ProductHydrationService(
-        ProductRepository(session),
+        product_repository(session, app_resources),
         discount_max_share=app_resources.settings.products.discount_max_share,
     )
 
@@ -320,11 +320,12 @@ def catalog_capability_service(
         else None
     )
     return CatalogCapabilityService(
-        ProductRepository(session),
+        product_repository(session, app_resources),
         app_resources.taxonomy,
         app_resources.seating,
         settings.size,
         cache,
+        features=app_resources.features,
     )
 
 
@@ -424,7 +425,7 @@ def store_cart_check(session: SessionDep, app_resources: ResourcesDep) -> StoreC
         return None
     return StoreCartCheck(
         StoreRepository(session),
-        ProductRepository(session),
+        product_repository(session, app_resources),
         app_resources.salla,
         refuse_unconfirmed=app_resources.settings.salla.refuse_unconfirmed,
     )
@@ -439,7 +440,7 @@ def product_display_words(app_resources: AppResources) -> ProductDisplayWords:
 
 def picks_runtime(session: SessionDep, app_resources: ResourcesDep) -> PicksRuntime:
     """Ticks and unticks: the reference resolver, fresh reads, the session."""
-    repository = ProductRepository(session)
+    repository = product_repository(session, app_resources)
     return PicksRuntime(
         ProductReferenceResolver(repository, app_resources.attributes),
         product_hydration_service(session, app_resources),
@@ -467,7 +468,7 @@ def card_comparison_service(
             detail="compare groups are not loaded",
             public_message="Comparing products is not available.",
         )
-    repository = ProductRepository(session)
+    repository = product_repository(session, app_resources)
     return CardComparisonService(
         ProductReferenceResolver(repository, app_resources.attributes),
         ProductComparisonService(
@@ -489,7 +490,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
     """What the agents' tools run on, for one request's database session."""
     settings = app_resources.settings
     pipeline = product_search_pipeline(session, app_resources)
-    repository = ProductRepository(session)
+    repository = product_repository(session, app_resources)
     hydration = product_hydration_service(session, app_resources)
     capability = catalog_capability_service(session, app_resources)
     agent = settings.customer_agent
@@ -543,6 +544,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
             app_resources.seating,
             app_resources.dimensions,
         ),
+        features=app_resources.features,
         compare_groups=app_resources.compare_groups,
         room_pieces=app_resources.rooms,
         complements=app_resources.complements,
@@ -684,7 +686,7 @@ def furniture_finder_service(
             detail="furniture_finder must be configured to use Furniture Finder",
             public_message="Furniture Finder is not configured.",
         )
-    repository = ProductRepository(session)
+    repository = product_repository(session, app_resources)
     return FurnitureFinderService(
         zory,
         FinderPhotoStore(app_resources.redis.client, app_resources.settings.session),
@@ -783,7 +785,7 @@ def _room_visualizer(session: AsyncSession, app_resources: AppResources) -> Room
             public_message="Room visualisation is not configured.",
         )
     return RoomVisualizer(
-        ProductRepository(session),
+        product_repository(session, app_resources),
         photos,
         generator,
         settings,
@@ -905,7 +907,7 @@ def catalog_service(session: SessionDep, app_resources: ResourcesDep) -> Catalog
     """Browsing needs only PostgreSQL and the registries, so it always exists;
     it says whether a selection can be rendered."""
     return CatalogService(
-        ProductRepository(session),
+        product_repository(session, app_resources),
         app_resources.taxonomy,
         app_resources.attributes,
         app_resources.settings.effective_catalog(),

@@ -116,6 +116,9 @@ PRODUCT_QUERIES: dict[str, Callable[[ProductRepository], Awaitable[Any]]] = {
     ),
     "count_browse": lambda repo: repo.count_browse(CatalogFilter(), CONTEXT),
     "facet_counts": lambda repo: repo.facet_counts(CONTEXT),
+    "features_by_kind": lambda repo: repo.features_by_kind(
+        CONTEXT, {"bed": frozenset({"storage"})}
+    ),
     "brief_facts": lambda repo: repo.brief_facts(["sofa", "sofa-set"], CONTEXT),
 }
 

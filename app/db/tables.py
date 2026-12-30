@@ -138,6 +138,10 @@ core_product = Table(
     # one product can fill, never a filter or an order; the store's own cart
     # check at add time is the final word.
     Column("stock_quantity", Integer, nullable=True),
+    # The features the enrichment found, by name ({"shape": "corner"}): read,
+    # and required at startup, only where `products.features_enabled` is on -
+    # so a catalog without the column runs exactly as before (CLAUDE.md 39).
+    Column("attributes", JSONB, nullable=True),
 )
 
 # Commerce columns this service requires the live catalog to have. Verified at
@@ -175,6 +179,16 @@ commerce columns, so a catalog without them fails loudly rather than per query.
 Empty values are expected - most stores have not filled them."""
 
 
+PRODUCT_FEATURE_COLUMNS: dict[str, frozenset[str]] = {
+    "core_product": frozenset({"attributes"}),
+    "product_attribute": frozenset(
+        {"id", "subcategory", "name", "name_arabic", "kind", "is_filter"}
+    ),
+    "product_attribute_option": frozenset({"id", "attribute_id", "value", "name_arabic"}),
+}
+"""What product features read, by table: checked at startup where they are on."""
+
+
 # The vocabulary, kept by the product-data pipeline (Django-owned, read only):
 # the families, the kinds filed under each, and the colours, styles and
 # materials - each with its Arabic name (CLAUDE.md 6.2, 12.4, 14.1).
@@ -201,6 +215,28 @@ product_attribute_value = Table(
     Column("id", BigInteger, primary_key=True),
     Column("kind", String, nullable=False),
     Column("name", String, nullable=False),
+    Column("name_arabic", String, nullable=False),
+)
+
+product_attribute = Table(
+    "product_attribute",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("subcategory", String, nullable=False),
+    Column("name", String, nullable=False),
+    Column("name_arabic", String, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("is_filter", Boolean, nullable=False),
+)
+"""A feature shoppers choose one product type by, such as a sofa's shape
+(`app/taxonomy/features.py`)."""
+
+product_attribute_option = Table(
+    "product_attribute_option",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("attribute_id", BigInteger, ForeignKey("product_attribute.id"), nullable=False),
+    Column("value", String, nullable=False),
     Column("name_arabic", String, nullable=False),
 )
 

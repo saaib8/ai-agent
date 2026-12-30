@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.dimensions import NormalisedDimensions, RawDimensions
+from app.taxonomy.features import FeatureValues
 
 # The one definition of how `core_product.styles` becomes tokens. The
 # repository builds its SQL matcher from these same two constants, so the
@@ -75,6 +76,10 @@ class EligibleProduct(BaseModel):
     discount_share: Decimal | None = None
     """The checked share off the old price, for "biggest discount first" only;
     None where there is no discount worth believing. Never shown."""
+
+    features: tuple[FeatureValues, ...] = ()
+    """Its features as stored, so one the customer would like can order; read
+    only where product features are on (CLAUDE.md 39)."""
 
     long_side_cm: Decimal | None = None
     short_side_cm: Decimal | None = None
@@ -139,6 +144,10 @@ class ProductListing(BaseModel):
     """How many the store has, as its import last saw it; None when it did not
     say. Never serialized and never a filter or an order: it only limits how
     many of one product a room piece or a cart line asks for (known issue 37)."""
+    features: tuple[FeatureValues, ...] = Field(default=(), exclude=True)
+    """What the pipeline found it has beyond colour, style and material
+    (CLAUDE.md 39), for the agents' facts; never serialized to a client. One it
+    does not name is not listed, never "no"."""
 
     @model_validator(mode="after")
     def _rating_with_its_count(self) -> Self:

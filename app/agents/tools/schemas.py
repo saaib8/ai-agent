@@ -15,3 +15,6 @@ class ToolSchemas:
     """The search interpretation restricted to approved values."""
     attributes: CatalogAttributes
     room_pieces: RoomPieces | None = None
+    features: bool = False
+    """Whether the tools take product features (`products.features_enabled`);
+    off, every tool is offered exactly as without them."""

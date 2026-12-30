@@ -1127,6 +1127,7 @@ retrieval needs. It carries:
   counts where the store gives one, never from a count of 0. Neither is widened,
   and nothing met is offered set aside (`set_aside`)
 - exact colour and style requirements (see 12.4)
+- features they insist on (section 39), only while those are on
 - a bounded `limit`, defaulted and capped from configuration
 - a `sort` drawn from a closed set of deterministic orderings
 
@@ -3315,3 +3316,49 @@ the email or phone it was placed with. Plan and decisions:
   in focus (so "order it again" is Sara's add of the product in focus), and
   `store_policy` gives the store's terms. A line the store no longer sells has
   only its `warranty_until` from the order.
+
+---
+
+## 39. Product features
+
+What a product has beyond colour, style and material: a bed's headboard type,
+storage under a sofa, whether a table extends. The product-data pipeline
+extracts them into `core_product.attributes` (JSONB, a value or a list of them
+by name) and keeps each kind's names, values, Arabic names and which are worth
+choosing by in `product_attribute` and `product_attribute_option`. The code
+calls them **features**, since "attributes" already means colour, style and
+material here. Nothing about them is fixed in code: a new feature or value is
+live at the next vocabulary read (14.1).
+
+- **Off by default** (`products.features_enabled`). Off, nothing of them is
+  read, searched, said or put in a prompt or a tool's arguments, and saved
+  sessions and the vocabulary's version are as before. On, the service refuses
+  to start without the column and the two tables (Django's migrations go first).
+- **Not listed is never "no".** Many products say nothing about a feature. A
+  card asked about one it does not name says "not listed", and the reply says
+  the store does not list it - never that the piece does not have it. "Without
+  storage" therefore orders and never filters.
+- **A must-have filters, a wish orders.** `features_required` is the search's
+  `features`: every feature met, any one of its values, matched exactly in SQL.
+  `features_wanted` is `RankingLean.features_wanted`: listed with it first, not
+  listed next, listed as something else last, right after their colours and
+  styles. Unlike a price, a feature is a must only when they insist (as 12.4).
+- **The agent writes their words; code finds the stored value**
+  (`app/agents/features.py`): spelling only, among the kinds searched, and only
+  where the words name one feature. What names none ranks by meaning and is
+  reported (`features_not_applied`, with what the kind records).
+- **Nothing listed with it** is answered with the closest: the features are
+  lifted as a last resort, before a strict colour or style, recorded as a
+  `feature` relaxation and always said (13.5). When some are listed with it,
+  `others_do_not_say` names what other matching products leave unsaid, so the
+  reply can offer them as a question.
+- **A feature belongs to its kind**, like a size: it is dropped when the search
+  moves to another kind.
+- **Asked about only from stock.** `this_store_has` offers the features that
+  would change the cards (two or more values here, or a yes), and a chip naming
+  a value the store does not have is sent back (10.2). They count among Sara's
+  two or three questions.
+- **What keeps its own field**: colour, style, material, size, seats, price and
+  the kind. A corner sofa is a kind and a king bed is a size, not a feature.
+- **Not yet**: the product form's questions, "more like this", what goes with a
+  pick, and a room's pieces do not use them, and clients are not sent them.

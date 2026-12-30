@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.exceptions import CatalogSchemaError
 from app.db.tables import (
     PRODUCT_DATA_COLUMNS,
+    PRODUCT_FEATURE_COLUMNS,
     REQUIRED_COMMERCE_COLUMNS,
     SUPPORT_CONTACT_COLUMNS,
     core_product,
@@ -96,3 +97,24 @@ async def verify_support_schema(connection: AsyncConnection) -> None:
             ),
             missing_columns=sorted(missing),
         )
+
+
+async def verify_product_features_schema(connection: AsyncConnection) -> None:
+    """Raise :class:`CatalogSchemaError` if product features are on and the
+    database lacks what they read - or this service may not read it, which
+    `information_schema` reports the same way."""
+    for table, columns in PRODUCT_FEATURE_COLUMNS.items():
+        result = await connection.execute(
+            _COLUMN_PRESENCE, {"table_name": table, "column_names": sorted(columns)}
+        )
+        missing = columns - frozenset(row[0] for row in result)
+        if missing:
+            raise CatalogSchemaError(
+                detail=(
+                    f"{table} is missing column(s), or this service may not read them: "
+                    f"{', '.join(sorted(missing))}. The Django product attributes migration "
+                    f"has probably not been applied to this database, or "
+                    f"products.features_enabled was switched on too early."
+                ),
+                missing_columns=sorted(missing),
+            )

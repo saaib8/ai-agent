@@ -333,6 +333,7 @@ class AgentLoop:
                         # A chip promises what it names is there to be had:
                         # sent back once, like a figure no tool gave.
                         budget.correct(agent=agent.value, reason_detail="chips not in stock")
+                        named = ", feature or" if context.services.features else " or"
                         trace.add(TraceEvent(agent.value, "tool", name, 0, "invalid"))
                         exchange.append(
                             _answer(
@@ -342,7 +343,7 @@ class AgentLoop:
                                 {
                                     "not_carried": list[JsonValue](off_the_shelf),
                                     "rule": (
-                                        "A chip names only a colour, style or material "
+                                        f"A chip names only a colour, style{named} material "
                                         "the store carries for this kind - from "
                                         "ask_about's this_store_has or the cards. Offer "
                                         "those, or ask without such chips."

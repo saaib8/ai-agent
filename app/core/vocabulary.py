@@ -48,6 +48,7 @@ from app.taxonomy.attributes import CatalogAttributes
 from app.taxonomy.compare_groups import CompareGroups, load_compare_groups
 from app.taxonomy.complements import Complements, load_complements
 from app.taxonomy.dimensions import DimensionSemantics, load_dimension_semantics
+from app.taxonomy.features import NO_FEATURES, ProductFeatures
 from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.rooms import RoomPieces, load_room_pieces
 from app.taxonomy.seating import SeatingSemantics, load_seating_semantics
@@ -118,6 +119,7 @@ class VocabularyBuild:
     complements: Complements
     compare_groups: CompareGroups
     agent_team: AgentTeam | None
+    features: ProductFeatures = NO_FEATURES
 
     def fields(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
@@ -162,6 +164,7 @@ def build_from(
                 interpretation=build_constrained_interpretation(taxonomy, attributes),
                 attributes=attributes,
                 room_pieces=rooms,
+                features=bool(built.features),
             )
         )
         team = AgentTeam(
@@ -170,6 +173,7 @@ def build_from(
             settings.agents,
             AgentLoop(registry, max_tool_calls=settings.agents.max_tool_calls),
             wording=models.wording,
+            features=bool(built.features),
         )
     if built.skipped:
         logger.warning("vocabulary_rows_skipped", rows=list(built.skipped))
@@ -186,6 +190,7 @@ def build_from(
         color_count=len(attributes.colors),
         style_count=len(attributes.styles),
         material_count=len(attributes.materials),
+        feature_count=len(built.features),
     )
     return VocabularyBuild(
         taxonomy=taxonomy,
@@ -196,6 +201,7 @@ def build_from(
         complements=complements,
         compare_groups=compare_groups,
         agent_team=team,
+        features=built.features,
     )
 
 
@@ -227,7 +233,9 @@ class VocabularyRefresher:
         while the service starts."""
         async with self._database.session() as session:
             tables = await VocabularyRepository(
-                session, observed_limit=self._settings.vocabulary.observed_types_max
+                session,
+                observed_limit=self._settings.vocabulary.observed_types_max,
+                features=self._settings.products.features_enabled,
             ).tables()
         if self._profiling is None:
             return tables
@@ -264,6 +272,9 @@ class VocabularyRefresher:
         tables = await self._copy.load()
         if tables is None:
             return None
+        if tables.features and not self._settings.products.features_enabled:
+            # A copy saved while they were on.
+            tables = tables.model_copy(update={"features": ()})
         try:
             build = self._build(tables)
         except (*UNREADABLE, TaxonomyConfigurationError) as exc:

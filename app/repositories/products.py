@@ -13,7 +13,7 @@ immutable :class:`RetailerContext` resolved by application code
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -26,13 +26,16 @@ from sqlalchemy import (
     Select,
     Text,
     case,
+    column,
     func,
     literal,
+    or_,
     select,
+    true,
     tuple_,
     type_coerce,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,6 +67,12 @@ from app.schemas.product import (
 )
 from app.schemas.retailer import RetailerContext
 from app.taxonomy.dimensions import FaceSide, FloorSide, Measure, SourceAxis
+from app.taxonomy.features import (
+    FeatureValue,
+    FeatureValues,
+    ordered_by_stock,
+    parse_features,
+)
 
 _SELECTED_COLUMNS = (
     core_product.c.id,
@@ -363,6 +372,25 @@ def style_tokens() -> ColumnElement[Any]:
     )
 
 
+_FEATURES = core_product.c.attributes.label("features")
+"""Selected only where product features are on: a catalog without the column is
+otherwise never asked for it (CLAUDE.md 39)."""
+
+
+def _feature_clause(wanted: FeatureValues) -> ColumnElement[bool]:
+    """Any one of the values, whether the product stores one value or a list -
+    `@>` on the whole column, which its index answers. A product that does not
+    name the feature matches nothing."""
+    stored = core_product.c.attributes
+    return or_(
+        *(
+            stored.contains({wanted.name: form})
+            for value in wanted.values
+            for form in (value, [value])
+        )
+    )
+
+
 def _like_escaped(word: str) -> str:
     """A customer's word as a LIKE pattern that matches it literally.
 
@@ -440,6 +468,7 @@ def _to_product_row(row: Row[Any]) -> ProductRow:
             sku=_text(row.sku),
             warranty_months=row.warranty_months,
             stock_quantity=_in_stock(row.stock_quantity),
+            features=parse_features(getattr(row, "features", None)),
         ),
     )
 
@@ -566,8 +595,11 @@ class StoreProductIdentity:
 class ProductRepository:
     """Read-only, store-scoped access to the Django-owned product catalog."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, features: bool = False) -> None:
+        """`features` reads each product's features beside it
+        (`products.features_enabled`)."""
         self._session = session
+        self._features = (_FEATURES,) if features else ()
 
     # ── scope ───────────────────────────────────────────────────────────────
 
@@ -583,7 +615,7 @@ class ProductRepository:
         )
 
     def _scoped(self, context: RetailerContext) -> Select[Any]:
-        return select(*_SELECTED_COLUMNS).where(*self._scope_clauses(context))
+        return select(*_SELECTED_COLUMNS, *self._features).where(*self._scope_clauses(context))
 
     # ── queries ─────────────────────────────────────────────────────────────
 
@@ -901,6 +933,8 @@ class ProductRepository:
             # nothing.
             clauses.append(style_tokens().contains(list(request.styles_all_of)))
 
+        clauses.extend(_feature_clause(wanted) for wanted in request.features)
+
         if request.exclude_product_ids:
             # Part of eligibility, so an excluded product is gone before
             # ordering, limiting and ranking - never removed from a bounded
@@ -947,7 +981,12 @@ class ProductRepository:
         and the bound a caller asked to display.
         """
         statement = self._eligible_select(
-            _SELECTED_COLUMNS, request, context, axis_constraints, planar, discount_max_share
+            (*_SELECTED_COLUMNS, *self._features),
+            request,
+            context,
+            axis_constraints,
+            planar,
+            discount_max_share,
         )
         statement = statement.order_by(
             *_order_by(request.sort, context, prior_reviews, discount_max_share)
@@ -1007,6 +1046,7 @@ class ProductRepository:
         statement = self._eligible_select(
             (
                 *_POOL_COLUMNS,
+                *self._features,
                 _LONG_SIDE.label("long_side_cm"),
                 _SHORT_SIDE.label("short_side_cm"),
                 _weighted_rating(context, prior_reviews).label("weighted_rating"),
@@ -1034,6 +1074,7 @@ class ProductRepository:
                 weighted_rating=row.weighted_rating,
                 sold=row.sold,
                 discount_share=row.discount_share,
+                features=parse_features(getattr(row, "features", None)),
             )
             for row in result
         ]
@@ -1170,6 +1211,57 @@ class ProductRepository:
         )
         result = await self._session.execute(statement)
         return tuple(_overview_row(row) for row in result.all())
+
+    async def features_by_kind(
+        self, context: RetailerContext, names: Mapping[str, frozenset[str]]
+    ) -> dict[str, tuple[FeatureValues, ...]]:
+        """What this store's products of each type are listed with, of the
+        features named: the most listed first, each value the most stocked
+        first. Values only - the counts order them and are not returned."""
+        if not names:
+            return {}
+        stored = core_product.c.attributes
+        kind = core_product.c.commerce_subcategory
+        feature = (
+            func.jsonb_each(
+                case(
+                    (func.jsonb_typeof(stored) == "object", stored), else_=func.jsonb_build_object()
+                )
+            )
+            .table_valued(column("key", Text), column("value", JSONB), name="feature")
+            .lateral()
+        )
+        value = (
+            func.jsonb_array_elements(
+                case(
+                    (func.jsonb_typeof(feature.c.value) == "array", feature.c.value),
+                    else_=func.jsonb_build_array(feature.c.value),
+                )
+            )
+            .table_valued(column("value", JSONB), name="listed")
+            .lateral()
+        )
+        statement = (
+            select(kind, feature.c.key, value.c.value, func.count().label("products"))
+            .select_from(core_product)
+            .join(feature, true())
+            .join(value, true())
+            .where(
+                *self._scope_clauses(context),
+                kind.in_(sorted(names)),
+                feature.c.key.in_(sorted(frozenset().union(*names.values()))),
+            )
+            .group_by(kind, feature.c.key, value.c.value)
+        )
+        counts: dict[str, dict[str, Counter[FeatureValue]]] = {}
+        for subcategory, name, listed, products in await self._session.execute(statement):
+            if name not in names[subcategory]:
+                continue
+            for parsed in parse_features({name: listed}):
+                counts.setdefault(subcategory, {}).setdefault(name, Counter()).update(
+                    dict.fromkeys(parsed.values, products)
+                )
+        return {subcategory: ordered_by_stock(found) for subcategory, found in counts.items()}
 
     # ── Furniture Finder ────────────────────────────────────────────────────
 

@@ -36,7 +36,7 @@ FORM_ANSWERED = "product_form_answers"
 
 
 def _args(schemas: ToolSchemas) -> type[ToolArgs]:
-    base = ask_about_args(schemas.interpretation, schemas.attributes)
+    base = ask_about_args(schemas.interpretation, schemas.attributes, schemas.features)
     question = Literal[CHOSEN_QUESTIONS]  # type: ignore[valid-type]
     return cast(
         type[ToolArgs],

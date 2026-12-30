@@ -306,7 +306,9 @@ async def test_not_this_one_keeps_a_best_rated_pages_ratings(
             return run
 
     monkeypatch.setattr(
-        shopping, "search_outcome", lambda r, extra: ToolOutcome(facts={"products": [{"card": 1}]})
+        shopping,
+        "search_outcome",
+        lambda r, extra, features: ToolOutcome(facts={"products": [{"card": 1}]}),
     )
     tool = LOOP._registry.get("leave_out_product")
     assert tool is not None and tool.handler is not None

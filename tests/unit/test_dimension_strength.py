@@ -418,6 +418,8 @@ def test_the_relaxable_fields_are_the_v1_set() -> None:
         "size",
         "color",
         "style",
+        # Features they insisted on that nothing is listed with (CLAUDE.md 39).
+        "feature",
     }
 
 

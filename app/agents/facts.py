@@ -7,7 +7,7 @@ id, a URL or the store; the screen is built from the same records by code.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -22,7 +22,11 @@ from app.taxonomy.words import customer_words
 
 
 def brief_product(
-    product: GroundedProduct | ProductCandidate, card: int | None, *, arabic: bool = False
+    product: GroundedProduct | ProductCandidate,
+    card: int | None,
+    *,
+    arabic: bool = False,
+    features: dict[str, str] | None = None,
 ) -> BriefProduct:
     """One product, as its card shows it - with its Arabic name for a reply in
     Arabic."""
@@ -42,12 +46,19 @@ def brief_product(
         was_price=plain(product.discount.old_price) if product.discount else None,
         saving=plain(product.discount.saving) if product.discount else None,
         percent_off=product.discount.percent if product.discount else None,
+        features=features,
     )
 
 
-def product_facts(product: GroundedProduct | ProductCandidate, card: int | None) -> dict[str, Any]:
+def product_facts(
+    product: GroundedProduct | ProductCandidate,
+    card: int | None,
+    features: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """One product, as a tool reports it."""
-    return brief_product(product, card).model_dump(mode="json", exclude_none=True)
+    return brief_product(product, card, features=features).model_dump(
+        mode="json", exclude_none=True
+    )
 
 
 def _size(product: GroundedProduct | ProductCandidate) -> dict[str, str]:
@@ -122,7 +133,10 @@ def cart_facts(products: Sequence[ProductCandidate], state: AgentStateV1) -> dic
     return cart_brief(products, state).model_dump(mode="json", exclude_none=True)
 
 
-def search_facts(grounding: SearchExecutionGrounding) -> dict[str, Any]:
+def search_facts(
+    grounding: SearchExecutionGrounding,
+    features_of: Callable[[GroundedProduct], dict[str, str] | None] = lambda _: None,
+) -> dict[str, Any]:
     """What a search found, and how far it had to widen to find it."""
     facts: dict[str, Any] = {
         "shown": len(grounding.products),
@@ -131,7 +145,9 @@ def search_facts(grounding: SearchExecutionGrounding) -> dict[str, Any]:
         # Whether "show me more" would find anything not yet seen: false means
         # these are all of them - said so, never padded with what was not asked.
         "more_after_this_page": grounding.eligible_count > len(grounding.products),
-        "products": [product_facts(p, p.presented_ordinal) for p in grounding.products],
+        "products": [
+            product_facts(p, p.presented_ordinal, features_of(p)) for p in grounding.products
+        ],
     }
     if grounding.was_relaxed:
         facts["widened"] = [
@@ -208,6 +224,10 @@ def searched_for(search: ActiveSearchState | None) -> dict[str, Any]:
             p.canonical_value for p in wanted if p.family is AttributeFamily.MATERIAL
         ],
     }
+    asked["features_required"] = [f.said() for f in request.features]
+    asked["features_wanted"] = [
+        f.said() for f in (search.lean.features_wanted if search.lean is not None else ())
+    ]
     if request.price is not None:
         asked["price"] = request.price.model_dump(mode="json", exclude_none=True)
     if request.seating_capacity is not None:
