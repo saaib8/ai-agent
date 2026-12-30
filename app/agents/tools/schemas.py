@@ -16,5 +16,5 @@ class ToolSchemas:
     attributes: CatalogAttributes
     room_pieces: RoomPieces | None = None
     features: bool = False
-    """Whether the tools take product features (`products.features_enabled`);
+    """Whether the tools take product features (CLAUDE.md 39);
     off, every tool is offered exactly as without them."""

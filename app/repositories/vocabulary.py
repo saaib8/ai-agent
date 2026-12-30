@@ -21,6 +21,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.catalog_schema import product_features_readable
 from app.db.tables import (
     commerce_category,
     commerce_subcategory,
@@ -45,11 +46,12 @@ from app.taxonomy.tables import (
 
 class VocabularyRepository:
     def __init__(
-        self, session: AsyncSession, *, observed_limit: int = 0, features: bool = False
+        self, session: AsyncSession, *, observed_limit: int = 0, features: bool | None = False
     ) -> None:
         self._session = session
         self._features = features
-        """Whether to read product features (`products.features_enabled`)."""
+        """Whether to read product features (`products.features_enabled`);
+        None reads them where the database has them."""
         self._observed_limit = observed_limit
         """How many types to read from the products beyond the tables (none at 0)."""
 
@@ -115,8 +117,13 @@ class VocabularyRepository:
                 WaitingRow(kind=r.kind, name=r.name, family=r.category or "") for r in waiting
             ),
             observed=observed,
-            features=await self.features() if self._features else (),
+            features=await self.features() if await self._reads_features() else (),
         )
+
+    async def _reads_features(self) -> bool:
+        if self._features is None:
+            return await product_features_readable(await self._session.connection())
+        return self._features
 
     async def features(self) -> tuple[FeatureRow, ...]:
         """Every product type's features with their values, oldest first. The

@@ -3330,10 +3330,14 @@ calls them **features**, since "attributes" already means colour, style and
 material here. Nothing about them is fixed in code: a new feature or value is
 live at the next vocabulary read (14.1).
 
-- **Off by default** (`products.features_enabled`). Off, nothing of them is
-  read, searched, said or put in a prompt or a tool's arguments, and saved
-  sessions and the vocabulary's version are as before. On, the service refuses
-  to start without the column and the two tables (Django's migrations go first).
+- **On by itself once the platform has them** (`products.features_enabled`
+  unset). Every vocabulary read (14.1) asks whether the column and the two
+  tables are there and readable (`product_features_readable`); while they are
+  not, or hold nothing, no feature is read, searched, said or put in a prompt or
+  a tool's arguments, and saved sessions and the vocabulary's version are as
+  before - so the agent and the platform deploy in either order, with nothing to
+  switch and no restart. `false` keeps them off; `true` makes startup refuse
+  without the tables.
 - **Not listed is never "no".** Many products say nothing about a feature. A
   card asked about one it does not name says "not listed", and the reply says
   the store does not list it - never that the piece does not have it. "Without

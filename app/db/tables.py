@@ -139,8 +139,8 @@ core_product = Table(
     # check at add time is the final word.
     Column("stock_quantity", Integer, nullable=True),
     # The features the enrichment found, by name ({"shape": "corner"}): read,
-    # and required at startup, only where `products.features_enabled` is on -
-    # so a catalog without the column runs exactly as before (CLAUDE.md 39).
+    # only while the vocabulary holds features, so a catalog without the column
+    # runs exactly as before (CLAUDE.md 39).
     Column("attributes", JSONB, nullable=True),
 )
 

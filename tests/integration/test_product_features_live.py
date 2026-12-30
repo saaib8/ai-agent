@@ -14,6 +14,7 @@ from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shopping import search_tool
 from app.agents.work import TurnWork
 from app.core.config import DiscoverySettings, RelaxationSettings
+from app.core.vocabulary import VocabularyRefresher
 from app.db.tables import (
     core_product,
     core_store,
@@ -23,6 +24,7 @@ from app.db.tables import (
 from app.integrations.postgres import Database
 from app.repositories.products import ProductRepository
 from app.repositories.vocabulary import VocabularyRepository
+from app.repositories.vocabulary_copy import VocabularyCopy
 from app.schemas.agent_state import AgentStateV1
 from app.schemas.discovery import ProductSearchRequest
 from app.schemas.query import build_constrained_interpretation
@@ -37,8 +39,11 @@ from app.services.semantic_ranking import SemanticRankingService
 from app.taxonomy.features import FeatureOptionRow, FeatureRow, FeatureValues
 from app.taxonomy.rooms import load_room_pieces
 from app.taxonomy.seating import load_seating_semantics
+from app.taxonomy.tables import VocabularyTables
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.conftest import build_settings
 from tests.fixtures.features import features
 from tests.unit.agents.fakes import ATTRIBUTES, DIMENSIONS, TAXONOMY, agent_services
 
@@ -77,6 +82,33 @@ async def feature_rows(writable_engine: AsyncEngine) -> None:
                 {"id": 2, "attribute_id": 1, "value": "panel", "name_arabic": "لوح"},
             ],
         )
+
+
+async def _read_as_the_service_does(database: Database, **products: Any) -> VocabularyTables:
+    refresher = VocabularyRefresher(
+        database, cast(VocabularyCopy, None), build_settings(products=products), None
+    )
+    return await refresher._read()
+
+
+async def test_features_come_on_by_themselves_once_the_platform_has_them(
+    feature_rows: None, writable_engine: AsyncEngine, database: Database
+) -> None:
+    """Unset, a database without the tables runs as before, and the next read
+    after they arrive finds them - no setting, no restart."""
+
+    async def run(statement: str) -> None:
+        async with writable_engine.begin() as connection:
+            await connection.execute(text(statement))
+
+    await run("ALTER TABLE product_attribute_option RENAME TO not_there_yet")
+    try:
+        assert (await _read_as_the_service_does(database)).features == ()
+    finally:
+        await run("ALTER TABLE not_there_yet RENAME TO product_attribute_option")
+
+    assert len((await _read_as_the_service_does(database)).features) == 2
+    assert (await _read_as_the_service_does(database, features_enabled=False)).features == ()
 
 
 async def test_features_are_read_only_when_on(feature_rows: None, database: Database) -> None:

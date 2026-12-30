@@ -99,15 +99,29 @@ async def verify_support_schema(connection: AsyncConnection) -> None:
         )
 
 
+async def _missing_feature_columns(connection: AsyncConnection, table: str) -> frozenset[str]:
+    columns = PRODUCT_FEATURE_COLUMNS[table]
+    result = await connection.execute(
+        _COLUMN_PRESENCE, {"table_name": table, "column_names": sorted(columns)}
+    )
+    return columns - frozenset(row[0] for row in result)
+
+
+async def product_features_readable(connection: AsyncConnection) -> bool:
+    """Whether the database has everything product features read, and this
+    service may read it."""
+    for table in PRODUCT_FEATURE_COLUMNS:
+        if await _missing_feature_columns(connection, table):
+            return False
+    return True
+
+
 async def verify_product_features_schema(connection: AsyncConnection) -> None:
-    """Raise :class:`CatalogSchemaError` if product features are on and the
-    database lacks what they read - or this service may not read it, which
+    """Raise :class:`CatalogSchemaError` if product features are switched on and
+    the database lacks what they read - or this service may not read it, which
     `information_schema` reports the same way."""
-    for table, columns in PRODUCT_FEATURE_COLUMNS.items():
-        result = await connection.execute(
-            _COLUMN_PRESENCE, {"table_name": table, "column_names": sorted(columns)}
-        )
-        missing = columns - frozenset(row[0] for row in result)
+    for table in PRODUCT_FEATURE_COLUMNS:
+        missing = await _missing_feature_columns(connection, table)
         if missing:
             raise CatalogSchemaError(
                 detail=(

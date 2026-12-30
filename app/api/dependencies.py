@@ -152,7 +152,7 @@ SessionDep = Annotated[AsyncSession, Depends(db_session)]
 
 
 def product_repository(session: SessionDep, app_resources: ResourcesDep) -> ProductRepository:
-    return ProductRepository(session, features=app_resources.settings.products.features_enabled)
+    return ProductRepository(session, features=bool(app_resources.features))
 
 
 def store_repository(session: SessionDep) -> StoreRepository:

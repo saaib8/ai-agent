@@ -272,8 +272,8 @@ class VocabularyRefresher:
         tables = await self._copy.load()
         if tables is None:
             return None
-        if tables.features and not self._settings.products.features_enabled:
-            # A copy saved while they were on.
+        if tables.features and self._settings.products.features_enabled is False:
+            # A copy saved before they were switched off.
             tables = tables.model_copy(update={"features": ()})
         try:
             build = self._build(tables)

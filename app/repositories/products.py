@@ -596,8 +596,8 @@ class ProductRepository:
     """Read-only, store-scoped access to the Django-owned product catalog."""
 
     def __init__(self, session: AsyncSession, *, features: bool = False) -> None:
-        """`features` reads each product's features beside it
-        (`products.features_enabled`)."""
+        """`features` reads each product's features beside it, while the
+        vocabulary in use holds any (CLAUDE.md 39)."""
         self._session = session
         self._features = (_FEATURES,) if features else ()
 

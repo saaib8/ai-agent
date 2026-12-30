@@ -110,7 +110,7 @@ class VocabularyTables(_Row):
     profiles are switched off or in a copy saved before they existed."""
     features: tuple[FeatureRow, ...] = Field(default=(), exclude_if=lambda v: not v)
     """Each type's features with their values (`app/taxonomy/features.py`); empty
-    while `products.features_enabled` is off, and then left out of the
+    while there are none or `products.features_enabled` is off, and then left out of the
     fingerprint, so the version is the one it always was."""
 
     @property

@@ -10,7 +10,7 @@ import pytest
 from app.core import vocabulary as runtime
 from app.core.exceptions import CatalogSchemaError
 from app.core.vocabulary import VocabularyRefresher, build_from, team_models
-from app.db.catalog_schema import verify_product_features_schema
+from app.db.catalog_schema import product_features_readable, verify_product_features_schema
 from app.db.tables import PRODUCT_FEATURE_COLUMNS
 from app.integrations.postgres import Database
 from app.repositories.vocabulary_copy import VocabularyCopy
@@ -24,11 +24,12 @@ from tests.fixtures.features import FEATURE_ROWS, features
 from tests.fixtures.vocabulary import snapshot
 
 ON = build_settings(products={"features_enabled": True})
-OFF = build_settings()
+OFF = build_settings(products={"features_enabled": False})
+UNSET = build_settings()
 
 
-def test_features_are_off_unless_switched_on() -> None:
-    assert OFF.products.features_enabled is False
+def test_features_follow_the_database_unless_set() -> None:
+    assert UNSET.products.features_enabled is None
 
 
 def test_the_version_without_features_is_the_one_it_always_was() -> None:
@@ -109,7 +110,7 @@ class _Copy:
     async def save(self, tables: VocabularyTables) -> None: ...
 
 
-@pytest.mark.parametrize(("settings", "kept"), [(ON, True), (OFF, False)])
+@pytest.mark.parametrize(("settings", "kept"), [(ON, True), (UNSET, True), (OFF, False)])
 async def test_a_copy_saved_with_features_is_read_without_them_when_off(
     monkeypatch: pytest.MonkeyPatch, settings: Any, kept: bool
 ) -> None:
@@ -134,6 +135,14 @@ class _Columns:
         return [
             (name,) for name in PRODUCT_FEATURE_COLUMNS[table] if f"{table}.{name}" != self._without
         ]
+
+
+async def test_readable_only_with_everything_they_read() -> None:
+    assert await product_features_readable(cast(AsyncConnection, _Columns()))
+    for table, columns in PRODUCT_FEATURE_COLUMNS.items():
+        for column in columns:
+            lacking = cast(AsyncConnection, _Columns(without=f"{table}.{column}"))
+            assert not await product_features_readable(lacking)
 
 
 async def test_switched_on_too_early_stops_startup_and_says_why() -> None:
