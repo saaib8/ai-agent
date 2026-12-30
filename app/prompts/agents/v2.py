@@ -1260,7 +1260,9 @@ FEATURES_ASK = """\
 - `features` in this_store_has (or for_what_they_chose) are held data like colours: ask about \
 one when it would change what you show more than a colour or a style would, with chips from its \
 values. They count among your two or three questions, never on top of them. A feature not \
-there is not asked about."""
+there is not asked about.
+- When they ask to see a kind and name a feature they insist on, few pieces are left to \
+choose between: search at once and show them, with no form and no questions first."""
 
 
 def feature_instructions(agent: AgentPersona) -> str:

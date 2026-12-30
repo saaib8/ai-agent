@@ -35,7 +35,13 @@ from app.schemas.discovery import ProductSearchRequest
 from app.schemas.product import EligibleProduct, ProductListing
 from app.schemas.query import RankingLean, ResolvedSearch, build_constrained_interpretation
 from app.schemas.text_choice import TextReplyChoice
-from app.taxonomy.features import FeatureValues, ordered_by_stock
+from app.taxonomy.features import (
+    FeatureOptionRow,
+    FeatureRow,
+    FeatureValues,
+    build_features,
+    ordered_by_stock,
+)
 from app.taxonomy.rooms import load_room_pieces
 from app.taxonomy.seating import load_seating_semantics
 
@@ -419,3 +425,57 @@ def test_an_arabic_chip_reads_by_the_stored_arabic_name() -> None:
 
 def test_off_no_feature_word_is_read_in_a_chip() -> None:
     assert features_talked_of(agent_services(seating=SEATING), ASKED_BEDS) == ()
+
+
+def _split_headboards() -> AgentServices:
+    """A store whose data files wingbacks under two names, neither the one asked."""
+
+    def row(name: str, value: str, *, chosen_by: bool) -> FeatureRow:
+        options = (FeatureOptionRow(value=value),)
+        return FeatureRow(kind="bed", name=name, type="enum", is_filter=chosen_by, options=options)
+
+    rows = (
+        row("headboard", "wingback", chosen_by=False),
+        row("headboard_style", "wingback", chosen_by=True),
+        row("headboard_type", "panel", chosen_by=True),
+        row("leg_style", "tapered", chosen_by=True),
+    )
+    return agent_services(features=build_features(rows, []), seating=SEATING)
+
+
+def test_a_value_filed_under_two_names_is_read_as_the_one_people_choose_by() -> None:
+    resolved, facts = with_features(
+        _split_headboards(),
+        _Asked(like=[("headboard type", "wingback")]),
+        ResolvedSearch(request=BED),
+    )
+
+    assert facts == {}
+    assert resolved.lean is not None
+    assert resolved.lean.features_wanted == (
+        FeatureValues(name="headboard_style", values=("wingback",)),
+    )
+
+
+async def test_a_part_s_material_is_a_fair_answer_but_never_an_unheld_one() -> None:
+    base = FeatureValues(name="base_material", values=("ceramic",))
+
+    class _Lamps:
+        async def eligible_pool(self, request: Any, context: Any) -> Any:
+            return (_eligible(1, STORAGE, base, FeatureValues(name="leg_colour", values=("red",))),)
+
+    asked = AgentStateV1(
+        kind_asked=KindAsked(
+            commerce_category=BED.commerce_category,
+            commerce_subcategory="bed",
+            decided=BED.model_copy(update={"features": (STORAGE,)}),
+        )
+    )
+
+    off = await chips_not_in_stock(
+        _chips("Ceramic", "Velvet", "Red"),
+        TurnWork.starting(asked),
+        tool_context(_services(discovery=_Lamps())),
+    )
+
+    assert off == ["material: Velvet", "color: Red"], "a red leg is not a red bed"

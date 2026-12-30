@@ -15,8 +15,8 @@ case, spacing and separators only, whole or split on "," "/" "&" "or" "and".
 A chip naming no known value ("No preference", "Warm neutrals") is not checked.
 Arabic chips are read by the Arabic names the reviewed file gives. A product
 feature's value ("Tufted") is checked the same way, for the kinds talked about,
-while features are on (CLAUDE.md 39); a word that is also a colour, style or
-material is read as that.
+while features are on (CLAUDE.md 39); a word that is also a colour or style is
+read as that, and a material's may be the piece's own or one of its parts'.
 """
 
 from __future__ import annotations
@@ -74,7 +74,14 @@ async def chips_not_in_stock(
     off: list[str] = []
     for hit in named:
         entry = f"{hit.of}: {hit.value}"
-        if spelling_key(hit.value) not in (listed if hit.feature else looks) and entry not in off:
+        if hit.feature:
+            offered = listed
+        elif hit.of == AttributeFamily.MATERIAL.value:
+            # "Ceramic" may be a lamp's base: a part's material is a feature.
+            offered = looks | listed
+        else:
+            offered = looks
+        if spelling_key(hit.value) not in offered and entry not in off:
             off.append(entry)
     return off
 

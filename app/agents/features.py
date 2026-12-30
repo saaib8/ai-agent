@@ -150,7 +150,9 @@ def _stored(
     # "headboard: tufted" names headboard_type when only that one has tufted.
     holding = [f for f in every if set(asked) <= set(spelling_key(f.name).split())]
     by_value = [f for f in every if f.type is FeatureType.ENUM]
-    for candidates in (exact, holding, by_value):
+    # "headboard type: wingback" where the store files it under headboard_style.
+    sharing = [f for f in by_value if set(asked) & set(spelling_key(f.name).split())]
+    for candidates in (exact, holding, sharing, by_value):
         matched: dict[str, list[FeatureValue]] = {}
         for feature in candidates:
             for value in feature.stored(ask.value):
@@ -160,6 +162,12 @@ def _stored(
         if len(matched) == 1:
             ((name, values),) = matched.items()
             return FeatureValues(name=name, values=tuple(values))
+        if candidates is sharing:
+            # Several names for one thing: the one people choose the kind by.
+            chosen = {f.name for f in sharing if f.name in matched and f.is_filter}
+            if len(chosen) == 1:
+                (name,) = chosen
+                return FeatureValues(name=name, values=tuple(matched[name]))
         if matched:
             return None
     return None
