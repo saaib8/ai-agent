@@ -944,7 +944,8 @@ the piece grows a room (`room_pieces_v1.yaml` `grows_a_room`), no goal is open
 and no room is under way - what it says names the room when a fact knows it
 ("Design the bedroom around my bed", 36); "Visualize the sofa in my room" where
 pictures are set up (the piece just added); "Shop another product"; and "Go to
-my cart", filled as the simulator draws it (`highlight`) - Salman writes none. Another of its kind is no chip: asked for, it is
+my cart", never filled (2026-12-31: a filled cart chip led people away from
+the agent) - Salman writes none. Another of its kind is no chip: asked for, it is
 `more_like_this`): her kinds, any stocked kind, first,
 the reviewed stocked kinds filling the rest so the grid is never smaller than
 the ordinary cross-sell; each card one search for its kind leaning to her plan
@@ -1019,7 +1020,7 @@ chips are the next steps; no card numbers, colours, styles, prices or cart total
 cards are described one by one only on a kind's own page or when asked.
 
 After a room is in the cart he says so in one short line and asks nothing - no
-products, prices or styling: code draws Go to my cart (filled, `highlight`) and
+products, prices or styling: code draws Go to my cart (never filled) and
 Design another room (`room_done`, a fixed command to `finish_room`, which asks in his own words which
 room is next; docs/room-one-form-plan.md). When a room-defining
 pick - a sofa, a bed, a dining set, anything a sale could grow a room from (the
@@ -1070,8 +1071,8 @@ one kind with no question, only beside a list shown that turn or a fit just
 measured (10.6). **One chip at most is drawn filled** (`ReplyChoice.highlight`,
 2026-12-31): the add to the cart - the agent's card chip it flags `adds_to_cart`
 (two flags are refused), or a designed room's Add the room to my cart - which code
-puts first; or, where there is no add, Go to my cart beside a grid of kinds or a
-picture, and after a room goes into the cart. A client draws `highlight` filled and the chips in the order sent, never
+puts first. Go to my cart is never filled (2026-12-31: it led people away from
+the agent), so where there is no add none is. A client draws `highlight` filled and the chips in the order sent, never
 choosing one by its words. Replies are plain text (markdown bold is taken out),
 and in Arabic a chip naming colours, styles or materials is worded by code with
 their Arabic names from the vocabulary (`worded_in_their_language`,
@@ -2749,7 +2750,7 @@ asked for in words or by the package's picture buttons (`bundle_action`
 never offers to add it again: code draws the chips beside it (`RenderShown.chips`,
 `app/agents/next_chips.py`, 2026-12-29) - "Design my room around it" (the grid's
 rule, 10.3), "Explore matching items" (what goes with it) and "Go to my cart"
-(filled, `highlight`, 10.4) -
+(never filled, 10.4) -
 and Sara's line asks nothing. One not in the cart still offers to add it or
 explore more.
 
@@ -3172,7 +3173,7 @@ keeps a cart of its own.
   with its quantity - owned pieces stay out, and a product already in the cart
   keeps the larger quantity, so adding twice never doubles it.
 - **A whole room in the cart** is answered in one line (10.3): Go to my cart
-  (filled) and Design another room, drawn by code; finishing touches were offered beside the
+  and Design another room, drawn by code; finishing touches were offered beside the
   room before it went in. A room the store took only part of is said plainly -
   what went in, what it would not take - with the closest match offered, and the
   reply's own choices.

@@ -551,10 +551,10 @@ def _room_went_in(work: TurnWork, state: AgentStateV1) -> bool:
 
 
 def _after_room_in_cart(language: ReplyLanguage) -> tuple[ReplyChoice, ...]:
-    """After the room goes into the cart: their cart, filled, and the next room."""
+    """After the room goes into the cart: their cart and the next room."""
     labels = card_labels(language)
     return (
-        ReplyChoice(label=labels.go_to_my_cart, value=labels.say_go_to_my_cart, highlight=True),
+        ReplyChoice(label=labels.go_to_my_cart, value=labels.say_go_to_my_cart),
         ReplyChoice(
             label=labels.design_another_room,
             value=labels.say_design_another_room,
@@ -587,8 +587,6 @@ def _grid_choices(chips: Sequence[GridChip], language: ReplyLanguage) -> tuple[R
             ReplyChoice(
                 label=label.replace("{name}", name).replace("{room}", room),
                 value=said.replace("{name}", name).replace("{room}", room),
-                # Their cart, filled, as the behaviour simulator draws it.
-                highlight=chip.offers == "cart",
             )
         )
     return tuple(choices)
