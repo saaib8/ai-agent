@@ -37,6 +37,7 @@ from app.taxonomy.attributes import CatalogAttributes
 from app.taxonomy.compare_groups import CompareGroups
 from app.taxonomy.complements import Complements
 from app.taxonomy.dimensions import DimensionSemantics
+from app.taxonomy.features import NO_FEATURES, ProductFeatures
 from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.rooms import RoomPieces
 from app.taxonomy.seating import SeatingSemantics
@@ -64,6 +65,9 @@ class AgentServices:
     capabilities: CatalogCapabilityService
     cart_operations: CartOperations
     rooms: RoomEngine
+    features: ProductFeatures = NO_FEATURES
+    """What products carry beyond colour, style and material (CLAUDE.md 39);
+    empty while that is off, and nothing is then asked or said of it."""
     compare_groups: CompareGroups | None = None
     room_pieces: RoomPieces | None = None
     complements: Complements | None = None

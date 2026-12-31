@@ -7,7 +7,7 @@ id, a URL or the store; the screen is built from the same records by code.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -47,6 +47,7 @@ def brief_product(
     *,
     arabic: bool = False,
     in_cart: int | None = None,
+    features: dict[str, str] | None = None,
 ) -> BriefProduct:
     """One product, as its card shows it - with its Arabic name for a reply in
     Arabic, and how many their cart holds when it holds it."""
@@ -67,15 +68,22 @@ def brief_product(
         was_price=plain(product.discount.old_price) if product.discount else None,
         saving=plain(product.discount.saving) if product.discount else None,
         percent_off=product.discount.percent if product.discount else None,
+        features=features,
     )
 
 
 def product_facts(
-    product: GroundedProduct | ProductCandidate, card: int | None, *, in_cart: int | None
+    product: GroundedProduct | ProductCandidate,
+    card: int | None,
+    features: dict[str, str] | None = None,
+    *,
+    in_cart: int | None,
 ) -> dict[str, Any]:
     """One product, as a tool reports it. `in_cart` is how many their cart
     holds (`in_their_cart`), asked of every caller so none forgets it."""
-    return brief_product(product, card, in_cart=in_cart).model_dump(mode="json", exclude_none=True)
+    return brief_product(product, card, in_cart=in_cart, features=features).model_dump(
+        mode="json", exclude_none=True
+    )
 
 
 def _size(product: GroundedProduct | ProductCandidate) -> dict[str, str]:
@@ -150,7 +158,11 @@ def cart_facts(products: Sequence[ProductCandidate], state: AgentStateV1) -> dic
     return cart_brief(products, state).model_dump(mode="json", exclude_none=True)
 
 
-def search_facts(grounding: SearchExecutionGrounding, state: AgentStateV1) -> dict[str, Any]:
+def search_facts(
+    grounding: SearchExecutionGrounding,
+    state: AgentStateV1,
+    features_of: Callable[[GroundedProduct], dict[str, str] | None] = lambda _: None,
+) -> dict[str, Any]:
     """What a search found, and how far it had to widen to find it. `state` is
     the one the search committed: its cards are the grounding's, place for
     place, so each card in their cart says so."""
@@ -171,6 +183,7 @@ def search_facts(grounding: SearchExecutionGrounding, state: AgentStateV1) -> di
             product_facts(
                 p,
                 p.presented_ordinal,
+                features_of(p),
                 in_cart=by_card.get(p.presented_ordinal) if p.presented_ordinal else None,
             )
             for p in grounding.products
@@ -251,6 +264,10 @@ def searched_for(search: ActiveSearchState | None) -> dict[str, Any]:
             p.canonical_value for p in wanted if p.family is AttributeFamily.MATERIAL
         ],
     }
+    asked["features_required"] = [f.said() for f in request.features]
+    asked["features_wanted"] = [
+        f.said() for f in (search.lean.features_wanted if search.lean is not None else ())
+    ]
     if request.price is not None:
         asked["price"] = request.price.model_dump(mode="json", exclude_none=True)
     if request.seating_capacity is not None:

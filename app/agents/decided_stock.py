@@ -40,7 +40,7 @@ def with_kinds_beside(
 
 def decided(request: ProductSearchRequest) -> ProductSearchRequest | None:
     """The request narrowed to what the customer decided beyond the kind - seats,
-    budget, size, weight, a sale or rating - with the colours and styles being
+    budget, size, weight, a sale, a rating or a feature - with the colours and styles being
     asked about, the pages already seen and the order set aside. None when
     nothing beyond the kind is decided: the kind's shelf answers that."""
     if not (
@@ -51,6 +51,7 @@ def decided(request: ProductSearchRequest) -> ProductSearchRequest | None:
         or request.weight is not None
         or request.on_discount
         or request.rating_at_least is not None
+        or request.features
     ):
         return None
     return request.model_copy(

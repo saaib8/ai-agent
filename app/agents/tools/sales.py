@@ -271,7 +271,7 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                 product.main_color,
                 longer_side(product.dimensions),
             )
-        return search_outcome(run, shown)
+        return search_outcome(run, shown, services.features)
 
     return ZoryTool(
         name="what_goes_with",

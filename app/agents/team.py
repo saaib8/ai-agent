@@ -179,8 +179,11 @@ class AgentTeam:
         loop: AgentLoop,
         *,
         wording: Mapping[AgentPersona, BaseChatModel] | None = None,
+        features: bool = False,
     ) -> None:
         self._loop = loop
+        self._features = features
+        """Whether products carry features to search and speak of (CLAUDE.md 39)."""
         self._wording = dict(wording or {})
         """Each agent's model at its wording effort, for the reply after a
         room's fixes (`agents.<agent>.wording_reasoning_effort`)."""
@@ -289,7 +292,7 @@ class AgentTeam:
             raise stopped from None
         messages = [
             *agent_messages(
-                agent_instructions(agent),
+                agent_instructions(agent, features=self._features),
                 turn.conversation,
                 _said(turn),
                 view,
@@ -345,7 +348,7 @@ class AgentTeam:
         )
         view = await turn_view(context.services, state, context)
         messages = agent_messages(
-            agent_instructions(agent),
+            agent_instructions(agent, features=self._features),
             conversation,
             happened,
             view,
@@ -388,7 +391,7 @@ class AgentTeam:
         rule: offered `respond` alone, told the rule, and nothing else."""
         messages = [
             *agent_messages(
-                agent_instructions(result.owner),
+                agent_instructions(result.owner, features=self._features),
                 turn.conversation,
                 _said(turn),
                 result.view,
@@ -590,7 +593,7 @@ class AgentTeam:
                         "need": Need.SALES.value,
                     }
             messages = agent_messages(
-                agent_instructions(agent),
+                agent_instructions(agent, features=self._features),
                 turn.conversation,
                 _said(turn),
                 view,

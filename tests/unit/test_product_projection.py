@@ -139,6 +139,8 @@ def test_eligible_product_carries_only_what_ranking_orders_on() -> None:
         "sold",
         # "Biggest discount first" orders on this; never shown.
         "discount_share",
+        # Features they would like order it, where they are on (CLAUDE.md 39).
+        "features",
     }
 
 

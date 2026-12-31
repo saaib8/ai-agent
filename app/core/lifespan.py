@@ -22,6 +22,7 @@ from app.core.vocabulary import VocabularyRefresher, team_models
 from app.db.catalog_schema import (
     verify_commerce_schema,
     verify_product_data_schema,
+    verify_product_features_schema,
     verify_support_schema,
 )
 from app.integrations.embeddings import OpenAIQueryEmbedder
@@ -58,6 +59,7 @@ from app.taxonomy.attributes import CatalogAttributes
 from app.taxonomy.compare_groups import CompareGroups
 from app.taxonomy.complements import Complements
 from app.taxonomy.dimensions import DimensionSemantics
+from app.taxonomy.features import NO_FEATURES, ProductFeatures
 from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.rooms import RoomPieces
 from app.taxonomy.seating import SeatingSemantics
@@ -112,6 +114,9 @@ class AppResources:
     # Which types compare with which. Defaulted: without it the comparison
     # pop-up is refused rather than comparing anything with anything.
     compare_groups: CompareGroups | None = None
+    # What products carry beyond colour, style and material. Empty while
+    # product features are off: nothing is then searched or said of them.
+    features: ProductFeatures = NO_FEATURES
     # Folds a conversation's oldest messages into its rolling summary. None
     # when summaries are off: the oldest messages are then dropped.
     history_summarizer: HistorySummarizer | None = None
@@ -152,9 +157,12 @@ def _shopper_preferences_client(settings: Settings) -> ZoryPreferencesClient | N
     )
 
 
-async def _check_catalog_schema(database: Database, *, support: bool = False) -> None:
+async def _check_catalog_schema(
+    database: Database, *, support: bool = False, features: bool = False
+) -> None:
     """Verify the live catalog has the commerce columns this service requires,
-    and the store's support columns where the support agent reads them.
+    the store's support columns where the support agent reads them, and what
+    product features read where they are on.
 
     A reachable catalog missing a required column is a deployment error and
     raises, failing startup. An *unreachable* catalog is not treated as a schema
@@ -166,6 +174,8 @@ async def _check_catalog_schema(database: Database, *, support: bool = False) ->
             await verify_product_data_schema(connection)
             if support:
                 await verify_support_schema(connection)
+            if features:
+                await verify_product_features_schema(connection)
     except (SQLAlchemyError, OSError) as exc:
         # `OSError` as well as SQLAlchemy's own: asyncpg raises a bare
         # ConnectionRefusedError when nothing is listening, and SQLAlchemy does
@@ -233,6 +243,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         team_models(settings),
         profiling,
     )
+    if settings.products.features_enabled:
+        # Before the vocabulary, which reads the features' tables: missing ones
+        # are named here, never met as an unreadable database.
+        await _check_catalog_schema(database, features=True)
     words = await vocabulary.at_startup()
     # Compiled once for the process. The per-request runtime travels with each
     # invocation, so one graph serves every customer (CLAUDE.md 24).

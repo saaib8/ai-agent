@@ -50,7 +50,12 @@ from app.schemas.grounding import (
     TypeMix,
     TypeOnScreen,
 )
-from app.schemas.query import ConstraintStrength, ResolvedSearch, SemanticPreference
+from app.schemas.query import (
+    ConstraintStrength,
+    RankingLean,
+    ResolvedSearch,
+    SemanticPreference,
+)
 from app.schemas.relaxation import (
     AppliedRelaxation,
     AttributeRelaxationChange,
@@ -466,6 +471,7 @@ def _ranking_view(resolved: ResolvedSearch, searched: ControlledSearchResult) ->
     ranking preference, so the nearest products lead instead of catalog order.
     Ranking only - eligibility was already settled by the search itself.
     """
+    resolved = _with_lifted_features(resolved, searched)
     known = {
         word.casefold()
         for p in resolved.semantic_preferences
@@ -482,6 +488,7 @@ def _ranking_view(resolved: ResolvedSearch, searched: ControlledSearchResult) ->
         for attempt in searched.attempts
         for change in attempt.changes
         if isinstance(change, AttributeRelaxationChange)
+        and change.field is not RelaxableField.FEATURE
         for value in change.required
         # Words already there - an unmatchable "red" arrives as a preference
         # of its own - are not repeated in the ranking query.
@@ -492,6 +499,23 @@ def _ranking_view(resolved: ResolvedSearch, searched: ControlledSearchResult) ->
     return resolved.model_copy(
         update={"semantic_preferences": (*resolved.semantic_preferences, *lifted)}
     )
+
+
+def _with_lifted_features(
+    resolved: ResolvedSearch, searched: ControlledSearchResult
+) -> ResolvedSearch:
+    """Features lifted because nothing was listed with them still order what is
+    shown, first among the ones they would like."""
+    lifted = any(
+        change.field is RelaxableField.FEATURE
+        for attempt in searched.attempts
+        for change in attempt.changes
+    )
+    if not lifted:
+        return resolved
+    lean = resolved.lean or RankingLean()
+    wanted = (*resolved.request.features, *lean.features_wanted)
+    return resolved.model_copy(update={"lean": lean.model_copy(update={"features_wanted": wanted})})
 
 
 def _summary_item(change: AppliedRelaxation) -> RelaxationSummaryItem:

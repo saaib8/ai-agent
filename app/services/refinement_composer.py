@@ -361,6 +361,12 @@ class SearchRefinementComposer:
             planar_dimensions=planar,
             colors_any_of=colors,
             styles_all_of=styles,
+            # A feature belongs to the kind it was said of, like a size.
+            features=(
+                request.features
+                if request.commerce_subcategory == state.request.commerce_subcategory
+                else ()
+            ),
             # Criteria changed, so this is a fresh set of results: products
             # left out while paging through the old criteria ("show more") may
             # be exactly what the new ones find. Keeping them hidden made

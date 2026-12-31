@@ -37,6 +37,7 @@ from app.schemas.retailer import (
     RetailerCatalogCapability,
     RetailerContext,
 )
+from app.taxonomy.features import NO_FEATURES, ProductFeatures
 from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.seating import SeatingSemantics
 
@@ -58,9 +59,12 @@ class CatalogCapabilityService:
         seating: SeatingSemantics,
         size: SizeSettings | None = None,
         cache: OverviewCache | None = None,
+        *,
+        features: ProductFeatures = NO_FEATURES,
     ) -> None:
         self._repository = repository
         self._cache = cache
+        self._features = features
         self._taxonomy = taxonomy
         self._seating = seating
         self._size = size or SizeSettings()
@@ -131,6 +135,19 @@ class CatalogCapabilityService:
 
     async def _scan(self, context: RetailerContext) -> CatalogOverview:
         rows = await self._repository.catalog_overview(context, size=self._size)
+        listed = (
+            await self._repository.features_by_kind(
+                context,
+                {
+                    kind: names
+                    for row in rows
+                    if (kind := row.commerce_subcategory) is not None
+                    and (names := frozenset(f.name for f in self._features.of(kind) if f.is_filter))
+                },
+            )
+            if self._features
+            else {}
+        )
         shelves: list[SubcategoryShelf] = []
         units: set[str] = set()
         rejected: list[str] = []
@@ -140,7 +157,9 @@ class CatalogCapabilityService:
                 rejected.append(f"{row.commerce_category}/{row.commerce_subcategory}")
                 continue
             implied = self._seating.implied_capacity(row.commerce_subcategory)
-            shelves.append(_shelf_from_row(row, implied, self._size))
+            shelf = _shelf_from_row(row, implied, self._size)
+            features = listed.get(row.commerce_subcategory or "", ())
+            shelves.append(shelf.model_copy(update={"features": features}) if features else shelf)
             units.update(row.price_units)
 
         if rejected:

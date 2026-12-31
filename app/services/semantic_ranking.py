@@ -48,6 +48,7 @@ from app.services.embedding_prefetch import embedding_failed, prefetched_vector
 from app.services.product_size import made_to_fit, sides_of, size_distance
 from app.services.query_document import build_query_document, has_semantic_intent
 from app.taxonomy.attributes import AttributeFamily
+from app.taxonomy.features import FeatureValues
 
 logger = get_logger(__name__)
 
@@ -78,7 +79,7 @@ def _preference_match(resolved: ResolvedSearch, size: SizeSettings) -> _MatchRan
     First whether it fits the space they said it goes in: pieces that fit
     first, pieces of unknown size next, wider ones last - in view, never
     hidden (CLAUDE.md 10.10). Then its stored colour or style - 0 when it is
-    one they are drawn to.
+    one they are drawn to - and the features they would like (CLAUDE.md 39).
     Then the seats, closest to how many usually sit there first: exactly that
     many, then the fewest extra seats, then pieces whose seats were never
     recorded, then pieces that seat fewer - a 2-seater for two before a
@@ -107,6 +108,7 @@ def _preference_match(resolved: ResolvedSearch, size: SizeSettings) -> _MatchRan
         lean.avoid_styles if lean else (),
         lean.avoid_materials if lean else (),
     )
+    featured = _features_match(lean.features_wanted if lean else ())
     fits = _fits(lean)
     sized = _size_band(lean, size)
     in_the_pick = _fits_the_pick(lean, size)
@@ -126,6 +128,7 @@ def _preference_match(resolved: ResolvedSearch, size: SizeSettings) -> _MatchRan
         in_the_pick(candidate),
         fits(candidate),
         colour_or_style(candidate),
+        featured(candidate),
         *seats(candidate),
         said_avoided(candidate),
         learned_colour(candidate),
@@ -146,6 +149,25 @@ def _matches(values: tuple[str, ...], *, colour: bool) -> Callable[[RelaxedCandi
     if colour:
         return lambda c: int(c.product.main_color not in wanted)
     return lambda c: int(not any(s in wanted for s in c.product.styles))
+
+
+def _features_match(
+    wanted: tuple[FeatureValues, ...],
+) -> Callable[[RelaxedCandidate], int]:
+    """For each feature they would like: 0 when the product is listed with it,
+    1 when it does not say - which is not a no - and 2 when it is listed as
+    something else; summed, so more of them met leads."""
+    if not wanted:
+        return lambda _: 0
+
+    def rank(candidate: RelaxedCandidate) -> int:
+        has = {f.name: f.values for f in candidate.product.features}
+        return sum(
+            1 if (values := has.get(w.name)) is None else 0 if set(values) & set(w.values) else 2
+            for w in wanted
+        )
+
+    return rank
 
 
 def _avoided(

@@ -21,6 +21,7 @@ from pydantic import Field, create_model
 
 from app.agents.context import ToolContext
 from app.agents.facts import plain
+from app.agents.features import shelf_features
 from app.agents.services import AgentServices
 from app.agents.tools.base import ToolArgs, ToolOutcome, ZoryTool, one_of
 from app.agents.tools.schemas import ToolSchemas
@@ -190,6 +191,7 @@ def _close_look(
         look["seats_each"] = shelf.implied_seats
     if shelf.long_and_shallow:
         look["long_and_shallow"] = True
+    look.update(shelf_features(shelf))
     return look
 
 
@@ -271,7 +273,11 @@ async def kind_on_shelf(
 
 def _looks_only(look: dict[str, Any]) -> dict[str, Any]:
     """A kind shown beside the one asked about: its name and what it comes in."""
-    return {k: v for k, v in look.items() if k in ("label", "colours", "styles", "materials")}
+    return {
+        k: v
+        for k, v in look.items()
+        if k in ("label", "colours", "styles", "materials", "features")
+    }
 
 
 def _unpriced(entry: dict[str, Any]) -> dict[str, Any]:

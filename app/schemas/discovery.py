@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.schemas.product import ProductCandidate
 from app.taxonomy.dimensions import DimensionRole, FaceSide, FloorSide, Measure, SourceAxis
+from app.taxonomy.features import FeatureValues
 
 MAX_EXCLUDED_PRODUCT_IDS = 100
 """Upper bound on one request's exclusion list.
@@ -362,6 +363,11 @@ class ProductSearchRequest(BaseModel):
     styles_all_of: tuple[str, ...] = ()
     """Every one of these styles must be present on the product (AND)."""
 
+    features: tuple[FeatureValues, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Features the customer insists on - "it must have storage" - each met by
+    any one of its values, all of them together (CLAUDE.md 39). A product with
+    no value for one is not listed, so it never matches."""
+
     exclude_product_ids: tuple[int, ...] = ()
     """Products this search must not return, whatever else matches.
 
@@ -450,6 +456,8 @@ class ProductSearchRequest(BaseModel):
             filters.append("colors_any_of")
         if self.styles_all_of:
             filters.append("styles_all_of")
+        if self.features:
+            filters.append("features")
         if self.exclude_product_ids:
             filters.append("exclude_product_ids")
         return tuple(filters)

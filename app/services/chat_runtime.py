@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from app.agents.chip_check import worded_in_their_language
+from app.agents.chip_check import features_talked_of, worded_in_their_language
 from app.agents.context import ToolContext
 from app.agents.deadline import within
 from app.agents.reply import customer_response, fallback, repaired, unsupported_figure
@@ -383,13 +383,14 @@ class ChatRuntime:
             state = state.model_copy(update={"reply_language": language})
         trace.finish(owner=result.owner.value)
         arabic = language is ReplyLanguage.AR
+        features = features_talked_of(self._services, state) if arabic else ()
         reply = reply.model_copy(
             update={
                 "choices": worded_in_their_language(
-                    reply.choices, self._services.attributes, arabic
+                    reply.choices, self._services.attributes, arabic, features=features
                 ),
                 "card_actions": worded_in_their_language(
-                    reply.card_actions, self._services.attributes, arabic
+                    reply.card_actions, self._services.attributes, arabic, features=features
                 ),
             }
         )

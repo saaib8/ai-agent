@@ -21,13 +21,17 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.catalog_schema import product_features_readable
 from app.db.tables import (
     commerce_category,
     commerce_subcategory,
     core_product,
+    product_attribute,
+    product_attribute_option,
     product_attribute_value,
     vocabulary_pending,
 )
+from app.taxonomy.features import FeatureOptionRow, FeatureRow
 from app.taxonomy.tables import (
     FAMILY_OF_KIND,
     WAITING_TYPE,
@@ -41,8 +45,13 @@ from app.taxonomy.tables import (
 
 
 class VocabularyRepository:
-    def __init__(self, session: AsyncSession, *, observed_limit: int = 0) -> None:
+    def __init__(
+        self, session: AsyncSession, *, observed_limit: int = 0, features: bool | None = False
+    ) -> None:
         self._session = session
+        self._features = features
+        """Whether to read product features (`products.features_enabled`);
+        None reads them where the database has them."""
         self._observed_limit = observed_limit
         """How many types to read from the products beyond the tables (none at 0)."""
 
@@ -108,6 +117,48 @@ class VocabularyRepository:
                 WaitingRow(kind=r.kind, name=r.name, family=r.category or "") for r in waiting
             ),
             observed=observed,
+            features=await self.features() if await self._reads_features() else (),
+        )
+
+    async def _reads_features(self) -> bool:
+        if self._features is None:
+            return await product_features_readable(await self._session.connection())
+        return self._features
+
+    async def features(self) -> tuple[FeatureRow, ...]:
+        """Every product type's features with their values, oldest first. The
+        pipeline's counts are not read, so a recount alone changes nothing."""
+        options: dict[int, list[FeatureOptionRow]] = {}
+        for row in await self._session.execute(
+            select(
+                product_attribute_option.c.attribute_id,
+                product_attribute_option.c.value,
+                product_attribute_option.c.name_arabic,
+            ).order_by(product_attribute_option.c.id)
+        ):
+            options.setdefault(row.attribute_id, []).append(
+                FeatureOptionRow(value=row.value, arabic=row.name_arabic or "")
+            )
+        rows = await self._session.execute(
+            select(
+                product_attribute.c.id,
+                product_attribute.c.subcategory,
+                product_attribute.c.name,
+                product_attribute.c.name_arabic,
+                product_attribute.c.kind,
+                product_attribute.c.is_filter,
+            ).order_by(product_attribute.c.id)
+        )
+        return tuple(
+            FeatureRow(
+                kind=row.subcategory,
+                name=row.name,
+                type=row.kind,
+                arabic=row.name_arabic or "",
+                is_filter=row.is_filter,
+                options=tuple(options.get(row.id, ())),
+            )
+            for row in rows
         )
 
     async def observed_types(self, named: set[str], limit: int) -> tuple[ObservedRow, ...]:

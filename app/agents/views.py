@@ -25,6 +25,7 @@ from app.agents.facts import (
     place_on_list,
     plain,
 )
+from app.agents.features import asked_of, listed_features
 from app.agents.figures import figure_table, shown
 from app.agents.operations.rooms import open_room_options
 from app.agents.operations.search import SearchRunner
@@ -173,6 +174,7 @@ async def session_brief(
     by_id = {p.product_id: p for p in products}
 
     arabic = context.language is ReplyLanguage.AR
+    asked = asked_of(state.active_search)
 
     cart_holds = in_their_cart(state)
 
@@ -180,7 +182,13 @@ async def session_brief(
         # Each product the cart holds says so, wherever it is listed: never
         # offered to be added again (2026-12-30).
         return tuple(
-            brief_product(by_id[pid], n, arabic=arabic, in_cart=cart_holds.get(pid))
+            brief_product(
+                by_id[pid],
+                n,
+                arabic=arabic,
+                in_cart=cart_holds.get(pid),
+                features=listed_features(by_id[pid], services.features, asked=asked),
+            )
             for n, pid in enumerate(ids, start=1)
             if pid in by_id
         )
@@ -529,6 +537,11 @@ def _search(state: AgentStateV1) -> SearchBrief | None:
         styles_required=request.styles_all_of or None,
         colours_preferred=_preferred(active.semantic_preferences, AttributeFamily.COLOR) or None,
         styles_preferred=_preferred(active.semantic_preferences, AttributeFamily.STYLE) or None,
+        features_required=tuple(f.said() for f in request.features) or None,
+        features_preferred=tuple(
+            f.said() for f in (active.lean.features_wanted if active.lean is not None else ())
+        )
+        or None,
         wording=active.semantic_intent,
         seats_at_least=seats.min_capacity if seats is not None else None,
         seats_at_most=seats.max_capacity if seats is not None else None,

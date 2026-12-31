@@ -1120,6 +1120,15 @@ class ProductDataSettings(BaseModel):
     best_sellers_max_per_kind: int = Field(default=10, ge=1)
     """At most this many best sellers per kind, so the label stays special."""
 
+    features_enabled: bool | None = None
+    """Whether the features the product-data pipeline finds on products - a
+    sofa's shape, a bed's headboard - are searched, asked about and said
+    (CLAUDE.md 39). Unset: on by itself while the platform's tables hold any and
+    this service may read them, checked at every vocabulary read - so either side
+    can be deployed first and nothing needs switching. True: startup refuses
+    without the tables. False: none of it is read, and everything runs as it
+    did."""
+
 
 class HealthSettings(BaseModel):
     """How the public health check (`GET /v1/health`) probes outside services.
