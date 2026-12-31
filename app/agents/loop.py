@@ -38,9 +38,11 @@ from app.agents.figures import (
     shown,
     without_references,
 )
+from app.agents.payloads import ComparisonShown, ProductShown, SearchShown
 from app.agents.screen import shows_a_screen
 from app.agents.tools.base import ToolKind, ZoryTool
 from app.agents.tools.common import HandBackArgs, RespondArgs
+from app.agents.tools.design import MEASURE_FIT
 from app.agents.tools.lift_flags import lift_misplaced_flags
 from app.agents.tools.registry import ToolRegistry
 from app.agents.tools.shopping import recommended_card
@@ -124,6 +126,27 @@ def json_facts(facts: Mapping[str, Any] | None) -> dict[str, JsonValue]:
 logger = get_logger(__name__)
 
 
+def _has_products_to_act_on(work: TurnWork) -> bool:
+    """Whether this turn gave card_actions products to act on: a list a tool
+    showed - a search's cards, never a grid of kinds (its chips are code's) or
+    a room piece's options - one product's details, a comparison, or a product
+    whose fit was just measured: each answer closes on what to do with it
+    (CLAUDE.md 10.2, 10.6)."""
+    return any(
+        r.status is ToolStatus.OK
+        and (
+            (
+                isinstance(r.payload, SearchShown)
+                and not r.payload.kind_cards
+                and bool(r.payload.grounding.products)
+            )
+            or isinstance(r.payload, (ProductShown, ComparisonShown))
+            or r.tool == MEASURE_FIT
+        )
+        for r in work.records
+    )
+
+
 async def _show_recommended(
     agent: AgentPersona,
     reply: RespondArgs,
@@ -171,8 +194,13 @@ class AgentLoop:
         *,
         only: frozenset[str] | None = None,
         wording_model: BaseChatModel | None = None,
+        before_reply: str | None = None,
     ) -> HopEnd:
         """Run the agent until it replies or hands back.
+
+        `before_reply` names the tool a tapped button shows (`Tap.before_reply`):
+        a reply that never called it is sent back once, so a tap on a kind's
+        card opens that kind's page rather than words about the grid.
 
         `only` narrows what is offered - a tap's owner is offered `respond`
         alone - but never widens it past the agent's allowlist. Once a room
@@ -188,6 +216,7 @@ class AgentLoop:
         offered = frozenset(t.name for t in tools)
         exchange: list[BaseMessage] = list(messages)
         tools_run = 0
+        tap_sent_back = False
 
         while True:
             if budget.last_call and len(tools) > 1:
@@ -304,6 +333,33 @@ class AgentLoop:
                     continue
                 if tool.kind is ToolKind.RESPOND:
                     assert isinstance(args, RespondArgs)
+                    if (
+                        before_reply is not None
+                        and before_reply in offered
+                        and not tap_sent_back
+                        and not any(r.tool == before_reply for r in work.by(agent))
+                    ):
+                        # The tapped button is that tool's page: answered in
+                        # words instead, the reply goes back once.
+                        tap_sent_back = True
+                        budget.correct(agent=agent.value, reason_detail="tap not run")
+                        trace.add(TraceEvent(agent.value, "tool", name, 0, "invalid"))
+                        exchange.append(
+                            _answer(
+                                call_id,
+                                ToolStatus.INVALID,
+                                "tapped_button_not_run",
+                                {
+                                    "rule": (
+                                        f"The customer tapped the button that runs "
+                                        f"{before_reply}: call it for what they tapped, "
+                                        "then reply about what it shows - never answer "
+                                        "the tap from what is already on screen."
+                                    ),
+                                },
+                            )
+                        )
+                        continue
                     written, rules = render_reply(args, figure_table(work))
                     if rules:
                         # A key that names no figure, or chips the figures made
@@ -347,6 +403,29 @@ class AgentLoop:
                                         "the store carries for this kind - from "
                                         "ask_about's this_store_has or the cards. Offer "
                                         "those, or ask without such chips."
+                                    ),
+                                    **({"done_already": done_this_step} if done_this_step else {}),
+                                },
+                            )
+                        )
+                        continue
+                    if args.card_actions and not _has_products_to_act_on(work):
+                        # Chips on the cards need cards: with none shown or
+                        # measured this turn they would act on nothing.
+                        budget.correct(agent=agent.value, reason_detail="card actions, no list")
+                        trace.add(TraceEvent(agent.value, "tool", name, 0, "invalid"))
+                        exchange.append(
+                            _answer(
+                                call_id,
+                                ToolStatus.INVALID,
+                                "card_actions_need_products",
+                                {
+                                    "rule": (
+                                        "card_actions only beside a list of products a tool "
+                                        "showed this turn, one product's details, a "
+                                        "comparison or a fit measure_fit just measured. "
+                                        "Otherwise close on a question with choices that "
+                                        "answer it."
                                     ),
                                     **({"done_already": done_this_step} if done_this_step else {}),
                                 },

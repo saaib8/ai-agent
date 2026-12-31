@@ -594,6 +594,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
         ),
         discovery=product_discovery_service(session, app_resources),
         shelf_depth=(settings.catalog.shelf_few_max, settings.catalog.shelf_some_max),
+        cheaper_budget_steps=settings.customer_agent.cheaper_budget_steps,
         room_form=settings.room_form,
         product_form=settings.product_form,
         catalog_reset=session.rollback,

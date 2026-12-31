@@ -27,7 +27,12 @@ from app.schemas.product_form import CHOSEN_QUESTIONS, ProductFormQuestionKind
 from app.services.agent_state import record_product_form
 from app.services.card_labels import card_labels
 from app.services.product_display import ProductDisplayWords
-from app.services.product_form import FormBuilt, FormStock, build_product_form
+from app.services.product_form import (
+    FormBuilt,
+    FormStock,
+    build_product_form,
+    stocked_shapes,
+)
 
 SARA = frozenset({AgentPersona.SARA})
 
@@ -50,18 +55,9 @@ def _args(schemas: ToolSchemas) -> type[ToolArgs]:
                     max_length=len(CHOSEN_QUESTIONS),
                     description=(
                         "Every question still open that matters for this kind, most "
-                        "important first. The budget is added by code while unknown, and a "
-                        "sofa's shape too."
-                    ),
-                ),
-            ),
-            shape_known=(
-                bool,
-                Field(
-                    default=False,
-                    description=(
-                        "True when they already said a straight or a corner sofa: the sofa "
-                        "form's shape question is left off."
+                        "important first. The budget is added by code while unknown. "
+                        '"shape" is a sofa\'s type alone - straight, sectional, single '
+                        "seater or chaise lounge - never when they already said which."
                     ),
                 ),
             ),
@@ -116,6 +112,18 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         seats = list(has.get("seat_counts") or ())
         if not has.get("for_what_they_chose"):
             seats += [c for s in beside_shelves if s.seating for c in s.seating.counts]
+        seating = services.seating
+        shapes = stocked_shapes(
+            seating.shapes(learned.subcategory) if seating is not None else (),
+            {s.commerce_subcategory for s in overview.shelves},
+        )
+        if learned.request is not None and learned.request.seating_capacity is not None:
+            # "A 3-seater" rules out a single seater and a chaise lounge.
+            shapes = tuple(
+                (shape, kind)
+                for shape, kind in shapes
+                if seating is not None and seating.seats_several(kind)
+            )
         stock = FormStock(
             category=learned.category or "",
             subcategory=learned.subcategory,
@@ -129,7 +137,12 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
             prices=learned.prices,
             flat=services.dimensions.is_flat(learned.subcategory),
             currency=overview.currency,
-            shapes=() if args.shape_known else _stocked_shapes(services, overview, learned),
+            shapes=shapes,
+            shapes_without_seats=tuple(
+                shape
+                for shape, kind in shapes
+                if seating is not None and not seating.seats_several(kind)
+            ),
         )
         state = learned.state or work.staged
         previous = state.product_form
@@ -190,15 +203,6 @@ def ask_product_form_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
         owners=SARA,
         handler=ask,
     )
-
-
-def _stocked_shapes(
-    services: Any, overview: Any, learned: LearnedKind
-) -> tuple[tuple[str, str], ...]:
-    """A sofa's shapes, when the store stocks every one's type."""
-    shapes = services.seating.shapes(learned.subcategory) if services.seating else ()
-    stocked = {s.commerce_subcategory for s in overview.shelves}
-    return shapes if shapes and all(kind in stocked for _, kind in shapes) else ()
 
 
 def _budget_known(learned: LearnedKind, state: AgentStateV1, *, earlier_budget: bool) -> bool:

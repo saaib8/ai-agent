@@ -27,7 +27,6 @@ from app.schemas.bundle_presentation import (
 )
 from app.schemas.chat import ChatPresentation
 from app.schemas.comparison import (
-    LISTED_FIELDS,
     ComparisonCell,
     ComparisonField,
     ComparisonRow,
@@ -107,11 +106,36 @@ class ProductDisplayWords:
         )
 
     def comparison_cell(
-        self, field: ComparisonField, product: ShownProduct, language: ReplyLanguage
+        self,
+        field: ComparisonField,
+        cell: ComparisonCell,
+        product: ShownProduct,
+        language: ReplyLanguage,
     ) -> str | None:
-        """A listed extra's comparison cell in `language`, read from the product
-        in that column - never re-read from the English cell text."""
+        """A known comparison cell in `language`, read from the product in that
+        column - never re-read from the English cell text. None leaves the cell
+        as it is (a seat count reads the same in both)."""
+        if cell.one_side:
+            return lone_side_words(product.dimensions, language)
+        if cell.size_cm is not None:
+            return f"{_figure(cell.size_cm, 1)} {_SIZE_WORDS[language][3]}"
         listing = getattr(product, "listing", None)
+        if field is ComparisonField.PRICE:
+            return price_words(product.price_amount, product.price_unit, language)
+        if field is ComparisonField.COMMERCE_SUBCATEGORY:
+            return self.kind(product.commerce.subcategory, language)
+        if field is ComparisonField.MAIN_COLOR:
+            colour = product.main_color
+            return self.value(AttributeFamily.COLOR, colour, language) if colour else None
+        if field is ComparisonField.STYLES:
+            # In the English cell's order, so both columns read alike.
+            styles = sorted(product.styles)
+            return _SEPARATOR[language].join(
+                self.value(AttributeFamily.STYLE, style, language) for style in styles
+            )
+        if field is ComparisonField.MAIN_MATERIAL:
+            material = listing.material if listing is not None else None
+            return self.value(AttributeFamily.MATERIAL, material, language) if material else None
         if field is ComparisonField.RATING:
             if listing is None or listing.rating is None:
                 return None
@@ -233,13 +257,10 @@ def displayed(
         )
 
     def worded(row: ComparisonRow, cell: ComparisonCell, product: ShownProduct) -> ComparisonCell:
-        if cell.one_side:
-            shown = lone_side_words(product.dimensions, language)
-        elif cell.known and row.field in LISTED_FIELDS:
-            shown = words.comparison_cell(row.field, product, language)
-        else:
+        if not cell.known:
             return cell
-        return cell.model_copy(update={"display": shown})
+        shown = words.comparison_cell(row.field, cell, product, language)
+        return cell if shown is None else cell.model_copy(update={"display": shown})
 
     def worded_rows(compared: ProductComparisonResult) -> tuple[ComparisonRow, ...]:
         return tuple(
@@ -281,6 +302,7 @@ def displayed(
 
 
 _NONE = {ReplyLanguage.EN: "none", ReplyLanguage.AR: "لا يوجد"}
+_SEPARATOR = {ReplyLanguage.EN: ", ", ReplyLanguage.AR: "، "}
 _WAS = {ReplyLanguage.EN: "{off}, was {was}", ReplyLanguage.AR: "{off}، كان {was}"}
 
 

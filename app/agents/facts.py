@@ -21,17 +21,39 @@ from app.taxonomy.attributes import AttributeFamily
 from app.taxonomy.words import customer_words
 
 
+def in_their_cart(state: AgentStateV1 | None) -> dict[int, int]:
+    """How many of each product their cart holds - so every product an agent
+    reads says it is in their cart, and none is offered to be added again
+    (2026-12-30)."""
+    if state is None:
+        return {}
+    interaction = state.product_interaction
+    return {pid: interaction.quantity_of(pid) for pid in interaction.selected_product_ids}
+
+
+def place_on_list(state: AgentStateV1 | None, product_id: int) -> int | None:
+    """A product's place on the list on screen, None when it is not one of its
+    cards - a cart pick, a liked product, one from an earlier list. Without a
+    place a chip names it as "this one", never a place that is another card's."""
+    if state is None:
+        return None
+    presented = state.product_interaction.presented_product_ids
+    return presented.index(product_id) + 1 if product_id in presented else None
+
+
 def brief_product(
     product: GroundedProduct | ProductCandidate,
     card: int | None,
     *,
     arabic: bool = False,
+    in_cart: int | None = None,
     features: dict[str, str] | None = None,
 ) -> BriefProduct:
     """One product, as its card shows it - with its Arabic name for a reply in
-    Arabic."""
+    Arabic, and how many their cart holds when it holds it."""
     return BriefProduct(
         card=card,
+        in_cart=in_cart,
         name=product.name_english,
         name_ar=(product.name_arabic or None) if arabic else None,
         kind=product.commerce.subcategory or product.commerce.category,
@@ -54,9 +76,12 @@ def product_facts(
     product: GroundedProduct | ProductCandidate,
     card: int | None,
     features: dict[str, str] | None = None,
+    *,
+    in_cart: int | None,
 ) -> dict[str, Any]:
-    """One product, as a tool reports it."""
-    return brief_product(product, card, features=features).model_dump(
+    """One product, as a tool reports it. `in_cart` is how many their cart
+    holds (`in_their_cart`), asked of every caller so none forgets it."""
+    return brief_product(product, card, in_cart=in_cart, features=features).model_dump(
         mode="json", exclude_none=True
     )
 
@@ -135,9 +160,18 @@ def cart_facts(products: Sequence[ProductCandidate], state: AgentStateV1) -> dic
 
 def search_facts(
     grounding: SearchExecutionGrounding,
+    state: AgentStateV1,
     features_of: Callable[[GroundedProduct], dict[str, str] | None] = lambda _: None,
 ) -> dict[str, Any]:
-    """What a search found, and how far it had to widen to find it."""
+    """What a search found, and how far it had to widen to find it. `state` is
+    the one the search committed: its cards are the grounding's, place for
+    place, so each card in their cart says so."""
+    held = in_their_cart(state)
+    by_card = {
+        n: held[pid]
+        for n, pid in enumerate(state.product_interaction.presented_product_ids, start=1)
+        if pid in held
+    }
     facts: dict[str, Any] = {
         "shown": len(grounding.products),
         "matching_in_store": grounding.eligible_count,
@@ -146,7 +180,13 @@ def search_facts(
         # these are all of them - said so, never padded with what was not asked.
         "more_after_this_page": grounding.eligible_count > len(grounding.products),
         "products": [
-            product_facts(p, p.presented_ordinal, features_of(p)) for p in grounding.products
+            product_facts(
+                p,
+                p.presented_ordinal,
+                features_of(p),
+                in_cart=by_card.get(p.presented_ordinal) if p.presented_ordinal else None,
+            )
+            for p in grounding.products
         ],
     }
     if grounding.was_relaxed:

@@ -20,6 +20,8 @@ from app.agents.context import ToolContext
 from app.agents.decided_stock import decided, decided_pool, looks_of, with_kinds_beside
 from app.agents.facts import (
     cart_facts,
+    in_their_cart,
+    place_on_list,
     plain,
     product_facts,
     search_facts,
@@ -33,11 +35,13 @@ from app.agents.features import (
     with_features,
     worth_asking,
 )
+from app.agents.next_chips import picture_chips
 from app.agents.operations.cart import CartRefused
 from app.agents.operations.rooms import open_room_options
 from app.agents.operations.search import SearchRun
 from app.agents.payloads import (
     ComparisonShown,
+    GridChip,
     PhotoPiecesShown,
     ProductShown,
     RenderShown,
@@ -67,7 +71,7 @@ from app.schemas.agent_state import (
     AgentStateV1,
 )
 from app.schemas.agent_updates import AgentStateUpdate, ProductInteractionUpdate
-from app.schemas.comparison import MAX_COMPARED_PRODUCTS
+from app.schemas.comparison import MAX_COMPARED_PRODUCTS, ComparisonField, ComparisonRow
 from app.schemas.design import DesignDirection, NextSize
 from app.schemas.discovery import ProductSearchRequest, ProductSort
 from app.schemas.furniture_finder import DetectedObject, PhotoPieces, view_of
@@ -100,6 +104,7 @@ from app.services.agent_state import (
     apply_update,
     designer_size,
     note_kind_asked,
+    pick_group,
     record_render,
     remember_next_sizes,
     tag_pick_rooms,
@@ -198,6 +203,17 @@ def grounded(products: tuple[ProductCandidate, ...]) -> tuple[GroundedProduct, .
 
 
 UNAVAILABLE = ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")
+
+_WORDED_IN_ARABIC = frozenset(
+    {
+        ComparisonField.COMMERCE_SUBCATEGORY,
+        ComparisonField.MAIN_COLOR,
+        ComparisonField.STYLES,
+        ComparisonField.MAIN_MATERIAL,
+    }
+)
+"""The comparison rows whose values are the vocabulary's words: an Arabic chat
+reads them in the store's Arabic too - never a figure, which keeps its key."""
 
 
 def focused(state: AgentStateV1, product_id: int) -> AgentStateV1:
@@ -569,7 +585,9 @@ def search_outcome(
         return ToolOutcome(status=ToolStatus.REFUSED, code="search_unavailable")
     asked = asked_of(run.state.active_search) if features and run.state is not None else ()
     facts = {
-        **search_facts(run.grounding, lambda p: listed_features(p, features, asked=asked)),
+        **search_facts(
+            run.grounding, run.state, lambda p: listed_features(p, features, asked=asked)
+        ),
         **extra,
     }
     if run.shown_first is not None and run.shown_first < len(run.grounding.products):
@@ -1204,6 +1222,19 @@ class NoArgs(ToolArgs):
 def more_results_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
     async def more(args: NoArgs, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
+        active = work.staged.active_search
+        if active is not None and active.one_per_kind:
+            # "Show more" beside a grid of kinds is more kinds, not a page of
+            # one: the grid is no search (known issue 46).
+            return ToolOutcome(
+                status=ToolStatus.REFUSED,
+                code="grid_of_kinds_on_screen",
+                facts={
+                    "more_kinds": "other kinds for the piece: nora plans them, salman shows "
+                    "them - hand_back to nora (needs_design)",
+                    "one_kind": "a kind they name is what_goes_with with show_kind",
+                },
+            )
         shown = work.staged.product_interaction.presented_product_ids
         run = await services.search.again_excluding(shown, work.staged, context.retailer)
         if run is None:
@@ -1284,11 +1315,8 @@ def more_like_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
             resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         asked = searched_for(run.state.active_search) if run.state is not None else {}
-        return search_outcome(
-            run,
-            {"like": product_facts(found[0], None), "searched_for": asked},
-            services.features,
-        )
+        like = product_facts(found[0], None, in_cart=in_their_cart(run.state).get(product_id))
+        return search_outcome(run, {"like": like, "searched_for": asked}, services.features)
 
     return ZoryTool(
         name="more_like_this",
@@ -1401,7 +1429,10 @@ async def closer_look(
         return None
     facts = {
         "product": product_facts(
-            found[0], None, listed_features(found[0], services.features, all_of_them=True)
+            found[0],
+            place_on_list(state, product_id),
+            listed_features(found[0], services.features, all_of_them=True),
+            in_cart=in_their_cart(state).get(product_id),
         ),
         "arabic_name": found[0].name_arabic,
         **_listed_extras(found[0]),
@@ -1421,9 +1452,9 @@ def single_card(product: ProductCandidate, state: AgentStateV1) -> GroundedProdu
     """One product drawn on its own, keeping its place on the list on screen
     when it is one of its cards - so the card's buttons (add, like, more like
     this) act on that list, as they do on the list itself."""
-    presented = state.product_interaction.presented_product_ids
-    ordinal = presented.index(product.product_id) + 1 if product.product_id in presented else None
-    return to_grounded_product(product, grounding_ref=1, presented_ordinal=ordinal)
+    return to_grounded_product(
+        product, grounding_ref=1, presented_ordinal=place_on_list(state, product.product_id)
+    )
 
 
 async def recommended_card(
@@ -1836,6 +1867,7 @@ def find_in_photo_tool() -> ZoryTool[FindInPhotoArgs]:
             state, products, services.similar_search, services.search.composer
         )
         on_screen = shown is not None
+        held = in_their_cart(work.staged)
         grounded = tuple(
             # A curated list, as Salman's grid is: not a widened search.
             to_grounded_product(
@@ -1868,7 +1900,7 @@ def find_in_photo_tool() -> ZoryTool[FindInPhotoArgs]:
             facts={
                 "looked_for": detected.display_label,
                 "matches": [
-                    product_facts(p, n if on_screen else None)
+                    product_facts(p, n if on_screen else None, in_cart=held.get(p.product_id))
                     for n, p in enumerate(products, start=1)
                 ],
             },
@@ -1921,6 +1953,26 @@ def _words(text: str) -> set[str]:
     return words | {w[:-1] for w in words if w.endswith("s") and len(w) > 3}
 
 
+async def _chips_beside_picture(
+    piece: ProductCandidate, context: ToolContext, work: TurnWork
+) -> tuple[GridChip, ...]:
+    """The chips beside a picture of a piece already in the cart: the room to
+    design around it (judged against the rest of the cart, as beside the grid),
+    what goes with it, their cart."""
+    services = context.services
+    picks = work.staged.product_interaction.selected_product_ids
+    cart = await hydrated(services, picks, context) or (piece,)
+    head_id = pick_group(work.staged, piece.product_id)
+    head = next((p for p in cart if p.product_id == head_id), piece)
+    try:
+        capabilities = await services.capabilities.capabilities(context.retailer)
+    except IntegrationUnavailableError:
+        # The store's stock only hides a room it could not furnish; without
+        # it the room is still offered, and the designer checks.
+        capabilities = None
+    return picture_chips(services, capabilities, piece, head, work.staged, cart)
+
+
 def visualize_product_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
     async def visualize(args: ProductRef, context: ToolContext, work: TurnWork) -> ToolOutcome:
         services = context.services
@@ -1940,13 +1992,30 @@ def visualize_product_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
             return ToolOutcome(status=ToolStatus.REFUSED, code="render_failed")
         # Focus the staged piece so the "Add to cart" chip adds *it*, and leave
         # the search on record so "Explore more" still pages it.
+        state = record_render(focused(work.staged, product_id), render_record(render))
+        facts: dict[str, object] = {
+            "staged": product_facts(
+                found[0],
+                place_on_list(work.staged, product_id),
+                in_cart=in_their_cart(work.staged).get(product_id),
+            )
+        }
+        if product_id not in work.staged.product_interaction.selected_product_ids:
+            facts["offer"] = "offer to add this piece to the cart, or to explore more options"
+            return ToolOutcome(facts=facts, state=state, payload=RenderShown(render=render))
+        # Already in their cart: the next steps grow around it, drawn by code,
+        # so no chip offers to add it again (2026-12-29).
+        chips = await _chips_beside_picture(found[0], context, work)
+        facts.update(
+            in_their_cart=True,
+            chips_shown=[chip.offers for chip in chips],
+            offer=(
+                "it is already in their cart: one short line about the picture, asking "
+                "nothing and writing no chips - the chips shown are the next steps"
+            ),
+        )
         return ToolOutcome(
-            facts={
-                "staged": product_facts(found[0], None),
-                "offer": "offer to add this piece to the cart, or to explore more options",
-            },
-            state=record_render(focused(work.staged, product_id), render_record(render)),
-            payload=RenderShown(render=render),
+            facts=facts, state=state, payload=RenderShown(render=render, chips=chips)
         )
 
     return ZoryTool(
@@ -1956,7 +2025,8 @@ def visualize_product_tool(schemas: ToolSchemas) -> ZoryTool[ProductRef]:
             "or the 'See it in a room' button. The product is the real piece, shown "
             "faithfully; the room and decor around it are invented styling, nothing else for "
             "sale. After it, offer to add the staged piece to the cart (staged) or to explore "
-            "more options."
+            "more options - unless it is already in their cart (in_their_cart), when code "
+            "draws the next steps as chips and you write none."
         ),
         args=ProductRef,
         owners=SARA,
@@ -2021,15 +2091,39 @@ def compare_tool(schemas: ToolSchemas) -> ZoryTool[CompareArgs]:
                 r.tool == "compare_products" and r.status is ToolStatus.OK for r in work.records
             ),
         )
+        held = in_their_cart(state)
+        words = services.display if context.language is ReplyLanguage.AR else None
+
+        def in_arabic(row: ComparisonRow) -> dict[str, list[str | None]]:
+            # The store's Arabic words for a kind, colour, style or material, so
+            # an Arabic reply never names one in English (2026-12-30).
+            if words is None or row.field not in _WORDED_IN_ARABIC:
+                return {}
+            return {
+                "in_arabic": [
+                    words.comparison_cell(row.field, cell, product, ReplyLanguage.AR)
+                    if cell.known
+                    else None
+                    for cell, product in zip(row.cells, result.products, strict=True)
+                ]
+            }
+
         facts = {
+            # The customer's order, column for column, as they were resolved.
             "columns": [
-                product_facts(p, n, listed_features(p, services.features, all_of_them=True))
-                for n, p in enumerate(result.products, start=1)
+                product_facts(
+                    p,
+                    n,
+                    listed_features(p, services.features, all_of_them=True),
+                    in_cart=held.get(pid),
+                )
+                for n, (p, pid) in enumerate(zip(result.products, ids, strict=True), start=1)
             ],
             "rows": [
                 {
                     "field": str(row.field),
                     "values": [c.value if c.known else None for c in row.cells],
+                    **in_arabic(row),
                     "status": str(row.status),
                 }
                 for row in result.rows
@@ -2191,7 +2285,9 @@ def show_chosen_tool(schemas: ToolSchemas) -> ZoryTool[ShowChosenArgs]:
             # reference reads it.
             {
                 "liked": [
-                    product_facts(by_id[i], n) for n, i in enumerate(ids, start=1) if i in by_id
+                    product_facts(by_id[i], n, in_cart=in_their_cart(work.staged).get(i))
+                    for n, i in enumerate(ids, start=1)
+                    if i in by_id
                 ]
             }
             if args.liked

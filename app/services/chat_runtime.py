@@ -27,6 +27,7 @@ from app.agents.chip_check import features_talked_of, worded_in_their_language
 from app.agents.context import ToolContext
 from app.agents.deadline import within
 from app.agents.reply import customer_response, fallback, repaired, unsupported_figure
+from app.agents.screen import keeps_the_screen
 from app.agents.screen import presentation as build_presentation
 from app.agents.screen_actions import tap_of
 from app.agents.services import AgentServices
@@ -66,10 +67,17 @@ from app.schemas.visualization import (
     VISUALIZATION_UNRECOGNISED,
     visualization_access,
 )
-from app.services.agent_state import apply_update, file_order_action, keep_screen, record_room_form
+from app.services.agent_state import (
+    apply_update,
+    file_order_action,
+    keep_screen,
+    record_room_form,
+    room_key,
+)
 from app.services.card_labels import card_labels
 from app.services.chat_signals import counted
 from app.services.cross_store_preferences import CrossStorePreferences
+from app.services.fit_form import read_fit_form
 from app.services.history_summary import Fold, HistorySummarizer, next_history
 from app.services.product_display import displayed
 from app.services.product_interaction import build_liked, build_picks
@@ -77,6 +85,7 @@ from app.services.reply_language import before_the_turn
 from app.services.room_form import read_room_form
 from app.services.session_turns import LoadedSession, load_for_turn, remember_turn, replied
 from app.services.turn_facts import turn_facts
+from app.taxonomy.rooms import RoomPieces
 
 if TYPE_CHECKING:
     from app.services.chat_photo import ChatPhotoService
@@ -170,6 +179,8 @@ class ChatRuntime:
         )
         loaded = await self._with_store_cart(request, context, loaded)
         loaded = _with_room_form(request, loaded)
+        if request.fit_form_action is not None:
+            loaded = _with_fit_form(request, loaded, self._services.room_pieces)
         loaded = _with_order_action(request, loaded)
         return await self._with_photo(request, context, loaded)
 
@@ -359,9 +370,10 @@ class ChatRuntime:
                 facts=facts(None, ended=reason),
             )
         state = result.work.staged
-        if reply.show == "unchanged":
+        if keeps_the_screen(reply.show, result.work):
             # Nothing this turn found was right to show: the screen, and what
-            # "the second one" means, stay as they were.
+            # "the second one" means, stay as they were - unless the turn built
+            # a grid of kinds, which is always shown.
             state = keep_screen(state, pre_turn)
         # The language is the replying agent's call - the language it answered
         # in - and the cards and buttons follow it; a store's locale still wins.
@@ -370,20 +382,23 @@ class ChatRuntime:
         if self._arabic and language is not pre_turn.reply_language:
             state = state.model_copy(update={"reply_language": language})
         trace.finish(owner=result.owner.value)
+        arabic = language is ReplyLanguage.AR
+        features = features_talked_of(self._services, state) if arabic else ()
         reply = reply.model_copy(
             update={
                 "choices": worded_in_their_language(
-                    reply.choices,
-                    self._services.attributes,
-                    language is ReplyLanguage.AR,
-                    features=features_talked_of(self._services, state),
-                )
+                    reply.choices, self._services.attributes, arabic, features=features
+                ),
+                "card_actions": worded_in_their_language(
+                    reply.card_actions, self._services.attributes, arabic, features=features
+                ),
             }
         )
         screen = build_presentation(
             result.work,
             state,
-            customer_response(reply).choices,
+            # Answers to its question, or - under a list - its chips on the cards.
+            customer_response(reply).choices or reply.card_actions,
             language,
             reply.show,
             shopper_identity=request.shopper_identity,
@@ -650,10 +665,17 @@ class ChatRuntime:
 
 def offered(turn: AgentTurn) -> tuple[str, ...]:
     """Every answer the customer could tap beside the reply, by its label: the
-    reply's chips, and the store's support buttons code drew."""
-    support = turn.presentation.support if turn.presentation is not None else None
+    reply's chips, those drawn under its cards, and the store's support buttons
+    code drew."""
+    shown = turn.presentation
+    support = shown.support if shown is not None else None
     channels = support.channels if support is not None else ()
-    labels = (*(c.label for c in turn.response.choices), *(c.label for c in channels))
+    drawn = shown.choices if shown is not None else ()
+    labels = (
+        *(c.label for c in turn.response.choices),
+        *(c.label for c in drawn),
+        *(c.label for c in channels),
+    )
     return tuple(dict.fromkeys(labels))[:12]
 
 
@@ -669,13 +691,56 @@ def _with_order_action(request: ChatRequest, loaded: LoadedSession) -> LoadedSes
     return replace(loaded, envelope=loaded.envelope.model_copy(update={"state": state}))
 
 
+def _with_fit_form(
+    request: ChatRequest, loaded: LoadedSession, rooms: RoomPieces | None
+) -> LoadedSession:
+    """The loaded session with the fit form's answers saved where Nora reads
+    them, before she runs (docs/fit-form-plan.md): the room and its length and
+    width noted as note_room would - a room being designed or in the cart is
+    never given up for another by a fit check, whose size then goes to her
+    with the answers alone. The product it checks is in focus since the form
+    was shown."""
+    action = request.fit_form_action
+    state = loaded.envelope.state
+    record = state.fit_form
+    if action is None or record is None:
+        return loaded
+    answers = read_fit_form(record, action)
+    if answers is None:
+        return loaded
+    named = answers.room
+    if not answers.skipped and (answers.geometry is not None or named is not None):
+        room = state.room_project
+        on_record = {room_key(w) for w in (room.room_kind, room.room_type) if w} if room else set()
+        another = named is not None and bool(on_record) and room_key(named) not in on_record
+        in_progress = room is not None and bool(room.in_cart or room.bundle_items or room.pieces)
+        if not (another and in_progress):
+            new_room = named is not None and (another or not on_record)
+            kind = named.replace(" ", "_") if named is not None else None
+            state = apply_update(
+                state,
+                AgentStateUpdate(
+                    room_project=RoomProjectUpdate(
+                        room_type=named if new_room else None,
+                        room_kind=(
+                            kind if new_room and rooms is not None and kind in rooms.kinds else None
+                        ),
+                        geometry=answers.geometry,
+                        clear_geometry=another and answers.geometry is None,
+                        size_declined=False if answers.geometry is not None else None,
+                    )
+                ),
+            )
+    return replace(loaded, envelope=loaded.envelope.model_copy(update={"state": state}))
+
+
 def _with_room_form(request: ChatRequest, loaded: LoadedSession) -> LoadedSession:
     """The loaded session with the room form's answers saved where they can be
     read without guessing - a budget chip or a plain amount, a size chip or
-    "4 x 5" - before Nora reads them (docs/room-form-plan.md). The colours,
-    style and anything else in their words are hers to read. Only for a room
-    being started: a room already built or in the cart is never changed by a
-    form for another."""
+    "4 x 5", a seats chip, a purpose chip - before Nora reads them
+    (docs/room-one-form-plan.md). The colours, style and anything else in their
+    words are hers to read. Only for a room being started: a room already built
+    or in the cart is never changed by a form for another."""
     action = request.room_form_action
     state = loaded.envelope.state
     record = state.room_form
@@ -686,7 +751,8 @@ def _with_room_form(request: ChatRequest, loaded: LoadedSession) -> LoadedSessio
         return loaded
     room = state.room_project
     started = room is None or not (room.in_cart or room.bundle_items)
-    if started and (answers.budget is not None or answers.geometry is not None):
+    read = (answers.budget, answers.geometry, answers.head_count, answers.purpose)
+    if started and any(value is not None for value in read):
         state = apply_update(
             state,
             AgentStateUpdate(
@@ -694,6 +760,9 @@ def _with_room_form(request: ChatRequest, loaded: LoadedSession) -> LoadedSessio
                     budget=answers.budget,
                     geometry=answers.geometry,
                     size_declined=False if answers.geometry is not None else None,
+                    regular_seating_count=answers.head_count,
+                    seats_carried=False if answers.head_count is not None else None,
+                    purpose=answers.purpose,
                 )
             ),
         )

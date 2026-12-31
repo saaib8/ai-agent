@@ -123,7 +123,8 @@ class ProductFeature:
     def stored(self, said: str) -> tuple[FeatureValue, ...]:
         """The stored values these words name, or none. Spelling only - every
         stored spelling of it, since products may carry either ("l-shape",
-        "l shape") - never one word mapped onto another."""
+        "l shape"), and its stored Arabic name, which is what a tapped Arabic
+        chip sends - never one word mapped onto another."""
         key = spelling_key(said)
         if self.type is FeatureType.BOOLEAN:
             return (True,) if key in _YES else (False,) if key in _NO else ()
@@ -133,7 +134,11 @@ class ProductFeature:
             except ValueError:
                 return ()
             return (int(number) if number == number.to_integral_value() else float(number),)
-        return tuple(value for value in self.options if spelling_key(value) == key)
+        return tuple(
+            value
+            for value, arabic in self.options.items()
+            if key == spelling_key(value) or (arabic and key == spelling_key(arabic))
+        )
 
     def arabic_value(self, value: FeatureValue) -> str | None:
         return self.options.get(value) if isinstance(value, str) else None

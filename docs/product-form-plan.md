@@ -55,12 +55,21 @@ one tap on the form  -> products
    put them on it (`CHOSEN_QUESTIONS`); asked, if they matter, as a
    follow-up once products are shown - a floor lamp's floor size meant
    nothing to a shopper. Their builders stay, to bring back in one line.
-6. **A sofa's shape** (added 2026-12-15): every sofa form asks it while it is
-   open, right after the budget and in place of the type - Straight sofa
-   (`sofa`) or Corner sofa (`sectional-sofa`), either or both, never a sofa set
-   (`seating_v1.yaml` `shapes`). One ticked searches that type alone; both or
-   none is any sofa. Only sofas have a shape - never curved, round or another
-   shape the data does not hold.
+6. **A sofa's type** (added 2026-12-15; Sara's choice since 2026-12-29; four
+   types, one pick, 2026-12-31): a sofa form asks it when Sara chooses it, in
+   her order and in place of the type - Straight sofa (`sofa`), Sectional sofa
+   (`sectional-sofa`), Single seater sofa (`single-seater-sofa`) or Chaise
+   lounge (`chaise-lounge`), each only where the store stocks it, the question
+   only when two or more are - with fewer, the kinds question as before; never a
+   sofa set (`seating_v1.yaml` `shapes`). Once seats are decided ("a 3-seater")
+   only the types that seat several are offered.
+   The question is titled Type (النوع); the last three are named as the
+   vocabulary names them (كنبة زاوية, كنبة فردية, شيزلونج), so the form and the
+   cards agree. One picked searches that type alone; none is any sofa. Seats
+   ticked beside a single seater (it seats one) or a chaise lounge (never
+   counted in seats) do not apply: it is searched with no seats
+   (`seats_do_not_apply`). Neither type records seat counts in the catalog, and
+   needs none. Never curved, round or another shape the data does not hold.
 6b. **Anything else** (added 2026-12-15): after the questions, one optional box
    - "Anything else you'd like me to keep in mind? (Optional)", placeholder
    "Tell me about your space or anything you love" (Arabic alike). Not one of

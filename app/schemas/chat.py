@@ -31,6 +31,7 @@ from app.schemas.card_labels import CardLabels
 from app.schemas.cart import MAX_STORE_CART_LINES, CartView, StoreCartLine
 from app.schemas.chat_photo import MAX_CHAT_PHOTO_CHARS
 from app.schemas.comparison import ProductComparisonResult
+from app.schemas.fit_form import FitForm, FitFormAction
 from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
@@ -140,6 +141,11 @@ class ChatRequest(BaseModel):
     back against the form the session remembers (docs/product-form-plan.md).
     The turn goes straight to Sara, who searches with them."""
 
+    fit_form_action: FitFormAction | None = None
+    """The answers to Nora's fit form - Check fit with the room and its length
+    and width, or Skip for now (docs/fit-form-plan.md). The room and its size
+    are saved before any agent runs; the turn then goes to Nora, who measures."""
+
     visualization: VisualizationAccess = None
     """Whether this shopper may have a room drawn, as the backend's gateway
     worked it out for this request - one of five fixed values: `allowed`,
@@ -243,6 +249,7 @@ class ChatRequest(BaseModel):
                 self.room_form_action,
                 self.order_action,
                 self.product_form_action,
+                self.fit_form_action,
             )
             if action is not None
         ]
@@ -303,15 +310,9 @@ class ChatPresentation(BaseModel):
     product_source: Literal["search", "selection", "liked", "detail", "room_options"] | None = None
     more_options: Literal[False] = False
     """Always false, the old "different options" button: kept so a widget that
-    still reads it draws none. See `similar_options` and `different_options`."""
-    similar_options: bool = Field(default=False, exclude_if=lambda v: not v)
-    """A chat search with more to find: once every card shows (Show more has
-    revealed them all, or there was none), draw "Show similar options"
-    (`labels.show_similar`), sending `search_action` `more_options`."""
-    different_options: bool = Field(default=False, exclude_if=lambda v: not v)
-    """A chat search: once every card shows, draw "Show different options"
-    (`labels.show_different`), sending `search_action` `different_options`
-    (docs/follow-up-questions-plan.md)."""
+    still reads it draws none. Show similar options and Show different options
+    are gone too (2026-12-29): a chat search ends on Show more and the cards'
+    chips (docs/follow-up-questions-plan.md)."""
     shown_first: int | None = Field(default=None, ge=1)
     """A product search in the chat: draw this many of `products` first, and a
     Show more button revealing as many more each tap, gone once all show
@@ -449,6 +450,11 @@ class ChatPresentation(BaseModel):
     and one button. Built by code in the reply's language
     (docs/product-form-plan.md)."""
 
+    fit_form: FitForm | None = None
+    """Nora's fit form beneath her reply: which room (only while unknown), the
+    room's length and width, a note, Check fit and Skip for now. Built by code
+    in the reply's language (docs/fit-form-plan.md)."""
+
     photo_pieces: PhotoPieces | None = None
     """The photo they sent with what the finder outlined in it, on a turn that
     looked in it - drawn above the cards; tapping a piece finds products like it."""
@@ -474,6 +480,7 @@ class ChatPresentation(BaseModel):
             and self.support is None
             and self.room_form is None
             and self.product_form is None
+            and self.fit_form is None
             and self.photo_pieces is None
             and self.order is None
             and self.order_access is None

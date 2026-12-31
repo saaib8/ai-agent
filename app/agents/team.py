@@ -33,6 +33,7 @@ from app.agents.context import ToolContext
 from app.agents.deadline import within
 from app.agents.loop import AgentLoop, HandedBack, Responded, TurnBudget, json_facts
 from app.agents.reply import unsupported_figure
+from app.agents.screen import shows_a_screen
 from app.agents.screen_actions import Tap
 from app.agents.tools.common import HandBackReason, RespondArgs
 from app.agents.tools.shelf import stocked_kinds
@@ -564,7 +565,7 @@ class AgentTeam:
                     # passed it on: the same path as a tapped add.
                     state.get("last") is AgentPersona.SARA
                     and state.get("need") == Need.DESIGN.value
-                    and _added_this_turn(work)
+                    and _typed_add(work)
                     and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
                 )
             )
@@ -619,6 +620,13 @@ class AgentTeam:
                     )
                 ),
                 wording_model=self._wording.get(agent),
+                before_reply=(
+                    turn.tap.runs
+                    if turn.tap is not None
+                    and turn.tap.before_reply
+                    and self._button_owner(turn.tap) is agent
+                    else None
+                ),
             )
             views = [*state["views"], view] if view is not state["view"] else state["views"]
             can_pass = (
@@ -643,10 +651,11 @@ class AgentTeam:
                 if (
                     agent is AgentPersona.SARA
                     and can_pass
-                    and _is_add(turn)
+                    and (_is_add(turn) or _typed_add(work))
                     and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
                 ):
-                    # The goal she was finishing is met: what goes with it next.
+                    # The goal she was finishing is met, or she added it on
+                    # their word and answered herself: what goes with it next.
                     state["trace"].add(TraceEvent(agent.value, "handoff", "nora", 0))
                     return {
                         "handoffs": handoffs,
@@ -670,6 +679,22 @@ class AgentTeam:
                 "handed_back": end.hand_back.reason,
                 "views": views,
             }
+            if (
+                agent is AgentPersona.SARA
+                and can_pass
+                and (_is_add(turn) or _typed_add(work))
+                and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
+            ):
+                # She added it on their word and passed the turn back rather
+                # than answer: the same fixed path as when she answers herself,
+                # never a reply-only hop that skips what goes with it (10.3).
+                state["trace"].add(TraceEvent(agent.value, "handoff", "nora", 0))
+                return {
+                    **passed,
+                    "next": AgentPersona.NORA.value,
+                    "need": Need.DESIGN.value,
+                    "after_add": True,
+                }
             colleague = end.hand_back.to
             need = _NEED_FOR.get(end.hand_back.reason)
             if (
@@ -710,13 +735,24 @@ def _route(state: _GraphState) -> str:
     return target.split(":", 1)[0]
 
 
-def _added_this_turn(work: TurnWork) -> bool:
-    return any(
-        record.agent is AgentPersona.SARA
+def _typed_add(work: TurnWork) -> bool:
+    """Sara put a new product in the cart on their word ("add the 1st one") and
+    showed nothing after it: the same fixed path as a tapped add, whether she
+    passed the turn on or answered herself (CLAUDE.md 10.3). More of a product
+    already in the cart is not one - its grid came when it first went in."""
+    adds = [
+        n
+        for n, record in enumerate(work.records)
+        if record.agent is AgentPersona.SARA
         and record.tool == "add_to_cart"
         and record.status is ToolStatus.OK
-        for record in work.records
-    )
+    ]
+    added = work.staged.product_interaction.last_added_product_id
+    if not adds or added is None:
+        return False
+    if added in work.pre_turn.product_interaction.selected_product_ids:
+        return False
+    return not any(shows_a_screen(record) for record in work.records[adds[-1] + 1 :])
 
 
 async def _reuse_saved_plan(

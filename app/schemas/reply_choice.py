@@ -38,6 +38,10 @@ class ReplyChoice(BaseModel):
     search_action: SearchActionRequest | None = None
     """An answer to the search's own question - a taste question's key - sent
     as that structured action, never as words a model must read."""
+    highlight: bool = False
+    """Drawn filled, the chip the customer is led to - the add to the cart only,
+    never their cart. One chip at most, and it comes first; a client draws
+    the chips in the order sent."""
 
     @model_validator(mode="after")
     def _one_action_at_most(self) -> Self:

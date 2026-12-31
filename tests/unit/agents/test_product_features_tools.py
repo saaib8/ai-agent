@@ -115,7 +115,7 @@ def test_off_a_card_says_nothing_of_them() -> None:
     services = agent_services()
 
     assert listed_features(_product(1), services.features, asked=("storage",)) is None
-    assert "features" not in product_facts(_product(1), 1)
+    assert "features" not in product_facts(_product(1), 1, in_cart=None)
 
 
 def test_the_catalogue_of_tools_builds_with_features_on() -> None:
@@ -420,7 +420,17 @@ def test_an_arabic_chip_reads_by_the_stored_arabic_name() -> None:
 
     (chip,) = worded_in_their_language(_chips("tufted"), ATTRIBUTES, arabic=True, features=known)
 
-    assert (chip.label, chip.value) == ("مبطن بأزرار", "tufted")
+    # The tap sends the words it shows, and a search reads them back as stored.
+    assert (chip.label, chip.value) == ("مبطن بأزرار", "مبطن بأزرار")
+    headboard = next(f for f in known if "tufted" in f.options)
+    assert headboard.stored(chip.value) == ("tufted",)
+
+
+def test_a_card_tells_its_features_and_that_the_cart_holds_it() -> None:
+    facts = product_facts(_product(1), 1, {"headboard type": "tufted"}, in_cart=2)
+
+    assert facts["features"] == {"headboard type": "tufted"}
+    assert facts["in_cart"] == 2
 
 
 def test_off_no_feature_word_is_read_in_a_chip() -> None:

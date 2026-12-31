@@ -31,6 +31,9 @@ class BriefProduct(_Brief):
     """One product as its card shows it."""
 
     card: int | None = Field(default=None, ge=1)
+    in_cart: int | None = Field(default=None, ge=1)
+    """How many of it their cart already holds, when it holds it: it is never
+    offered to be added again - more only when they ask (2026-12-30)."""
     name: str
     name_ar: str | None = None
     """The store's Arabic name, when the reply is in Arabic - the name the
@@ -563,6 +566,21 @@ class FloorPlanBrief(_Brief):
     """look_at_floor_plan can answer more about it (the picture is kept)."""
 
 
+class KindsGridBrief(_Brief):
+    """The cards on screen are a grid of kinds beside one piece - one product
+    per kind that goes with it - not a list of products, so nothing pages from
+    it. "I don't like these", "show more", "I already have these": Nora plans
+    other kinds for that piece and Salman shows them, the kinds already offered
+    left out; a kind they name is its own page (known issue 46)."""
+
+    beside: str
+    beside_in_cart: int | None = None
+    """Its place in their cart (picked_ordinal), when it is in it."""
+    kinds_shown: tuple[str, ...]
+    offered_before: tuple[str, ...] | None = None
+    """Kinds earlier grids beside it showed - left out too."""
+
+
 class SessionBrief(_Brief):
     language: str
     store_currency: str | None = None
@@ -578,6 +596,7 @@ class SessionBrief(_Brief):
     """How many of cards_on_screen the screen shows first, Show more revealing
     the rest - set only when some are still behind it. Recommend among those;
     a later card only when they name it."""
+    grid_of_kinds: KindsGridBrief | None = None
     comparison_columns: tuple[BriefProduct, ...] | None = None
     in_focus: BriefProduct | None = None
     cart: CartBrief = CartBrief()

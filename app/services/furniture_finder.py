@@ -39,7 +39,7 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from app.agents.facts import product_facts
+from app.agents.facts import in_their_cart, product_facts
 from app.core.config import FurnitureFinderSettings, SessionSettings
 from app.core.exceptions import (
     DetectionUnavailableError,
@@ -405,6 +405,7 @@ class FinderTurnRuntime:
             raise _worded(exc, language) from exc
         state = self._committed_state(loaded.envelope.state, products)
         on_screen = state is not None
+        held = in_their_cart(loaded.envelope.state)
         comparable = self._first_two_compare(products)
         response = photo_reply(
             detected.display_label, len(products), language, comparable=comparable
@@ -419,7 +420,7 @@ class FinderTurnRuntime:
                     "photo_item": detected.display_label,
                     # Numbered only when they are the cards on screen.
                     "matches": [
-                        product_facts(p, n if on_screen else None)
+                        product_facts(p, n if on_screen else None, in_cart=held.get(p.product_id))
                         for n, p in enumerate(products, start=1)
                     ],
                     "first_two_compare": comparable,

@@ -42,9 +42,9 @@ def test_an_arabic_style_chip_reads_by_the_stores_arabic_names() -> None:
 
     modern = _arabic(AttributeFamily.STYLE, "Modern")
     minimalist = _arabic(AttributeFamily.STYLE, "Minimalist")
-    assert worded[0].label == f"{modern} و{minimalist}"
-    assert worded[0].value == "Modern and Minimalist"
-    assert worded[1].label == _arabic(AttributeFamily.COLOR, "Beige")
+    beige = _arabic(AttributeFamily.COLOR, "Beige")
+    assert worded[0].label == worded[0].value == f"{modern} و{minimalist}"
+    assert worded[1].label == worded[1].value == beige
 
 
 def test_a_chip_naming_no_value_keeps_the_agents_words() -> None:

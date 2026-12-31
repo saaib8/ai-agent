@@ -3,6 +3,7 @@ import type {
   BriefAnswerAction,
   ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   CartView,
@@ -73,8 +74,6 @@ interface ChatPanelProps {
   onRerenderInRoom: (roomPhotoId: string) => void
   /** The room photo the session keeps, as a picture to show. */
   roomPhotoPreview: string | null
-  /** Put the current room package's pieces in the cart. */
-  onAddRoomToCart: () => void
   onOpenCatalog: () => void
   /** Voice input for the composer; no microphone without it. */
   onVoice?: (audio: Blob, filename: string) => Promise<Fetched<SpeechTextResponse>>
@@ -126,6 +125,7 @@ interface ChatPanelProps {
   /** Answers tapped on a card of questions. */
   onBriefSubmit: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit: (answer: RoomFormAction, summary: string) => void
+  onFitFormSubmit: (answer: FitFormAction, summary: string) => void
   onProductFormSubmit: (answer: ProductFormAction, summary: string) => void
   onDropChip: (chip: BriefChip) => void
   onCombination: (op: 'choose' | 'dismiss' | 'more', position: number | null) => void
@@ -163,7 +163,6 @@ export function ChatPanel({
   onVisualizeInRoom,
   onRerenderInRoom,
   roomPhotoPreview,
-  onAddRoomToCart,
   onOpenCatalog,
   onVoice,
   onRerenderSelection,
@@ -194,6 +193,7 @@ export function ChatPanel({
   onChoice,
   onBriefSubmit,
   onRoomFormSubmit,
+  onFitFormSubmit,
   onProductFormSubmit,
   onDropChip,
   onCombination,
@@ -519,6 +519,7 @@ export function ChatPanel({
                         : {})}
                       onBriefSubmit={onBriefSubmit}
                       onRoomFormSubmit={onRoomFormSubmit}
+                      onFitFormSubmit={onFitFormSubmit}
                       onProductFormSubmit={onProductFormSubmit}
                       onDropChip={onDropChip}
                       onCombination={turn.id === lastAssistantId ? onCombination : undefined}
@@ -526,7 +527,6 @@ export function ChatPanel({
                       quickReplies={turn.id === lastAssistantId ? quickReplies : undefined}
                       onQuickReply={onChoice}
                       latest={turn.id === lastAssistantId}
-                      onAddRoomToCart={turn.id === currentRoomId ? onAddRoomToCart : undefined}
                       roomInCart={roomIsRecord(index)}
                       {...visualizeProps(
                         turn.data.presentation?.room ?? null,

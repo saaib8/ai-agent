@@ -2,6 +2,7 @@ import type {
   BriefAnswerAction,
   ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   SearchAction,
@@ -16,6 +17,7 @@ import { BriefBar } from './BriefBar'
 import { BriefCard } from './BriefCard'
 import { ProductFormCard } from './ProductFormCard'
 import { RoomFormCard } from './RoomFormCard'
+import { FitFormCard } from './FitFormCard'
 import { HelpIcon } from './icons'
 import { ComparisonTable } from './presentation/ComparisonTable'
 import { FocusCard } from './presentation/FocusCard'
@@ -35,6 +37,7 @@ import { RawJson } from './RawJson'
 import { SupportChannels } from './SupportChannels'
 import { OrderCard } from './presentation/OrderCard'
 import { cardWords } from '../lib/cardWords'
+import { filledFirst } from '../lib/chipOrder'
 import { agentLook } from '../lib/agents'
 
 export function UserBubble({
@@ -151,8 +154,6 @@ interface AssistantBubbleProps {
   onVisualizeInRoom?: (file: File | null) => void
   /** The room photo the session keeps, to show beside that button. */
   roomPhotoPreview?: string | null
-  /** Present on the current room package only: put its pieces in the cart. */
-  onAddRoomToCart?: () => void
   /** This turn's room package went into the cart since: draw it as a record. */
   roomInCart?: boolean
   /** Present while this turn's render can be drawn again from another view. */
@@ -167,6 +168,7 @@ interface AssistantBubbleProps {
   onBriefSubmit?: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit?: (answer: RoomFormAction, summary: string) => void
   onProductFormSubmit?: (answer: ProductFormAction, summary: string) => void
+  onFitFormSubmit?: (answer: FitFormAction, summary: string) => void
   /** ✕ on one of the chips naming what the search on screen uses. */
   onDropChip?: (chip: BriefChip) => void
   /** This turn's list is still the one on screen: its chips and Narrow down stay. */
@@ -196,7 +198,6 @@ export function AssistantBubble({
   onVisualize,
   onVisualizeInRoom,
   roomPhotoPreview = null,
-  onAddRoomToCart,
   roomInCart,
   onRerender,
   onEditSelection,
@@ -205,6 +206,7 @@ export function AssistantBubble({
   onBriefSubmit,
   onRoomFormSubmit,
   onProductFormSubmit,
+  onFitFormSubmit,
   onDropChip,
   onCombination,
   showBrief,
@@ -259,10 +261,10 @@ export function AssistantBubble({
     : offering
       ? []
       : mixed
-        ? [
+        ? filledFirst([
             ...(quickReplies ?? []).filter((r) => r.product_action),
             ...(quickReplies ?? []).filter((r) => !r.product_action),
-          ]
+          ])
         : (quickReplies ?? []).filter((r) => !r.product_action)
   const actionReplies = answersQuestion || mixed
     ? []
@@ -344,6 +346,16 @@ export function AssistantBubble({
           />
         )}
 
+        {presentation?.fit_form && onFitFormSubmit && (
+          <FitFormCard
+            form={presentation.fit_form}
+            labels={data.labels}
+            active={!!latest}
+            busy={!!busy}
+            onSubmit={onFitFormSubmit}
+          />
+        )}
+
         {presentation?.product_form && onProductFormSubmit && (
           <ProductFormCard
             form={presentation.product_form}
@@ -382,19 +394,6 @@ export function AssistantBubble({
             busy={busy}
             labels={data.labels}
             shownFirst={presentation!.shown_first}
-            onSimilar={
-              latest && presentation!.similar_options && onQuickReply
-                ? () => onQuickReply(cardWords(data.labels).tile.showSimilar, null, null, { kind: 'more_options' })
-                : undefined
-            }
-            onDifferent={
-              latest && presentation!.different_options && onQuickReply
-                ? () =>
-                    onQuickReply(cardWords(data.labels).tile.showDifferent, null, null, {
-                      kind: 'different_options',
-                    })
-                : undefined
-            }
           />
         )}
         {brief?.mode === 'narrow' && (latest || askedToNarrow) && briefCard}
@@ -436,7 +435,6 @@ export function AssistantBubble({
             onVisualize={onVisualize}
             onVisualizeInRoom={onVisualizeInRoom}
             roomPhotoPreview={roomPhotoPreview}
-            onAddAllToCart={onAddRoomToCart}
           />
         )}
         {render && (

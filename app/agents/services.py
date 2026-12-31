@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.agents.operations.cart import CartOperations
 from app.agents.operations.rooms import RoomEngine
 from app.agents.operations.search import SearchRunner
-from app.core.config import ProductFormSettings, RoomFormSettings
+from app.core.config import CHEAPER_BUDGET_STEPS, ProductFormSettings, RoomFormSettings
 from app.repositories.cross_sell_plans import CrossSellPlanCache
 from app.services.best_sellers import BestSellerService
 from app.services.cart import CartService
@@ -127,3 +128,6 @@ class AgentServices:
     """Where a kind's range stops being "few" and "some" on the store shelf -
     the depth of a choice as a word, never a count (`catalog.shelf_few_max`,
     `catalog.shelf_some_max`)."""
+    cheaper_budget_steps: tuple[Decimal, ...] = CHEAPER_BUDGET_STEPS
+    """How far below a product's price the budgets Sara asks with lie, when they
+    call it too expensive (`customer_agent.cheaper_budget_steps`)."""

@@ -79,3 +79,35 @@ def test_it_rejects_an_empty_mapping(tmp_path: Path) -> None:
 
     with pytest.raises(TaxonomyConfigurationError, match="implied_capacity"):
         load_seating_semantics(path=path, taxonomy=TAXONOMY)
+
+
+SHAPES_FILE = (
+    "version: v1\nimplied_capacity:\n  chair: 1\nmulti_seat:\n  - sofa\nshapes:\n  sofa:\n"
+)
+
+
+def test_a_sofa_may_be_asked_in_any_two_known_types(tmp_path: Path) -> None:
+    path = _write(tmp_path, SHAPES_FILE + "    straight: sofa\n    chaise: chaise-lounge\n")
+
+    seating = load_seating_semantics(path=path, taxonomy=TAXONOMY)
+
+    assert seating.shapes("sofa") == (("straight", "sofa"), ("chaise", "chaise-lounge"))
+
+
+@pytest.mark.parametrize(
+    ("shapes", "match"),
+    [
+        ("    straight: sofa\n", "two or more"),
+        ("    straight: sofa\n    oval: sectional-sofa\n", "two or more"),
+        ("    single: single-seater-sofa\n    straight: sofa\n", "start with a type that seats"),
+        ("    straight: sofa\n    sectional: sofa\n", "repeats"),
+        ("    straight: sofa\n    sectional: console\n", "not an approved seating"),
+    ],
+)
+def test_it_rejects_types_a_sofa_cannot_be_asked_in(
+    tmp_path: Path, shapes: str, match: str
+) -> None:
+    path = _write(tmp_path, SHAPES_FILE + shapes)
+
+    with pytest.raises(TaxonomyConfigurationError, match=match):
+        load_seating_semantics(path=path, taxonomy=TAXONOMY)

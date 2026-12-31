@@ -25,7 +25,11 @@ export function QuickReplies({
           key={reply.value}
           onClick={() => onPick(reply.value, reply.product_action, reply.bundle_action, reply.search_action)}
           disabled={disabled}
-          className="rounded-full border border-clay/30 bg-surface px-3.5 py-1.5 text-sm font-medium text-clay transition hover:border-clay hover:bg-clay hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/30 disabled:cursor-not-allowed disabled:opacity-50"
+          className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/30 disabled:cursor-not-allowed disabled:opacity-50 ${
+            reply.highlight
+              ? 'border-clay bg-clay text-white hover:opacity-90'
+              : 'border-clay/30 bg-surface text-clay hover:border-clay hover:bg-clay hover:text-white'
+          }`}
         >
           {reply.label}
         </button>

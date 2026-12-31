@@ -54,6 +54,7 @@ from app.schemas.discovery import (
     ProductSearchRequest,
     SeatingCapacityConstraint,
 )
+from app.schemas.fit_form import FitFormRecord
 from app.schemas.floor_plan import FloorPlanState
 from app.schemas.geometry import MAX_WALL_NOTES, RoomGeometry, WallNote
 from app.schemas.language import ReplyLanguage
@@ -298,6 +299,17 @@ class ActiveSearchState(BaseModel):
     pick), not this search's page: nothing pages from it, so a later search for
     one of its kinds - tapped or typed - starts whole, its card's product
     included, since a card there cannot be bought from the grid itself."""
+
+    kinds_for: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    """With one_per_kind: the piece the grid of kinds goes with."""
+
+    kinds_shown: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """With one_per_kind: the kinds the grid shows, in its order."""
+
+    kinds_passed_over: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Kinds earlier grids for the same piece showed before this one: a grid
+    asked for again beside that piece - "I don't like these" - leaves out every
+    kind already offered, so each grid brings new ones (known issue 46)."""
 
     ordered_by_pick: bool = False
     """The cards were chosen to go with a pick - the designer's kind, or a
@@ -569,18 +581,22 @@ class ProductInteractionState(BaseModel):
         """
         if self.focused_product_id is None:
             return self
-        known = (
-            set(self.presented_product_ids)
-            | set(self.selected_product_ids)
-            | set(self.compared_product_ids)
-            | {product_id for entry in self.earlier_lists for product_id in entry.product_ids}
-            # Found again from what they turned down or saw before.
-            | set(self.turned_down_product_ids)
-            | set(self.seen_product_ids)
-        )
-        if self.focused_product_id not in known:
+        if not self.knows(self.focused_product_id):
             raise ValueError("focused_product_id must be a presented or selected product")
         return self
+
+    def knows(self, product_id: int) -> bool:
+        """Whether the customer has met this product here, so it may be the
+        one in focus."""
+        return (
+            product_id in self.presented_product_ids
+            or product_id in self.selected_product_ids
+            or product_id in self.compared_product_ids
+            or any(product_id in entry.product_ids for entry in self.earlier_lists)
+            # Found again from what they turned down or saw before.
+            or product_id in self.turned_down_product_ids
+            or product_id in self.seen_product_ids
+        )
 
 
 class BundleItemStatus(StrEnum):
@@ -1538,6 +1554,10 @@ class AgentStateV1(BaseModel):
     """Sara's product form last shown, so what is tapped on it is read back
     against what it offered (docs/product-form-plan.md). Left out while unset,
     so every saved session still reads."""
+    fit_form: FitFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Nora's fit form last shown - the product it checks and the rooms it
+    offered - so its answers are read back against it (docs/fit-form-plan.md).
+    Left out while unset, so every saved session still reads."""
 
     reply_language: ReplyLanguage | None = Field(default=None, exclude_if=lambda v: v is None)
     """The language this customer is answered in, once settled - Arabic from
