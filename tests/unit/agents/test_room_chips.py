@@ -119,11 +119,12 @@ def test_beside_a_room_around_their_sofa_code_draws_its_next_steps() -> None:
 
     assert shown is not None
     assert [(c.label, c.value) for c in shown.choices] == [  # type: ignore[attr-defined]
+        ("Add remaining products", "Add the rest of the room to my cart"),
         ("Swap a product", "I'd like to swap a product in the room"),
         ("Add finishing pieces", "Add finishing pieces to the room"),
-        ("Add remaining products", "Add the rest of the room to my cart"),
     ], "never the reply's own chips"
-    finishing, add = shown.choices[1], shown.choices[2]  # type: ignore[attr-defined]
+    assert [c.highlight for c in shown.choices] == [True, False, False]  # type: ignore[attr-defined]
+    add, finishing = shown.choices[0], shown.choices[2]  # type: ignore[attr-defined]
     assert finishing.bundle_action is not None
     assert finishing.bundle_action.kind == "finishing_touches"
     assert add.bundle_action is not None and add.bundle_action.kind == "add_to_cart"
@@ -135,7 +136,8 @@ def test_a_room_with_nothing_in_the_cart_offers_the_whole_room() -> None:
 
     assert shown is not None
     labels = [c.label for c in shown.choices]  # type: ignore[attr-defined]
-    assert labels == ["Swap a product", "Add finishing pieces", "Add the room to my cart"]
+    assert labels == ["Add the room to my cart", "Swap a product", "Add finishing pieces"]
+    assert [c.highlight for c in shown.choices] == [True, False, False]  # type: ignore[attr-defined]
     assert not any(item.in_cart for item in shown.room.items)  # type: ignore[attr-defined]
 
 
@@ -144,10 +146,11 @@ def test_the_rooms_chips_read_in_arabic() -> None:
 
     assert shown is not None
     assert [c.label for c in shown.choices] == [  # type: ignore[attr-defined]
+        "أضف باقي المنتجات",
         "استبدل منتجًا",
         "أضف لمسات نهائية",
-        "أضف باقي المنتجات",
     ]
+    assert [c.highlight for c in shown.choices] == [True, False, False]  # type: ignore[attr-defined]
 
 
 def test_a_room_over_its_budget_keeps_the_replys_own_question() -> None:
@@ -185,9 +188,11 @@ def test_after_the_room_goes_in_the_cart_its_cart_and_the_next_room() -> None:
         ("Go to my cart", "Show me my cart"),
         ("Design another room", "I'd like to design another room"),
     ]
+    assert [c.highlight for c in english.choices] == [True, False], "their cart, filled"
     another = english.choices[1]
     assert another.bundle_action is not None and another.bundle_action.kind == "room_done"
     assert [c.label for c in arabic.choices] == ["اذهب إلى سلتي", "صمّم غرفة أخرى"]
+    assert [c.highlight for c in arabic.choices] == [True, False]
 
 
 def _tap(action: AddRoomToCartAction | RoomDoneAction) -> object:

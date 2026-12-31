@@ -37,6 +37,7 @@ import { RawJson } from './RawJson'
 import { SupportChannels } from './SupportChannels'
 import { OrderCard } from './presentation/OrderCard'
 import { cardWords } from '../lib/cardWords'
+import { filledFirst } from '../lib/chipOrder'
 import { agentLook } from '../lib/agents'
 
 export function UserBubble({
@@ -260,10 +261,10 @@ export function AssistantBubble({
     : offering
       ? []
       : mixed
-        ? [
+        ? filledFirst([
             ...(quickReplies ?? []).filter((r) => r.product_action),
             ...(quickReplies ?? []).filter((r) => !r.product_action),
-          ]
+          ])
         : (quickReplies ?? []).filter((r) => !r.product_action)
   const actionReplies = answersQuestion || mixed
     ? []
