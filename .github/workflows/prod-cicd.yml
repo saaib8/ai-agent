@@ -85,7 +85,7 @@ jobs:
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.ai-chat-agent-task-def.outputs.task-definition }}
-          serivce: ${{ env.AI_CHAT_AGENT_SERVICE_NAME }}
+          service: ${{ env.AI_CHAT_AGENT_SERVICE_NAME }}
           cluster: ${{ env.AI_CHAT_AGENT_CLUSTER_NAME }}
           wait-for-service-stability: true
 
