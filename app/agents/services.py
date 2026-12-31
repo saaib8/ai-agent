@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.agents.operations.cart import CartOperations
 from app.agents.operations.rooms import RoomEngine
 from app.agents.operations.search import SearchRunner
-from app.core.config import RoomFormSettings
+from app.core.config import CHEAPER_BUDGET_STEPS, ProductFormSettings, RoomFormSettings
 from app.repositories.cross_sell_plans import CrossSellPlanCache
 from app.services.best_sellers import BestSellerService
 from app.services.cart import CartService
@@ -22,6 +23,7 @@ from app.services.comparison import ProductComparisonService
 from app.services.cross_sell import CompanionSearchBuilder
 from app.services.discovery import ProductDiscoveryService
 from app.services.hydration import ProductHydrationService
+from app.services.orders import OrderService
 from app.services.product_details import ProductDetailsService
 from app.services.product_display import ProductDisplayWords
 from app.services.query_understanding import QueryUnderstandingService
@@ -42,6 +44,7 @@ from app.taxonomy.seating import SeatingSemantics
 if TYPE_CHECKING:
     from app.repositories.room_photos import RoomPhotoStore
     from app.services.chat_photo import ChatPhotoService
+    from app.services.floor_plan import FloorPlanService
     from app.services.furniture_finder import FurnitureFinderService
     from app.services.room_photo import RoomPhotoService
     from app.services.room_visualization import RoomVisualizer
@@ -78,6 +81,9 @@ class AgentServices:
     chat_photos: ChatPhotoService | None = None
     """The photo sent with a chat message: received before the turn, read by
     the finder and drawn into (docs/photos-and-cart-pictures-plan.md D2)."""
+    floor_plans: FloorPlanService | None = None
+    """Reads a floor plan sent in the chat and answers Nora's questions about
+    it; None where floor plans are not configured."""
     finder: FurnitureFinderService | None = None
     """Finds furniture like a piece in the chat's photo (find_in_photo); None
     where the finder is not configured."""
@@ -87,6 +93,9 @@ class AgentServices:
     best_sellers: BestSellerService | None = None
     """Which products are best sellers, asked for by the customer only."""
     support: SupportService | None = None
+    orders: OrderService | None = None
+    """A shopper's own order after purchase, read and changed through the main
+    platform as that shopper (Faysal's tools); None where not configured."""
     display: ProductDisplayWords | None = None
     looks: StockedLooks | None = None
     cross_sell_plans: CrossSellPlanCache | None = None
@@ -109,7 +118,12 @@ class AgentServices:
     (`salla.mirror_store_cart`)."""
     room_form: RoomFormSettings = field(default_factory=RoomFormSettings)
     """The room form's fixed budget amounts and room sizes (`room_form.*`)."""
+    product_form: ProductFormSettings = field(default_factory=ProductFormSettings)
+    """How many options a product form question shows (`product_form.*`)."""
     shelf_depth: tuple[int, int] = (3, 15)
     """Where a kind's range stops being "few" and "some" on the store shelf -
     the depth of a choice as a word, never a count (`catalog.shelf_few_max`,
     `catalog.shelf_some_max`)."""
+    cheaper_budget_steps: tuple[Decimal, ...] = CHEAPER_BUDGET_STEPS
+    """How far below a product's price the budgets Sara asks with lie, when they
+    call it too expensive (`customer_agent.cheaper_budget_steps`)."""

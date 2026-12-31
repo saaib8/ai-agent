@@ -25,7 +25,7 @@ import asyncio
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
 from langchain_core.language_models import BaseChatModel
@@ -52,6 +52,10 @@ from app.taxonomy.registry import CommerceTaxonomy
 from app.taxonomy.rooms import RoomPieces, load_room_pieces
 from app.taxonomy.seating import SeatingSemantics, load_seating_semantics
 from app.taxonomy.tables import VocabularyTables, build_vocabulary
+from app.taxonomy.type_profiles import TypeProfile, apply_profiles
+
+if TYPE_CHECKING:
+    from app.services.type_profiles import TypeProfiling
 
 logger = get_logger(__name__)
 
@@ -134,6 +138,23 @@ def build_from(
     rooms = load_room_pieces(taxonomy=taxonomy, seating=seating)
     complements = load_complements(taxonomy=taxonomy)
     compare_groups = load_compare_groups(taxonomy=taxonomy)
+    if tables.profiles:
+        # Types no reviewed file names, as their model-written profiles say;
+        # every reviewed type keeps exactly what its file gives it.
+        profiled = apply_profiles(
+            tables.profiles,
+            taxonomy=taxonomy,
+            compare_groups=compare_groups,
+            complements=complements,
+            rooms=rooms,
+            seating=seating,
+            dimensions=dimensions,
+        )
+        compare_groups, complements = profiled.compare_groups, profiled.complements
+        rooms, seating, dimensions = profiled.rooms, profiled.seating, profiled.dimensions
+        if profiled.dropped:
+            logger.warning("type_profile_values_left_out", values=list(profiled.dropped))
+        logger.info("type_profiles_applied", count=len(profiled.applied))
     team = None
     if models is not None:
         registry = build_registry(
@@ -160,6 +181,8 @@ def build_from(
         version=taxonomy.version,
         category_count=len(taxonomy.categories),
         subcategory_count=sum(len(taxonomy.subcategories(c)) for c in taxonomy.categories),
+        product_type_count=len(tables.observed),
+        type_profile_count=len(tables.profiles),
         color_count=len(attributes.colors),
         style_count=len(attributes.styles),
         material_count=len(attributes.materials),
@@ -183,21 +206,38 @@ class VocabularyRefresher:
         copy: VocabularyCopy,
         settings: Settings,
         models: TeamModels | None,
+        profiling: TypeProfiling | None = None,
     ) -> None:
         self._database = database
         self._copy = copy
         self._settings = settings
         self._models = models
+        self._profiling = profiling
         self._version: str | None = None
+        self._profiles_in_use: tuple[TypeProfile, ...] = ()
 
     @property
     def version(self) -> str | None:
         """The version of the tables in use."""
         return self._version
 
-    async def _read(self) -> VocabularyTables:
+    async def _read(self, *, write_profiles: bool = False) -> VocabularyTables:
+        """The tables, with the profiles of the types no reviewed file names.
+        New profiles are written only at a check (`write_profiles`), never
+        while the service starts."""
         async with self._database.session() as session:
-            return await VocabularyRepository(session).tables()
+            tables = await VocabularyRepository(
+                session, observed_limit=self._settings.vocabulary.observed_types_max
+            ).tables()
+        if self._profiling is None:
+            return tables
+        return await self._profiling.attach(
+            tables, write=write_profiles, in_use=self._profiles_in_use
+        )
+
+    def _in_use(self, tables: VocabularyTables) -> None:
+        self._version = tables.version
+        self._profiles_in_use = tables.profiles
 
     def _build(self, tables: VocabularyTables) -> VocabularyBuild:
         return build_from(tables, self._settings, self._models)
@@ -216,7 +256,7 @@ class VocabularyRefresher:
             if isinstance(exc, TaxonomyConfigurationError):
                 raise
             tables, build = await self._wait_for_database()
-        self._version = tables.version
+        self._in_use(tables)
         await self._copy.save(tables)
         return build
 
@@ -229,7 +269,7 @@ class VocabularyRefresher:
         except (*UNREADABLE, TaxonomyConfigurationError) as exc:
             logger.warning("vocabulary_copy_unusable", error_type=type(exc).__name__)
             return None
-        self._version = tables.version
+        self._in_use(tables)
         logger.warning("vocabulary_started_from_copy", version=tables.version)
         return build
 
@@ -254,7 +294,7 @@ class VocabularyRefresher:
         """Read the tables; when they changed, build and swap in the new
         vocabulary. True when it was swapped."""
         try:
-            tables = await self._read()
+            tables = await self._read(write_profiles=True)
         except UNREADABLE as exc:
             logger.warning("vocabulary_check_skipped", error_type=type(exc).__name__)
             return False
@@ -273,7 +313,7 @@ class VocabularyRefresher:
             return False
         app.state.resources = dataclasses.replace(app.state.resources, **build.fields())
         logger.info("vocabulary_refreshed", old_version=self._version, version=tables.version)
-        self._version = tables.version
+        self._in_use(tables)
         await self._copy.save(tables)
         return True
 

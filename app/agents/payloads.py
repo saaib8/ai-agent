@@ -13,7 +13,11 @@ from pydantic import BaseModel, ConfigDict
 
 from app.schemas.bundle_presentation import GroundedBundlePresentation
 from app.schemas.comparison import ProductComparisonResult
+from app.schemas.fit_form import FitForm
+from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct, SearchExecutionGrounding
+from app.schemas.orders import OrderPresentation
+from app.schemas.product_form import ProductForm
 from app.schemas.room_form import RoomForm
 from app.schemas.seating_solution import SeatingSolution
 from app.schemas.store_knowledge import StoreKnowledgeGrounding
@@ -26,10 +30,13 @@ class _Payload(BaseModel):
 
 
 class GridChip(_Payload):
-    """A chip code draws beside a grid of kinds (CLAUDE.md 10.3): another of the
-    piece's own kind, or the rest of its room - worded from the labels."""
+    """A chip code draws beside a grid of kinds (CLAUDE.md 10.3), worded from the
+    labels: the room around the piece, the piece in their room, another product,
+    their cart - the behaviour simulator's four (2026-12-29). Beside a picture of
+    a piece already in the cart: the room around it, what goes with it
+    (`matching`), their cart."""
 
-    offers: Literal["another_of_its_kind", "whole_room", "a_room", "visualize"]
+    offers: Literal["whole_room", "a_room", "visualize", "shop_another", "cart", "matching"]
     name: str
     """The piece's kind in customer words."""
     name_ar: str | None = None
@@ -39,9 +46,9 @@ class GridChip(_Payload):
 
 class SearchShown(_Payload):
     grounding: SearchExecutionGrounding
-    more_options: bool = True
-    """False for a list with nothing more to page through - Salman's grid of one
-    product per kind, whose kind chips are how to see more of any one."""
+    shown_first: int | None = None
+    """A product search in the chat: how many cards the screen shows first,
+    Show more revealing as many more each tap. None: all at once."""
     kind_cards: bool = False
     """True for that grid: each card stands for its kind, drawn small - an image
     and the kind's name - and a tap opens that kind's page."""
@@ -73,12 +80,24 @@ class OptionsShown(_Payload):
     """A room piece's alternatives, as a list the customer can pick from."""
 
     products: tuple[GroundedProduct, ...]
+    shown_first: int | None = None
+    """How many of them show first, Show more revealing the rest."""
 
 
 class RenderShown(_Payload):
     """One product staged in a room of its own - the picture this turn made."""
 
     render: RoomRenderPresentation
+    chips: tuple[GridChip, ...] = ()
+    """Drawn in place of the reply's chips: for a piece already in the cart, the
+    next steps that grow around it, never adding it again (2026-12-29)."""
+
+
+class ProductFormShown(_Payload):
+    """The product form Sara showed: drawn beneath her reply, whatever else the
+    turn shows (docs/product-form-plan.md)."""
+
+    form: ProductForm
 
 
 class RoomFormShown(_Payload):
@@ -86,6 +105,13 @@ class RoomFormShown(_Payload):
     turn shows (docs/room-form-plan.md)."""
 
     form: RoomForm
+
+
+class FitFormShown(_Payload):
+    """The fit form Nora showed: drawn beneath her reply, whatever else the
+    turn shows (docs/fit-form-plan.md)."""
+
+    form: FitForm
 
 
 class SeatingShown(_Payload):
@@ -96,12 +122,19 @@ class SupportShown(_Payload):
     support: SupportGrounding
 
 
+class OrderShown(_Payload):
+    """The shopper's order after purchase, drawn beside the reply."""
+
+    order: OrderPresentation
+
+
 class KnowledgeShown(_Payload):
     knowledge: StoreKnowledgeGrounding
 
 
 ScreenPayload = (
     SearchShown
+    | OrderShown
     | ProductShown
     | SelectionShown
     | ComparisonShown
@@ -111,3 +144,10 @@ ScreenPayload = (
     | RenderShown
 )
 """Payloads that replace what the customer is looking at."""
+
+
+class PhotoPiecesShown(_Payload):
+    """The chat's photo with what the finder outlined in it - drawn beside
+    whatever owns the screen, never in its place."""
+
+    photo: PhotoPieces

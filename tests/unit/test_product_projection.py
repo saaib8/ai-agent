@@ -65,9 +65,7 @@ def _row(**overrides: object) -> ProductRow:
         (None, ()),
     ],
 )
-def test_stored_styles_become_exact_tokens(
-    raw: str | None, expected: tuple[str, ...]
-) -> None:
+def test_stored_styles_become_exact_tokens(raw: str | None, expected: tuple[str, ...]) -> None:
     """Merchant spacing varies row to row; the tokens must not."""
     assert parse_style_tokens(raw) == expected
 
@@ -150,9 +148,7 @@ def test_eligible_product_is_frozen_and_closed() -> None:
     with pytest.raises(ValidationError):
         product.product_id = 2  # type: ignore[misc]
     with pytest.raises(ValidationError):
-        EligibleProduct(
-            product_id=1, price_amount=Decimal("10"), name_english="leak"
-        )  # type: ignore[call-arg]
+        EligibleProduct(product_id=1, price_amount=Decimal("10"), name_english="leak")  # type: ignore[call-arg]
 
 
 def test_eligible_product_carries_no_customer_facing_fact() -> None:

@@ -37,13 +37,23 @@ from app.integrations.postgres import Database
 from app.integrations.product_images import ProductImageFetcher
 from app.integrations.redis import RedisClient
 from app.integrations.salla_storefront import SallaStorefrontClient
+from app.integrations.speech_to_text import ElevenLabsTranscriber
 from app.integrations.store_knowledge import PineconeKnowledgeIndex
 from app.integrations.zory_finder import ZoryFinderClient
+from app.integrations.zory_orders import ZoryOrdersClient
+from app.integrations.zory_preferences import ZoryPreferencesClient
+from app.observability.tracing import Tracing
 from app.orchestration.graph import NODE_ORDER, ChatGraphRunner
+from app.repositories.preferences_pending import PendingPreferences
+from app.repositories.store_topics import StoreTopicsCache
+from app.repositories.type_profiles import TypeProfileStore
 from app.repositories.vocabulary_copy import VocabularyCopy
 from app.services.history_summary import HistorySummarizer
+from app.services.preferences_flush import PreferencesFlusher
 from app.services.service_health import OutsideHealthCache
 from app.services.store_knowledge import StoreKnowledgeService
+from app.services.type_profiles import PROMPT_VERSION as TYPE_PROFILE_VERSION
+from app.services.type_profiles import TypeProfileWriter, TypeProfiling
 from app.taxonomy.attributes import CatalogAttributes
 from app.taxonomy.compare_groups import CompareGroups
 from app.taxonomy.complements import Complements
@@ -81,6 +91,9 @@ class AppResources:
     # None when Furniture Finder is not configured: the main platform's own
     # finder answers it, so one client is the whole capability.
     zory_finder: ZoryFinderClient | None = None
+    # None when orders are not configured: the main platform answers a
+    # shopper's order as that shopper, so one client is the whole capability.
+    zory_orders: ZoryOrdersClient | None = None
     # Salla's public storefront API, asked before a Salla store's cart takes
     # a product; None when that check is switched off (CLAUDE.md 36).
     salla: SallaStorefrontClient | None = None
@@ -105,6 +118,14 @@ class AppResources:
     # The public health check's last outside-probe results, kept per process
     # so a polled URL never becomes a stream of provider calls.
     outside_health: OutsideHealthCache = field(default_factory=OutsideHealthCache)
+    # None when voice input is not configured: the microphone route refuses.
+    speech_to_text: ElevenLabsTranscriber | None = None
+    # Reads a floor plan sent in the chat. None when floor plans are not
+    # configured: a plan is then kept as an ordinary photo.
+    floor_plan_reader: OpenAIStructuredClient | None = None
+    # Zory's store of a verified shopper's cross-store preferences. None when
+    # switched off: each store then keeps only its own memory, as before.
+    shopper_preferences: ZoryPreferencesClient | None = None
 
 
 def get_resources(app: FastAPI) -> AppResources:
@@ -112,6 +133,23 @@ def get_resources(app: FastAPI) -> AppResources:
     if not isinstance(resources, AppResources):
         raise ResourceNotInitialisedError(resource="app.state.resources")
     return resources
+
+
+def _shopper_preferences_client(settings: Settings) -> ZoryPreferencesClient | None:
+    """The client for Zory's cross-store preferences, or None when switched
+    off or no Zory host is configured (for it, or for the finder)."""
+    preferences = settings.shopper_preferences
+    if not preferences.enabled:
+        return None
+    base_url = preferences.zory_base_url or (
+        settings.furniture_finder.zory_base_url if settings.furniture_finder else None
+    )
+    if base_url is None:
+        logger.info("shopper_preferences_off", reason="no_zory_base_url")
+        return None
+    return ZoryPreferencesClient(
+        base_url, preferences.timeout_s, flush_timeout_s=preferences.flush_timeout_s
+    )
 
 
 async def _check_catalog_schema(database: Database, *, support: bool = False) -> None:
@@ -149,6 +187,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.observability)
     logger.info("service_starting", **settings.redacted())
+    # On or off for the whole process before any model is called, so the only
+    # traces ever sent are ones that carry no conversation (CLAUDE.md 22).
+    tracing = Tracing.start(settings)
 
     # The vocabulary comes from the database - the one source - with every
     # reviewed file checked against it, and is checked again every few minutes
@@ -156,16 +197,46 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # unreadable database is answered from the last good copy.
     database = Database.create(settings.db)
     redis_client = RedisClient.create(settings.redis)
+    # Types no reviewed file names get a model-written profile, kept in Redis
+    # while they are sold (CLAUDE.md 14.1); its own model, effort and timeout.
+    profile_client: OpenAIStructuredClient | None = None
+    profiling: TypeProfiling | None = None
+    profiles = settings.vocabulary.type_profiles
+    if profiles.enabled:
+        profile_client = OpenAIStructuredClient(
+            settings.llm.model_copy(
+                update={
+                    "model": profiles.model or settings.llm.model,
+                    "reasoning_effort": (
+                        None if profiles.reasoning_effort == "none" else profiles.reasoning_effort
+                    ),
+                    "temperature": None,
+                    "timeout_s": profiles.timeout_s,
+                }
+            )
+        )
+        profiling = TypeProfiling(
+            TypeProfileStore(
+                redis_client.client,
+                written_by=TYPE_PROFILE_VERSION,
+                ttl_s=profiles.ttl_s,
+                retry_after_s=profiles.retry_after_s,
+                timeout_s=settings.session.operation_timeout_s,
+            ),
+            TypeProfileWriter(profile_client, profiles),
+            profiles,
+        )
     vocabulary = VocabularyRefresher(
         database,
         VocabularyCopy(redis_client.client, settings.session.operation_timeout_s),
         settings,
         team_models(settings),
+        profiling,
     )
     words = await vocabulary.at_startup()
     # Compiled once for the process. The per-request runtime travels with each
     # invocation, so one graph serves every customer (CLAUDE.md 24).
-    chat_graph = ChatGraphRunner()
+    chat_graph = ChatGraphRunner(tracing)
     llm_client = OpenAIStructuredClient(settings.llm)
     summary_client: OpenAIStructuredClient | None = None
     history_summarizer: HistorySummarizer | None = None
@@ -203,11 +274,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             shared,
             PineconeKnowledgeIndex(settings.store_knowledge),
             settings.store_knowledge,
+            topics_cache=(
+                StoreTopicsCache(
+                    redis_client.client,
+                    settings.store_knowledge.topics_ttl_s,
+                    settings.session.operation_timeout_s,
+                )
+                if settings.store_knowledge.topics_ttl_s
+                else None
+            ),
         )
     zory_finder: ZoryFinderClient | None = None
     if settings.furniture_finder is not None:
         zory_finder = ZoryFinderClient(settings.furniture_finder)
+    zory_orders: ZoryOrdersClient | None = None
+    if settings.store_orders is not None:
+        zory_orders = ZoryOrdersClient(settings.store_orders)
     salla = SallaStorefrontClient(settings.salla) if settings.salla.check_cart else None
+    shopper_preferences = _shopper_preferences_client(settings)
+    speech_to_text = (
+        ElevenLabsTranscriber(settings.speech_to_text) if settings.speech_to_text else None
+    )
     render_generator: ImageGenerator | None = None
     render_photos: ProductImageFetcher | None = None
     room_checker: OpenAIStructuredClient | None = None
@@ -253,6 +340,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             max_bytes=visualization.reference_max_bytes,
         )
         closables.extend([*generators.values(), render_photos])
+    floor_plan_reader: OpenAIStructuredClient | None = None
+    if settings.floor_plan is not None:
+        # Same provider and key as every other model client; its own model,
+        # effort and timeout.
+        floor_plan_reader = OpenAIStructuredClient(
+            settings.llm.model_copy(
+                update={
+                    "model": settings.floor_plan.model,
+                    "reasoning_effort": settings.floor_plan.reasoning_effort,
+                    "temperature": None,
+                    "timeout_s": settings.floor_plan.timeout_s,
+                }
+            )
+        )
     logger.info("chat_graph_compiled", nodes=len(NODE_ORDER), agents=words.agent_team is not None)
     logger.info(
         "semantic_ranking_configured",
@@ -269,6 +370,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         "furniture_finder_configured",
         enabled=zory_finder is not None,
         upstream=settings.furniture_finder.zory_base_url if settings.furniture_finder else None,
+    )
+    logger.info(
+        "store_orders_configured",
+        enabled=zory_orders is not None,
+        upstream=settings.store_orders.zory_base_url if settings.store_orders else None,
     )
     logger.info(
         "visualization_configured",
@@ -290,16 +396,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         chat_graph=chat_graph,
         **words.fields(),
         zory_finder=zory_finder,
+        zory_orders=zory_orders,
         salla=salla,
         render_generator=render_generator,
         render_photos=render_photos,
         room_checker=room_checker,
         empty_room_generator=empty_room_generator,
         history_summarizer=history_summarizer,
+        speech_to_text=speech_to_text,
+        floor_plan_reader=floor_plan_reader,
+        shopper_preferences=shopper_preferences,
     )
 
     await _check_catalog_schema(database, support=settings.customer_agent.support_agent)
     refresh = asyncio.create_task(vocabulary.run(app), name="vocabulary_refresh")
+    flusher: PreferencesFlusher | None = None
+    flushing: asyncio.Task[None] | None = None
+    if shopper_preferences is not None:
+        flusher = PreferencesFlusher(
+            PendingPreferences(
+                redis_client.client,
+                settings.shopper_preferences.pending_ttl_s,
+                settings.session.operation_timeout_s,
+            ),
+            shopper_preferences,
+            settings.shopper_preferences,
+        )
+        flushing = asyncio.create_task(flusher.run(), name="shopper_preferences_flush")
     logger.info("service_started", vocabulary_version=vocabulary.version)
     try:
         yield
@@ -307,21 +430,41 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         refresh.cancel()
         with suppress(asyncio.CancelledError):
             await refresh
+        if flushing is not None and flusher is not None:
+            flushing.cancel()
+            with suppress(asyncio.CancelledError):
+                await flushing
+            # What waits is saved before this process goes; whatever is left
+            # another process sends.
+            with suppress(TimeoutError):
+                async with asyncio.timeout(settings.shopper_preferences.flush_timeout_s):
+                    await flusher.flush()
         if embedder is not None:
             await embedder.close()
         if knowledge_embedder is not None:
             await knowledge_embedder.close()
         if zory_finder is not None:
             await zory_finder.close()
+        if zory_orders is not None:
+            await zory_orders.close()
         if salla is not None:
             await salla.close()
+        if shopper_preferences is not None:
+            await shopper_preferences.close()
+        if speech_to_text is not None:
+            await speech_to_text.close()
         if room_checker is not None:
             await room_checker.close()
+        if floor_plan_reader is not None:
+            await floor_plan_reader.close()
         if summary_client is not None:
             await summary_client.close()
+        if profile_client is not None:
+            await profile_client.close()
         for closable in closables:
             await closable.close()
         await llm_client.close()
         await redis_client.close()
         await database.dispose()
+        await tracing.close()
         logger.info("service_stopped")

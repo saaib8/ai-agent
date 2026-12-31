@@ -622,6 +622,7 @@ class RankingLean(BaseModel):
     style from any."""
     said_avoid_colours: tuple[str, ...] = ()
     said_avoid_styles: tuple[str, ...] = ()
+    said_avoid_materials: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     """What they said they would rather avoid: pushed down right after what
     they said they like, ahead of anything learned or suggested - never
     hidden."""
@@ -632,6 +633,9 @@ class RankingLean(BaseModel):
     designer's Modern however many pieces are Modern."""
     avoid_colours: tuple[str, ...] = ()
     avoid_styles: tuple[str, ...] = ()
+    avoid_materials: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Main materials put last in this search for a need they told us of
+    (cats: delicate fabrics) - below everything they said, never hidden."""
     space_cm: Decimal | None = Field(default=None, gt=0)
     """How wide the wall or spot is that the piece must fit, as the customer
     gave it. The fit itself is a filter on the request (overall width at most

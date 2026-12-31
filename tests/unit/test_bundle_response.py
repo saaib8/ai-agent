@@ -100,44 +100,16 @@ def bundle(
     )
 
 
-
-
 # ── routing ═════════════════════════════════════════════════════════════════
 
 
 # ── what the model may see ══════════════════════════════════════════════════
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 # ── the numeric allowance ═══════════════════════════════════════════════════
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 # ── the application's half ══════════════════════════════════════════════════
-
-
 
 
 def presentation(outcome: Any, *, budget: str | None = None) -> Any:
@@ -154,9 +126,10 @@ def presentation(outcome: Any, *, budget: str | None = None) -> Any:
 
 def test_no_room_no_presentation() -> None:
     assert presentation(None) is None
-    assert presentation(
-        BundleUnavailable(reason=BundleUnavailableReason.LOCKED_PRICE_UNUSABLE)
-    ) is None
+    assert (
+        presentation(BundleUnavailable(reason=BundleUnavailableReason.LOCKED_PRICE_UNUSABLE))
+        is None
+    )
 
 
 def test_every_piece_is_rendered_with_its_verified_price() -> None:

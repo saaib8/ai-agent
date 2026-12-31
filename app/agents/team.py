@@ -33,9 +33,11 @@ from app.agents.context import ToolContext
 from app.agents.deadline import within
 from app.agents.loop import AgentLoop, HandedBack, Responded, TurnBudget, json_facts
 from app.agents.reply import unsupported_figure
+from app.agents.screen import shows_a_screen
 from app.agents.screen_actions import Tap
 from app.agents.tools.common import HandBackReason, RespondArgs
 from app.agents.tools.shelf import stocked_kinds
+from app.agents.tools.support import store_documents_cover
 from app.agents.trace import TraceEvent, TurnTrace, elapsed_ms
 from app.agents.views import (
     agent_messages,
@@ -46,8 +48,14 @@ from app.agents.views import (
 )
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.core.config import AgentsSettings
-from app.core.exceptions import AgentTurnIncompleteError, LLMResponseInvalidError, ZoryError
+from app.core.exceptions import (
+    AgentTurnIncompleteError,
+    AgentTurnOutOfTimeError,
+    LLMResponseInvalidError,
+    ZoryError,
+)
 from app.integrations.chat_models import call_chat_model
+from app.observability.tracing import TEAM_STEP
 from app.prompts.agents.v2 import SUPERVISOR, agent_instructions, reply_correction
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import AgentStateV1, CrossSellPlan
@@ -90,7 +98,10 @@ SUPERVISOR_TOOLS = [
     _transfer(AgentPersona.SARA, "Shopping: finding, comparing, the cart."),
     _transfer(AgentPersona.NORA, "Interior design and whole rooms."),
     _transfer(AgentPersona.SALMAN, "What goes with a pick, completing a room, value."),
-    _transfer(AgentPersona.FAYSAL, "The store: delivery, returns, warranty, contacts."),
+    _transfer(
+        AgentPersona.FAYSAL,
+        "The store: delivery, returns, warranty, contacts, and an order already placed.",
+    ),
     {
         "type": "function",
         "function": {
@@ -214,7 +225,7 @@ class AgentTeam:
         }
         try:
             final = await within(
-                self._graph.ainvoke(initial),
+                self._graph.ainvoke(initial, config={"run_name": TEAM_STEP}),
                 short_s=self._settings.work_deadline_s,
                 long_s=self._settings.room_work_deadline_s,
                 extended=lambda: trace.room_design or trace.rendering,
@@ -235,7 +246,7 @@ class AgentTeam:
             reset = getattr(turn.context.services, "catalog_reset", None)
             if reset is not None:
                 await reset()
-            out_of_time = LLMResponseInvalidError(reason="out of working time")
+            out_of_time = AgentTurnOutOfTimeError(reason="out of working time")
             return await self._stopped(turn, work, view, out_of_time, trace)
         return TeamResult(
             work=final["work"],
@@ -261,7 +272,7 @@ class AgentTeam:
         agent = (
             work.working
             or (agents[-1] if agents else None)
-            or _offered_by_agent(turn.conversation)
+            or last_agent(turn.conversation)
             or AgentPersona.SARA
         )
         reason = str(stopped.context.get("reason", stopped.code))
@@ -514,7 +525,7 @@ class AgentTeam:
         last = state.get("last")
         if last is None:
             turn = state["turn"]
-            agent = _offered_by_agent(turn.conversation) or AgentPersona.SARA
+            agent = last_agent(turn.conversation) or AgentPersona.SARA
             return {"next": agent.value, "need": None}
         return {"next": f"{last.value}:reply", "need": None}
 
@@ -536,13 +547,14 @@ class AgentTeam:
                 if work.staged is not work.pre_turn
                 else state["view"]
             )
-            # Planning a room, Nora reads the kinds the store stocks (names only)
-            # rather than calling store_shelf: one model step fewer.
-            extra = (
-                await stocked_kinds(turn.context.services, turn.context.retailer)
-                if agent is AgentPersona.NORA and not reply_only and _planning_a_room(work)
-                else None
-            )
+            extra: dict[str, Any] | None = None
+            if agent is AgentPersona.NORA and not reply_only and _planning_a_room(work):
+                # Planning a room, Nora reads the kinds the store stocks (names only)
+                # rather than calling store_shelf: one model step fewer.
+                extra = await stocked_kinds(turn.context.services, turn.context.retailer)
+            elif agent is AgentPersona.FAYSAL:
+                # The policies he may offer: only what this store has written.
+                extra = await store_documents_cover(turn.context.services, turn.context.retailer)
             cross_sell_consultation = agent is AgentPersona.NORA and (
                 bool(state.get("after_add"))
                 or (
@@ -550,7 +562,7 @@ class AgentTeam:
                     # passed it on: the same path as a tapped add.
                     state.get("last") is AgentPersona.SARA
                     and state.get("need") == Need.DESIGN.value
-                    and _added_this_turn(work)
+                    and _typed_add(work)
                     and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
                 )
             )
@@ -605,6 +617,13 @@ class AgentTeam:
                     )
                 ),
                 wording_model=self._wording.get(agent),
+                before_reply=(
+                    turn.tap.runs
+                    if turn.tap is not None
+                    and turn.tap.before_reply
+                    and self._button_owner(turn.tap) is agent
+                    else None
+                ),
             )
             views = [*state["views"], view] if view is not state["view"] else state["views"]
             can_pass = (
@@ -629,10 +648,11 @@ class AgentTeam:
                 if (
                     agent is AgentPersona.SARA
                     and can_pass
-                    and _is_add(turn)
+                    and (_is_add(turn) or _typed_add(work))
                     and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
                 ):
-                    # The goal she was finishing is met: what goes with it next.
+                    # The goal she was finishing is met, or she added it on
+                    # their word and answered herself: what goes with it next.
                     state["trace"].add(TraceEvent(agent.value, "handoff", "nora", 0))
                     return {
                         "handoffs": handoffs,
@@ -656,6 +676,22 @@ class AgentTeam:
                 "handed_back": end.hand_back.reason,
                 "views": views,
             }
+            if (
+                agent is AgentPersona.SARA
+                and can_pass
+                and (_is_add(turn) or _typed_add(work))
+                and (await _after_add(turn, work)).path is AfterAdd.PLAN_THEN_SHOW
+            ):
+                # She added it on their word and passed the turn back rather
+                # than answer: the same fixed path as when she answers herself,
+                # never a reply-only hop that skips what goes with it (10.3).
+                state["trace"].add(TraceEvent(agent.value, "handoff", "nora", 0))
+                return {
+                    **passed,
+                    "next": AgentPersona.NORA.value,
+                    "need": Need.DESIGN.value,
+                    "after_add": True,
+                }
             colleague = end.hand_back.to
             need = _NEED_FOR.get(end.hand_back.reason)
             if (
@@ -696,13 +732,24 @@ def _route(state: _GraphState) -> str:
     return target.split(":", 1)[0]
 
 
-def _added_this_turn(work: TurnWork) -> bool:
-    return any(
-        record.agent is AgentPersona.SARA
+def _typed_add(work: TurnWork) -> bool:
+    """Sara put a new product in the cart on their word ("add the 1st one") and
+    showed nothing after it: the same fixed path as a tapped add, whether she
+    passed the turn on or answered herself (CLAUDE.md 10.3). More of a product
+    already in the cart is not one - its grid came when it first went in."""
+    adds = [
+        n
+        for n, record in enumerate(work.records)
+        if record.agent is AgentPersona.SARA
         and record.tool == "add_to_cart"
         and record.status is ToolStatus.OK
-        for record in work.records
-    )
+    ]
+    added = work.staged.product_interaction.last_added_product_id
+    if not adds or added is None:
+        return False
+    if added in work.pre_turn.product_interaction.selected_product_ids:
+        return False
+    return not any(shows_a_screen(record) for record in work.records[adds[-1] + 1 :])
 
 
 async def _reuse_saved_plan(
@@ -858,7 +905,7 @@ def _chosen(calls: list[Any], last: AgentPersona | None) -> tuple[str, str | Non
     return None
 
 
-def _offered_by_agent(conversation: ConversationContext) -> AgentPersona | None:
+def last_agent(conversation: ConversationContext) -> AgentPersona | None:
     """The agent whose reply the customer last read - the one whose buttons
     were on screen."""
     for message in reversed(conversation.messages):
@@ -868,7 +915,7 @@ def _offered_by_agent(conversation: ConversationContext) -> AgentPersona | None:
 
 
 def _offered_by(conversation: ConversationContext) -> str | None:
-    agent = _offered_by_agent(conversation)
+    agent = last_agent(conversation)
     return agent.value if agent is not None else None
 
 

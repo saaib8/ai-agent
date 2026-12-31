@@ -32,3 +32,17 @@ for (const answers of [
     assert.doesNotMatch(html, /Beige|Grey|White|بيج|رمادي/)
   })
 }
+
+test('A highlighted chip is drawn filled, the others outlined, in the order sent', () => {
+  const html = render([
+    { label: 'Compare 1st and 2nd', value: 'Compare the 1st and 2nd ones' },
+    { label: 'Add 2nd to cart', value: 'Add the 2nd one to my cart', highlight: true },
+  ])
+  const buttons = html.match(/<button[^>]*>[^<]*<\/button>/g) ?? []
+  assert.equal(buttons.length, 2)
+  assert.match(buttons[0], /Compare 1st and 2nd/, 'never moved by the console')
+  assert.match(buttons[0], /bg-surface text-clay/)
+  assert.doesNotMatch(buttons[0], /bg-clay text-white/)
+  assert.match(buttons[1], /Add 2nd to cart/)
+  assert.match(buttons[1], /bg-clay text-white/)
+})

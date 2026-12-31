@@ -136,6 +136,7 @@ class FakePipeline:
         self.similarity: dict[int, float] = {}
         """Look scores Pinecone would give, by product; none by default."""
         self.searched: list[Any] = []
+        self.shown_up_to: list[int | None] = []
         self.forced_reads: list[tuple[int, ...]] = []
 
     def _matching(self, resolved: Any) -> list[ProductCandidate]:
@@ -172,9 +173,15 @@ class FakePipeline:
         return {p: await self.execute_forced_pool(p, context) for p in product_ids}
 
     async def execute(
-        self, resolved: Any, context: Any, *, presentation_limit: int | None = None
+        self,
+        resolved: Any,
+        context: Any,
+        *,
+        presentation_limit: int | None = None,
+        show_up_to: int | None = None,
     ) -> ProductSearchExecutionResult:
-        found = self._matching(resolved)[: presentation_limit or 5]
+        self.shown_up_to.append(show_up_to)
+        found = self._matching(resolved)[: show_up_to or presentation_limit or 5]
         return ProductSearchExecutionResult(
             presented_product_ids=tuple(p.product_id for p in found),
             grounding=SearchExecutionGrounding(
@@ -649,6 +656,19 @@ async def _room_options() -> tuple[RoomEngine, AgentStateV1]:
     planned = await engine.design(AgentStateV1(), CONTEXT, _inputs("3200"))
     options = await engine.piece_options(planned.state, CONTEXT, _piece(planned.facts, "sofa"))
     return engine, options.state
+
+
+async def test_room_options_find_as_many_as_a_search_shown_in_threes() -> None:
+    engine, _, pipeline = _engine()
+    planned = await engine.design(AgentStateV1(), CONTEXT, _inputs("3200"))
+
+    options = await engine.piece_options(
+        planned.state, CONTEXT, _piece(planned.facts, "sofa"), show_up_to=9
+    )
+
+    assert pipeline.shown_up_to[-1] == 9
+    assert options.state.active_search is not None
+    assert options.state.active_search.in_threes
 
 
 async def test_room_options_on_screen_belong_to_their_piece() -> None:
@@ -1134,10 +1154,17 @@ class _RecordingPipeline(FakePipeline):
         self.executed: list[Any] = []
 
     async def execute(
-        self, resolved: Any, context: Any, *, presentation_limit: int | None = None
+        self,
+        resolved: Any,
+        context: Any,
+        *,
+        presentation_limit: int | None = None,
+        show_up_to: int | None = None,
     ) -> ProductSearchExecutionResult:
         self.executed.append(resolved)
-        return await super().execute(resolved, context, presentation_limit=presentation_limit)
+        return await super().execute(
+            resolved, context, presentation_limit=presentation_limit, show_up_to=show_up_to
+        )
 
 
 def _sized_engine() -> tuple[RoomEngine, _RecordingPipeline]:

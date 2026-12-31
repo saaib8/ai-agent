@@ -72,6 +72,9 @@ class SupportChannelView(BaseModel):
     channel: SupportChannel
     label: str = Field(min_length=1, max_length=40)
     url: str = Field(min_length=1, max_length=300)
+    shows: str | None = Field(default=None, max_length=300)
+    """The store's own number or email, shown on the button so the shopper
+    can note it down."""
     handover: bool = False
     """Whether the platform can send the shopper's request on this channel to
     the store's team. A client asks for their number or email first; `url`

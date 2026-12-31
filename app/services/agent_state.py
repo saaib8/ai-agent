@@ -22,9 +22,11 @@ from collections.abc import Sequence
 
 from app.core.exceptions import InvalidRequestError
 from app.schemas.agent_state import (
+    MAX_CHAT_SIGNALS,
     MAX_EARLIER_LISTS,
     MAX_GOAL_MEMBERS,
     MAX_GOALS,
+    MAX_NOTES,
     MAX_SEEN,
     MAX_TURNED_DOWN,
     ActiveSearchState,
@@ -32,6 +34,7 @@ from app.schemas.agent_state import (
     BundleItemState,
     BundleItemStatus,
     CartQuantity,
+    ChatSignal,
     CrossSellPlan,
     CustomerPreferenceState,
     GoalKind,
@@ -45,6 +48,8 @@ from app.schemas.agent_state import (
     RoomDesignNeedState,
     RoomProjectState,
     SavedMeasurements,
+    ShopperNote,
+    Streaks,
 )
 from app.schemas.agent_updates import (
     ActiveSearchUpdate,
@@ -71,9 +76,20 @@ from app.schemas.agent_updates import (
 )
 from app.schemas.design import MAX_NEXT_SIZES, MAX_PLACEMENTS, NextSize, Placement
 from app.schemas.discovery import ProductSearchRequest
+from app.schemas.fit_form import FitFormRecord
 from app.schemas.geometry import MAX_WALL_NOTES, REPEATABLE_ROLES, RoomGeometry, WallNote
+from app.schemas.orders import (
+    AddressSent,
+    OrderAction,
+    OrderChange,
+    OrderSummary,
+    OrderSupportState,
+    PendingOrderChange,
+)
+from app.schemas.product_form import ProductFormRecord
 from app.schemas.query import ConstraintSemantics, ConstraintStrength, SemanticPreference
 from app.schemas.room_form import RoomFormRecord
+from app.services.order_words import address_line
 from app.taxonomy.attributes import AttributeFamily
 
 NO_RESULTS_REVISION = 0
@@ -101,8 +117,21 @@ def apply_update(state: AgentStateV1, update: AgentStateUpdate) -> AgentStateV1:
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
+        product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 
@@ -185,8 +214,21 @@ def commit_search_results(state: AgentStateV1, product_ids: tuple[int, ...]) -> 
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
+        product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 
@@ -206,13 +248,42 @@ def _earlier_lists(
     return tuple(kept[-MAX_EARLIER_LISTS:])
 
 
-def remember_measurements(state: AgentStateV1) -> AgentStateV1:
-    """Save the executed search's sizes against its product type.
+def without_kind_budget(state: AgentStateV1, kind: str) -> AgentStateV1:
+    """`state` with the budget saved for `kind` dropped - "price doesn't matter"
+    - and its sizes kept (CLAUDE.md 13.5). Unchanged when it has none."""
+    preferences = state.customer_preferences
+    saved = preferences.measurements_for(kind)
+    if saved is None or saved.price is None:
+        return state
+    others = tuple(m for m in preferences.measurements_by_type if m.commerce_subcategory != kind)
+    kept = (
+        (
+            saved.model_copy(
+                update={"price": None, "price_min_strength": None, "price_max_strength": None}
+            ),
+        )
+        if saved.has_sizes
+        else ()
+    )
+    return state.model_copy(
+        update={
+            "customer_preferences": preferences.model_copy(
+                update={"measurements_by_type": (*others, *kept)}
+            )
+        }
+    )
+
+
+def remember_measurements(state: AgentStateV1, *, save_budget: bool = True) -> AgentStateV1:
+    """Save the executed search's sizes and budget against its product type.
 
     **Application-owned**, and called only after a search the customer asked
     for has run - never for a room plan's or a similar-product search, whose
-    sizes nobody stated. A search with no size forgets that type's entry, which
-    is how "any size" sticks. A search with no product type saves nothing.
+    sizes nobody stated. A search with no size forgets that type's sizes, and
+    one with no budget its budget, which is how "any size" and "any price"
+    stick. A search with no product type saves nothing. `save_budget` false
+    (a search Nora or Salman ran, whose limit may be the room's, not the
+    shopper's) keeps the kind's budget as it was.
     """
     search = state.active_search
     if search is None or search.request.commerce_subcategory is None:
@@ -225,7 +296,14 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         if saved.commerce_subcategory != subcategory
     )
     request, semantics = search.request, search.semantics
-    if request.dimensions or request.planar_dimensions is not None:
+    price, price_min, price_max = request.price, semantics.price_min, semantics.price_max
+    if not save_budget:
+        earlier = preferences.measurements_for(subcategory)
+        price = earlier.price if earlier is not None else None
+        price_min = earlier.price_min_strength if earlier is not None else None
+        price_max = earlier.price_max_strength if earlier is not None else None
+    if request.dimensions or request.planar_dimensions is not None or price is not None:
+        priced = price is not None
         others += (
             SavedMeasurements(
                 commerce_subcategory=subcategory,
@@ -233,16 +311,13 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
                 dimension_semantics=semantics.dimensions,
                 planar_dimensions=request.planar_dimensions,
                 planar_semantics=semantics.planar_dimension,
+                price=price,
+                price_min_strength=price_min if priced else None,
+                price_max_strength=price_max if priced else None,
             ),
         )
     return AgentStateV1(
-        customer_preferences=CustomerPreferenceState(
-            semantic_preferences=preferences.semantic_preferences,
-            measurements_by_type=others,
-            room=preferences.room,
-            avoid_colours=preferences.avoid_colours,
-            avoid_styles=preferences.avoid_styles,
-        ),
+        customer_preferences=_preferences(preferences, measurements_by_type=others),
         active_search=state.active_search,
         product_interaction=state.product_interaction,
         room_project=state.room_project,
@@ -255,8 +330,21 @@ def remember_measurements(state: AgentStateV1) -> AgentStateV1:
         cross_sell_plan=state.cross_sell_plan,
         last_render=state.last_render,
         chat_photo=state.chat_photo,
+        floor_plan=state.floor_plan,
         room_form=state.room_form,
+        order_support=state.order_support,
+        product_form=state.product_form,
+        fit_form=state.fit_form,
         reply_language=state.reply_language,
+        signals=state.signals,
+        streaks=state.streaks,
+        going_in_circles=state.going_in_circles,
+        forgets_seen=state.forgets_seen,
+        forgets_seen_by=state.forgets_seen_by,
+        memory_forgotten=state.memory_forgotten,
+        from_before=state.from_before,
+        signed_in_from=state.signed_in_from,
+        welcome_back=state.welcome_back,
     )
 
 
@@ -265,25 +353,38 @@ def remember_taste(
     *,
     colours: Sequence[str] = (),
     styles: Sequence[str] = (),
+    materials: Sequence[str] = (),
     avoid_colours: Sequence[str] = (),
     avoid_styles: Sequence[str] = (),
+    avoid_materials: Sequence[str] = (),
     forget: Sequence[str] = (),
     room: str | None = None,
 ) -> AgentStateV1:
     """Record the taste a customer said, in approved values.
 
-    What they like and what they would rather avoid exclude each other: a
-    colour liked now leaves the avoid list, and one avoided now leaves what
-    they like. `forget` takes a value off both. All of it orders results and
-    none of it filters (CLAUDE.md 12.4).
+    What they like and what they would rather avoid exclude each other within
+    one family: a colour liked now leaves the colours avoided, and one avoided
+    now leaves the colours they like - Gold the colour never touches Gold the
+    material. `forget` takes a value off every list. All of it orders results
+    and none of it filters (CLAUDE.md 12.4); a material is the product's one
+    main material (CLAUDE.md 5).
     """
     current = state.customer_preferences
-    liked = {AttributeFamily.COLOR: tuple(colours), AttributeFamily.STYLE: tuple(styles)}
-    dropped = set(forget) | set(avoid_colours) | set(avoid_styles)
+    liked = {
+        AttributeFamily.COLOR: tuple(colours),
+        AttributeFamily.STYLE: tuple(styles),
+        AttributeFamily.MATERIAL: tuple(materials),
+    }
+    avoiding = {
+        AttributeFamily.COLOR: set(avoid_colours),
+        AttributeFamily.STYLE: set(avoid_styles),
+        AttributeFamily.MATERIAL: set(avoid_materials),
+    }
+    dropped = {family: set(forget) | values for family, values in avoiding.items()}
     kept = tuple(
         p
         for p in current.semantic_preferences
-        if (p.canonical_value or p.raw_value) not in dropped | set(liked[p.family])
+        if (p.canonical_value or p.raw_value) not in dropped[p.family] | set(liked[p.family])
     )
     added = tuple(
         SemanticPreference(
@@ -295,9 +396,11 @@ def remember_taste(
         for family, values in liked.items()
         for value in dict.fromkeys(values)
     )
-    unliked = set(forget) | set(colours) | set(styles)
 
-    def avoided(before: tuple[str, ...], now: Sequence[str]) -> tuple[str, ...]:
+    def avoided(
+        family: AttributeFamily, before: tuple[str, ...], now: Sequence[str]
+    ) -> tuple[str, ...]:
+        unliked = set(forget) | set(liked[family])
         return tuple(dict.fromkeys(v for v in (*before, *now) if v not in unliked))
 
     search = state.active_search
@@ -308,22 +411,209 @@ def remember_taste(
                 "semantic_preferences": tuple(
                     p
                     for p in search.semantic_preferences
-                    if (p.canonical_value or p.raw_value) not in dropped
+                    if (p.canonical_value or p.raw_value) not in dropped[p.family]
                 )
             }
         )
     return state.model_copy(
         update={
             "active_search": search,
-            "customer_preferences": CustomerPreferenceState(
+            "customer_preferences": _preferences(
+                current,
                 semantic_preferences=kept + added,
-                measurements_by_type=current.measurements_by_type,
                 room=room or current.room,
-                avoid_colours=avoided(current.avoid_colours, avoid_colours),
-                avoid_styles=avoided(current.avoid_styles, avoid_styles),
+                avoid_colours=avoided(AttributeFamily.COLOR, current.avoid_colours, avoid_colours),
+                avoid_styles=avoided(AttributeFamily.STYLE, current.avoid_styles, avoid_styles),
+                avoid_materials=avoided(
+                    AttributeFamily.MATERIAL, current.avoid_materials, avoid_materials
+                ),
             ),
         }
     )
+
+
+def remember_about_them(
+    state: AgentStateV1,
+    *,
+    add: Sequence[ShopperNote] = (),
+    forget: Sequence[int] = (),
+    first_name: str | None = None,
+    forget_first_name: bool = False,
+) -> AgentStateV1:
+    """Keep what they told us about their home and life. `forget` names notes
+    by their place (1 = the oldest); a note said again is not doubled; the
+    newest `MAX_NOTES` are kept. Their first name is kept as they gave it."""
+    current = state.customer_preferences
+    gone = {current.notes[n - 1].key() for n in forget if 1 <= n <= len(current.notes)}
+    new = {note.key() for note in add}
+    kept = [n for n in current.notes if n.key() not in gone and n.key() not in new]
+    notes = tuple([*kept, *{n.key(): n for n in add}.values()][-MAX_NOTES:])
+    name = None if forget_first_name else (first_name or current.first_name)
+    return state.model_copy(
+        update={"customer_preferences": _preferences(current, notes=notes, first_name=name)}
+    )
+
+
+def forget_shopper(state: AgentStateV1) -> AgentStateV1:
+    """Forget what we know of them, at their word ("forget everything about
+    me"): their taste and sizes, notes and name, the record of earlier chats,
+    and what they passed on or were shown. Their cart and liked list are theirs
+    to clear, and the room this chat is working on stays until they change it.
+    The saved record starts over when the turn is saved (`memory_forgotten`),
+    and every other chat of theirs forgets its own copy as it next loads
+    (`forgets_seen`)."""
+    wiped = _wiped(state)
+    return wiped.model_copy(
+        update={
+            "memory_forgotten": state.memory_forgotten + 1,
+            "forgets_seen": state.forgets_seen + 1,
+        }
+    )
+
+
+def forgotten_elsewhere(state: AgentStateV1, forgets: int) -> AgentStateV1:
+    """This chat's own copy of what they told us, forgotten because they asked
+    another chat to forget everything. Not a new ask: the saved record is
+    left as that chat left it."""
+    return _wiped(state).model_copy(update={"forgets_seen": forgets})
+
+
+def _wiped(state: AgentStateV1) -> AgentStateV1:
+    return state.model_copy(
+        update={
+            "customer_preferences": CustomerPreferenceState(),
+            "product_interaction": state.product_interaction.model_copy(
+                update={"turned_down_product_ids": (), "seen_product_ids": ()}
+            ),
+            "from_before": None,
+            "order_support": None,
+            "signals": (),
+            "streaks": Streaks(),
+            "going_in_circles": (),
+        }
+    )
+
+
+def remember_order(state: AgentStateV1, record: OrderSupportState) -> AgentStateV1:
+    """The order the shopper just proved is theirs: the one this chat is about.
+    A new order replaces the last, and a change waiting on the old one's code
+    goes with it - its code was for that order."""
+    return state.model_copy(update={"order_support": record})
+
+
+def list_orders(state: AgentStateV1, listed: tuple[OrderSummary, ...]) -> AgentStateV1:
+    """The orders the platform listed for this shopper, by number, so one can be
+    looked up without a contact; the order in hand stays."""
+    record = state.order_support or OrderSupportState()
+    empty = 0 if listed else record.empty_searches + 1
+    return remember_order(
+        state, record.model_copy(update={"orders_listed": listed, "empty_searches": empty})
+    )
+
+
+def hold_order_change(state: AgentStateV1, pending: PendingOrderChange) -> AgentStateV1:
+    """A change whose code is on its way: kept until the code comes back."""
+    record = state.order_support
+    if record is None or record.order is None:
+        raise InvalidRequestError(reason="cannot hold an order change without an order on record")
+    return remember_order(state, record.model_copy(update={"pending_change": pending}))
+
+
+def file_order_action(state: AgentStateV1, action: OrderAction) -> AgentStateV1:
+    """What the widget's order cards sent with this turn, kept on the session
+    and shown to no model: the code for the change waiting on it, a new
+    address, where the store should reply - or a card dismissed: a form's
+    Cancel forgets only that form's value, the code card's drops the change
+    waiting on its code. A contact the card found no orders for counts as a
+    search that found nothing."""
+    record = state.order_support or OrderSupportState()
+    match action.kind:
+        case "code" if record.pending_change is not None and action.code is not None:
+            update: dict[str, object] = {"code_entered": action.code.strip()}
+        case "address":
+            update = {"address_on_file": action.address}
+        case "reply_contact":
+            update = {"reply_on_file": action.reply}
+        case "cancel" if action.card == "address":
+            update = {"address_on_file": None}
+        case "cancel" if action.card == "reply_contact":
+            update = {"reply_on_file": None}
+        case "cancel":
+            update = {"pending_change": None, "code_entered": None, "address_on_file": None}
+        case "contact_not_found":
+            # A search of theirs already found nothing: the next one, empty
+            # too, brings "Try again" and "Contact the store".
+            update = {"empty_searches": max(record.empty_searches, 1)}
+        case _:
+            return state
+    return remember_order(state, record.model_copy(update=update))
+
+
+def forget_entered_code(state: AgentStateV1) -> AgentStateV1:
+    """The code the shopper entered was refused: they enter it again in the card."""
+    record = state.order_support
+    if record is None or record.code_entered is None:
+        return state
+    return remember_order(state, record.model_copy(update={"code_entered": None}))
+
+
+def forget_reply_contact(state: AgentStateV1) -> AgentStateV1:
+    """The request went to the store, or the store refused the contact: it is
+    not kept beyond it (refused, the form is drawn again)."""
+    record = state.order_support
+    if record is None or record.reply_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"reply_on_file": None}))
+
+
+def forget_address(state: AgentStateV1) -> AgentStateV1:
+    """The store refused the new address: the form is drawn again for another."""
+    record = state.order_support
+    if record is None or record.address_on_file is None:
+        return state
+    return remember_order(state, record.model_copy(update={"address_on_file": None}))
+
+
+def settle_order_change(
+    state: AgentStateV1, *, made: OrderChange | None = None, asked_only: bool = False
+) -> AgentStateV1:
+    """The held change is over - `made`, or its code given up. Made, the order as
+    read no longer holds (`stale`) and nothing may change until it is read
+    again, so `can` is emptied; which change it was is kept, so it is never
+    denied later. `asked_only`: the store was only asked for it, kept so it is
+    never told as done."""
+    record = state.order_support
+    if record is None:
+        return state
+    update: dict[str, object] = {"pending_change": None, "code_entered": None}
+    if made is not None:
+        others_made = tuple(c for c in record.changes_made if c is not made)
+        others_asked = tuple(c for c in record.asked_of_store if c is not made)
+        update.update(
+            stale=True,
+            can={},
+            address_on_file=None,
+            changes_made=others_made if asked_only else (*others_made, made),
+            asked_of_store=(*others_asked, made) if asked_only else others_asked,
+        )
+        if made is OrderChange.CHANGE_ADDRESS and record.address_on_file is not None:
+            update["address_sent"] = AddressSent(
+                text=address_line(record.address_on_file), made=not asked_only
+            )
+    return remember_order(state, record.model_copy(update=update))
+
+
+def note_signal(state: AgentStateV1, signal: ChatSignal) -> AgentStateV1:
+    """How they feel, noted in this chat - the newest kept. The same kind about
+    the same product said again this chat is noted once."""
+    if any(
+        (s.kind, s.product_id, s.what, s.about)
+        == (signal.kind, signal.product_id, signal.what, signal.about)
+        for s in state.signals
+    ):
+        return state
+    signals = (*state.signals, signal)[-MAX_CHAT_SIGNALS:]
+    return state.model_copy(update={"signals": signals})
 
 
 def set_goal(
@@ -405,13 +695,18 @@ def _customer(
 ) -> CustomerPreferenceState:
     if update is None:
         return current
-    return CustomerPreferenceState(
+    return _preferences(
+        current,
         semantic_preferences=apply_items(current.semantic_preferences, update.semantic_preferences),
-        measurements_by_type=current.measurements_by_type,
         room=update.room or current.room,
-        avoid_colours=current.avoid_colours,
-        avoid_styles=current.avoid_styles,
     )
+
+
+def _preferences(current: CustomerPreferenceState, **changed: object) -> CustomerPreferenceState:
+    """`current` with `changed`, built through the constructor so every
+    invariant is checked again - and every field not named is carried, so a
+    field added later is never dropped by a reducer that does not know it."""
+    return CustomerPreferenceState.model_validate({**dict(current), **changed})
 
 
 def _search(
@@ -542,10 +837,13 @@ def _room(
             else _merged_geometry(base.geometry, update.geometry)
         ),
         budget=None if update.clear_budget else (update.budget or base.budget),
+        # How many sit there belongs to the room it was given for, as its
+        # purpose does: another room asks it again (docs/room-one-form-plan.md).
         regular_seating_count=(
             None
             if update.clear_regular_seating_count
-            else (update.regular_seating_count or base.regular_seating_count)
+            else update.regular_seating_count
+            or (None if _another_room(base, update) else base.regular_seating_count)
         ),
         design_preferences=apply_items(base.design_preferences, update.design_preferences),
         layout=_merged_layout(base, update),
@@ -1167,6 +1465,16 @@ def remember_placements(state: AgentStateV1, placements: Sequence[Placement]) ->
     return state.model_copy(update={"room_project": room.model_copy(update={"placements": merged})})
 
 
+def record_seen(state: AgentStateV1, product_id: int) -> AgentStateV1:
+    """A product shown on its own card outside a list - a line of their order -
+    counted as seen, so it can be kept in focus like any card."""
+    interaction = state.product_interaction
+    seen = _newest((*interaction.seen_product_ids, product_id), MAX_SEEN)
+    return state.model_copy(
+        update={"product_interaction": interaction.model_copy(update={"seen_product_ids": seen})}
+    )
+
+
 def record_render(state: AgentStateV1, record: RenderRecord | None) -> AgentStateV1:
     """The newest room picture, kept for every agent to follow up on
     (`AgentStateV1.last_render`); it replaces the one before, and its pieces
@@ -1186,6 +1494,18 @@ def record_render(state: AgentStateV1, record: RenderRecord | None) -> AgentStat
             "product_interaction": interaction.model_copy(update={"seen_product_ids": seen}),
         }
     )
+
+
+def record_product_form(state: AgentStateV1, record: ProductFormRecord) -> AgentStateV1:
+    """The product form just shown, replacing the one before: what a tap on it
+    may name (docs/product-form-plan.md)."""
+    return state.model_copy(update={"product_form": record})
+
+
+def record_fit_form(state: AgentStateV1, record: FitFormRecord) -> AgentStateV1:
+    """The fit form just shown, replacing the one before: the product it checks
+    and the rooms a tap on it may name (docs/fit-form-plan.md)."""
+    return state.model_copy(update={"fit_form": record})
 
 
 def record_room_form(state: AgentStateV1, record: RoomFormRecord) -> AgentStateV1:

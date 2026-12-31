@@ -115,8 +115,7 @@ def _state(
             seating_min=LOCKED if capacity and capacity.min_capacity else None,
             seating_max=LOCKED if capacity and capacity.max_capacity else None,
             dimensions=tuple(
-                DimensionConstraintSemantics(role=d.role, strength=LOCKED)
-                for d in dimensions
+                DimensionConstraintSemantics(role=d.role, strength=LOCKED) for d in dimensions
             ),
             planar_dimension=PlanarDimensionSemantics(strength=LOCKED) if planar else None,
         ),
@@ -166,9 +165,7 @@ def test_a_price_set_replaces_the_bound(composer: SearchRefinementComposer) -> N
         composer.refine(
             _state(price=PriceConstraint(currency=SAR, max_amount=Decimal("5000"))),
             SearchRefinementDelta(
-                price=PriceRefinement(
-                    op=PriceRefinementOp.SET, max_amount="3000", currency=SAR
-                )
+                price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000", currency=SAR)
             ),
         )
     )
@@ -196,9 +193,7 @@ def test_an_explicit_currency_is_used(composer: SearchRefinementComposer) -> Non
         composer.refine(
             _state(),
             SearchRefinementDelta(
-                price=PriceRefinement(
-                    op=PriceRefinementOp.SET, max_amount="3000", currency="USD"
-                )
+                price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000", currency="USD")
             ),
         )
     )
@@ -210,7 +205,7 @@ def test_an_explicit_currency_is_used(composer: SearchRefinementComposer) -> Non
 def test_the_active_search_currency_is_inherited(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"Under 3000" after "SAR 5,000 max" is SAR."""
+    """ "Under 3000" after "SAR 5,000 max" is SAR."""
     result = _ok(
         composer.refine(
             _state(price=PriceConstraint(currency=SAR, max_amount=Decimal("5000"))),
@@ -230,9 +225,7 @@ def test_no_currency_anywhere_asks_rather_than_invents(
     """No retailer-currency mapping exists, so there is nothing to fall back on."""
     outcome = composer.refine(
         _state(),
-        SearchRefinementDelta(
-            price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000")
-        ),
+        SearchRefinementDelta(price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000")),
     )
 
     assert isinstance(outcome, CompositionNeedsClarification)
@@ -263,9 +256,7 @@ def test_an_unqualified_bound_is_locked(composer: SearchRefinementComposer) -> N
         composer.refine(
             _state(),
             SearchRefinementDelta(
-                price=PriceRefinement(
-                    op=PriceRefinementOp.SET, max_amount="3000", currency=SAR
-                )
+                price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="3000", currency=SAR)
             ),
         )
     )
@@ -299,9 +290,7 @@ def test_an_amount_that_is_not_a_number_is_a_defect(
     outcome = composer.refine(
         _state(),
         SearchRefinementDelta(
-            price=PriceRefinement(
-                op=PriceRefinementOp.SET, max_amount="lots", currency=SAR
-            )
+            price=PriceRefinement(op=PriceRefinementOp.SET, max_amount="lots", currency=SAR)
         ),
     )
 
@@ -338,9 +327,7 @@ def test_the_composer_computes_no_relative_price(
 ) -> None:
     from pathlib import Path
 
-    source = (
-        Path(__file__).parents[2] / "app/services/refinement_composer.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/services/refinement_composer.py").read_text()
 
     for forbidden in ("PriceRelation.", "percent", "hydrate", "get_by_ids"):
         assert forbidden not in source, forbidden
@@ -361,9 +348,7 @@ def test_a_capacity_set_replaces_it(composer: SearchRefinementComposer) -> None:
     result = _ok(
         composer.refine(
             _state(capacity=SeatingCapacityConstraint.exactly(3)),
-            SearchRefinementDelta(
-                seating_capacity=CapacityRefinement(op=SET, min_capacity=4)
-            ),
+            SearchRefinementDelta(seating_capacity=CapacityRefinement(op=SET, min_capacity=4)),
         )
     )
 
@@ -420,9 +405,7 @@ def test_a_dimension_clear_removes_it_and_its_strength(
     result = _ok(
         composer.refine(
             _state(dimensions=(_width(),)),
-            SearchRefinementDelta(
-                dimensions=(DimensionRefinement(op=CLEAR, role=WIDTH),)
-            ),
+            SearchRefinementDelta(dimensions=(DimensionRefinement(op=CLEAR, role=WIDTH),)),
         )
     )
 
@@ -433,7 +416,7 @@ def test_a_dimension_clear_removes_it_and_its_strength(
 def test_the_unit_is_inherited_from_the_same_role(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"around 220 cm wide" then "under 210" keeps centimetres."""
+    """ "around 220 cm wide" then "under 210" keeps centimetres."""
     result = _ok(
         composer.refine(
             _state(dimensions=(_width(),)),
@@ -555,9 +538,7 @@ def test_another_role_is_untouched_by_a_refinement(
     result = _ok(
         composer.refine(
             _state(dimensions=(_width(), depth)),
-            SearchRefinementDelta(
-                dimensions=(DimensionRefinement(op=CLEAR, role=WIDTH),)
-            ),
+            SearchRefinementDelta(dimensions=(DimensionRefinement(op=CLEAR, role=WIDTH),)),
         )
     )
 
@@ -603,9 +584,7 @@ def test_a_planar_unit_is_inherited_from_a_planar_pair(
         composer.refine(
             _rug(),
             SearchRefinementDelta(
-                planar_dimensions=PlanarRefinement(
-                    op=SET, first_value="160", second_value="230"
-                )
+                planar_dimensions=PlanarRefinement(op=SET, first_value="160", second_value="230")
             ),
         )
     )
@@ -624,9 +603,7 @@ def test_a_role_unit_cannot_seed_a_planar_pair(
         composer.refine(
             _state(subcategory="carpet", dimensions=(_width(),)),
             SearchRefinementDelta(
-                planar_dimensions=PlanarRefinement(
-                    op=SET, first_value="160", second_value="230"
-                )
+                planar_dimensions=PlanarRefinement(op=SET, first_value="160", second_value="230")
             ),
         )
     )
@@ -662,9 +639,7 @@ def test_a_planar_clear_removes_the_pair_and_its_strength(
     composer: SearchRefinementComposer,
 ) -> None:
     result = _ok(
-        composer.refine(
-            _rug(), SearchRefinementDelta(planar_dimensions=PlanarRefinement(op=CLEAR))
-        )
+        composer.refine(_rug(), SearchRefinementDelta(planar_dimensions=PlanarRefinement(op=CLEAR)))
     )
 
     assert result.candidate.request.planar_dimensions is None
@@ -736,7 +711,7 @@ def test_ordinary_wanting_becomes_a_preference_not_a_filter(
 def test_a_clear_removes_the_requirement_and_the_preference(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"I don't care about style" must leave no stale leaning behind."""
+    """ "I don't care about style" must leave no stale leaning behind."""
     state = _state(
         styles=("Modern",),
         preferences=(_preference(AttributeFamily.STYLE, "modern", "Modern"),),
@@ -783,7 +758,7 @@ def test_an_unapproved_canonical_value_is_refused_not_filtered(
 def test_a_requirement_without_a_canonical_value_is_refused(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"It must be warm neutral" names no approved colour.
+    """ "It must be warm neutral" names no approved colour.
 
     Not a defect in the model's output, and not a question either: no product
     can match it, so the search runs without it, their words rank the closest
@@ -809,7 +784,7 @@ def test_a_requirement_without_a_canonical_value_is_refused(
 def test_a_preference_keeps_an_out_of_vocabulary_value_verbatim(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"warm neutral" is preserved for ranking, not mapped onto Beige."""
+    """ "warm neutral" is preserved for ranking, not mapped onto Beige."""
     result = _ok(
         composer.refine(
             _state(),
@@ -894,9 +869,7 @@ def test_semantic_intent_can_be_set_cleared_or_preserved(
         composer.refine(
             state,
             SearchRefinementDelta(
-                semantic_intent=SemanticIntentRefinement(
-                    op=SemanticIntentOp.SET, value="sleek"
-                )
+                semantic_intent=SemanticIntentRefinement(op=SemanticIntentOp.SET, value="sleek")
             ),
         )
     )
@@ -941,9 +914,7 @@ def test_a_new_search_executes_on_m7_wording(
 
     result = composer.seed_new_task(
         resolved,
-        semantic_intent=SemanticIntentRefinement(
-            op=SemanticIntentOp.SET, value="cosy"
-        ),
+        semantic_intent=SemanticIntentRefinement(op=SemanticIntentOp.SET, value="cosy"),
     )
 
     assert result.resolved.semantic_text == "cosy modern sofa"
@@ -953,7 +924,7 @@ def test_a_new_search_executes_on_m7_wording(
 def test_a_durable_intent_is_never_concatenated_into_m7_wording(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"cosy" + "cosy modern sofa" would embed the word twice."""
+    """ "cosy" + "cosy modern sofa" would embed the word twice."""
     resolved = ResolvedSearch(
         request=ProductSearchRequest(commerce_category="seating"),
         semantic_text="cosy modern sofa",
@@ -1016,14 +987,10 @@ def test_sort_can_be_set_cleared_or_preserved(
     replaced = _ok(
         composer.refine(
             state,
-            SearchRefinementDelta(
-                sort=SortRefinement(op=SET, value=ProductSort.PRICE_ASC)
-            ),
+            SearchRefinementDelta(sort=SortRefinement(op=SET, value=ProductSort.PRICE_ASC)),
         )
     )
-    cleared = _ok(
-        composer.refine(state, SearchRefinementDelta(sort=SortRefinement(op=CLEAR)))
-    )
+    cleared = _ok(composer.refine(state, SearchRefinementDelta(sort=SortRefinement(op=CLEAR))))
 
     assert preserved.candidate.request.sort is ProductSort.PRICE_DESC
     assert replaced.candidate.request.sort is ProductSort.PRICE_ASC

@@ -146,6 +146,7 @@ class FakePipeline:
         self.ids, self.error = ids, error
         self.calls: list[Any] = []
         self.contexts: list[RetailerContext] = []
+        self.limits: list[int | None] = []
 
     async def execute(
         self,
@@ -155,17 +156,24 @@ class FakePipeline:
         dropped_constraints: Any = (),
         earlier_sizes_applied: bool = False,
         presentation_limit: int | None = None,
+        show_up_to: int | None = None,
         closest_sizes: bool = False,
     ) -> ProductSearchExecutionResult:
         self.closest_sizes = closest_sizes
         self.calls.append(resolved)
         self.contexts.append(context)
+        self.limits.append(show_up_to)
         if self.error is not None:
             raise self.error
+        limit = show_up_to if show_up_to is not None else presentation_limit
+        ids = self.ids if limit is None else self.ids[:limit]
+        return self._result(ids)
+
+    def _result(self, ids: tuple[int, ...]) -> ProductSearchExecutionResult:
         return ProductSearchExecutionResult(
-            presented_product_ids=self.ids,
+            presented_product_ids=ids,
             grounding=SearchExecutionGrounding(
-                outcome=SearchOutcome.RESULTS if self.ids else SearchOutcome.ZERO_RESULTS,
+                outcome=SearchOutcome.RESULTS if ids else SearchOutcome.ZERO_RESULTS,
                 products=tuple(
                     to_grounded_product(
                         _product(pid),
@@ -173,13 +181,13 @@ class FakePipeline:
                         presented_ordinal=n,
                         relaxation_depth=0,
                     )
-                    for n, pid in enumerate(self.ids, start=1)
+                    for n, pid in enumerate(ids, start=1)
                 ),
-                eligible_count=len(self.ids),
-                ranked_count=len(self.ids),
-                selected_count=len(self.ids),
-                presented_count=len(self.ids),
-                exact_candidate_count=len(self.ids),
+                eligible_count=len(ids),
+                ranked_count=len(ids),
+                selected_count=len(ids),
+                presented_count=len(ids),
+                exact_candidate_count=len(ids),
                 stop_reason=StopReason.EXACT_SUFFICIENT,
             ),
         )
@@ -217,7 +225,6 @@ class FakeCapabilities:
 
         return CatalogOverview(store_id=context.store_id, currency=self.currency)
 
-
     async def capabilities(self, context: Any) -> Any:
         self.calls.append(context)
         if self.error is not None:
@@ -246,6 +253,7 @@ def agent_services(
     references: FakeReferences | None = None,
     capabilities: FakeCapabilities | None = None,
     max_picks: int = 10,
+    in_threes: tuple[int, int] | None = None,
     **optional: Any,
 ) -> AgentServices:
     """Real deterministic services over faked catalog reads.
@@ -264,7 +272,10 @@ def agent_services(
             cast(Any, None), TAXONOMY, ATTRIBUTES, DIMENSIONS
         ),
         search=SearchRunner(
-            cast(Any, pipeline), SearchRefinementComposer(ATTRIBUTES, DIMENSIONS, None), None
+            cast(Any, pipeline),
+            SearchRefinementComposer(ATTRIBUTES, DIMENSIONS, None),
+            None,
+            in_threes=in_threes,
         ),
         hydration=cast(Any, hydration),
         references=cast(Any, references or FakeReferences()),

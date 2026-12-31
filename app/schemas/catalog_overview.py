@@ -34,6 +34,40 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class SideSpread(BaseModel):
+    """What one side of a kind's pieces measures in this store, in centimetres:
+    where its smallest few and its largest few lie (the 5th and 95th
+    percentile of real sizes, so one stray row moves neither). Counts and
+    ranges only - never one product's size."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    measured: int = Field(ge=1)
+    """How many pieces have this side listed in a recognised unit."""
+    low_cm: Decimal = Field(gt=0)
+    high_cm: Decimal = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.low_cm > self.high_cm:
+            raise ValueError("a side's low size cannot exceed its high size")
+        return self
+
+    @property
+    def spread_cm(self) -> Decimal:
+        return self.high_cm - self.low_cm
+
+
+class SizeSpread(BaseModel):
+    """A kind's two sides: on the floor (a piece's longer and shorter floor
+    side, CLAUDE.md 15.1) or, for a flat thing, its face."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    longer: SideSpread | None = None
+    shorter: SideSpread | None = None
+
+
 class SeatingSpread(BaseModel):
     """The range of confirmed seat counts within one seating type.
 
@@ -136,6 +170,13 @@ class SubcategoryShelf(BaseModel):
     materials: tuple[str, ...] = ()
     """The distinct main materials this type comes in, sorted, as stored - the
     materials an agent may offer for it. Empty where the store records none."""
+
+    floor_sizes: SizeSpread | None = None
+    """What this kind's pieces measure on the floor, side by side - the range
+    the product form's size boxes offer (docs/product-form-plan.md)."""
+    face_sizes: SizeSpread | None = None
+    """The same, read as a flat thing's two sides (a rug, art, a mirror): the
+    two largest of its three listed sizes."""
 
     long_and_shallow: bool = False
     """The shape rule holds for this kind in this store: its pieces are clearly

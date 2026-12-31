@@ -61,9 +61,7 @@ PLANNER = RelaxationPlanner(RelaxationSettings())
 def _constraint(
     kind: DimensionConstraintKind, role: DimensionRole = WIDTH, **v: str
 ) -> DimensionConstraint:
-    return DimensionConstraint(
-        role=role, kind=kind, **{k: Decimal(x) for k, x in v.items()}
-    )
+    return DimensionConstraint(role=role, kind=kind, **{k: Decimal(x) for k, x in v.items()})
 
 
 def _resolved(
@@ -180,9 +178,7 @@ def test_a_non_relaxable_subcategory_produces_no_dimension_steps() -> None:
 def test_a_non_relaxable_role_on_a_relaxable_subcategory_produces_no_steps(
     role: DimensionRole,
 ) -> None:
-    steps = PLANNER.plan(
-        _resolved((_constraint(MAX, role, max_cm="95"), PREFERRED))
-    )
+    steps = PLANNER.plan(_resolved((_constraint(MAX, role, max_cm="95"), PREFERRED)))
 
     assert _dimension_changes(steps) == []
 
@@ -229,9 +225,7 @@ def test_approximate_is_offered_before_preferred() -> None:
         )
     )
 
-    fields = [
-        change.field for step in steps for change in step.changes
-    ]
+    fields = [change.field for step in steps for change in step.changes]
     first_dimension = fields.index(RelaxableField.DIMENSION)
     assert fields[0] is RelaxableField.PRICE_MAX
     assert first_dimension > 0, "the approximate price widens before the preferred width"
@@ -271,9 +265,7 @@ def test_a_minimum_only_drops() -> None:
 
 
 def test_a_range_expands_each_side_from_its_own_bound() -> None:
-    steps = PLANNER.plan(
-        _resolved((_constraint(RANGE, min_cm="180", max_cm="220"), APPROXIMATE))
-    )
+    steps = PLANNER.plan(_resolved((_constraint(RANGE, min_cm="180", max_cm="220"), APPROXIMATE)))
 
     assert _applied(steps) == [
         (Decimal("171"), Decimal("231")),
@@ -362,8 +354,11 @@ def test_every_other_kind_keeps_its_kind_when_widened(
 
 def test_the_customers_units_survive_widening() -> None:
     original = DimensionConstraint(
-        role=WIDTH, kind=MAX, max_cm=Decimal("213.36"),
-        source_value="7", source_unit="ft",
+        role=WIDTH,
+        kind=MAX,
+        max_cm=Decimal("213.36"),
+        source_value="7",
+        source_unit="ft",
     )
     steps = PLANNER.plan(_resolved((original, APPROXIMATE)))
 
@@ -376,7 +371,7 @@ def test_the_customers_units_survive_widening() -> None:
 
 
 def test_only_the_soft_measurement_moves() -> None:
-    """"around 220 wide but it must be under 100 deep"."""
+    """ "around 220 wide but it must be under 100 deep"."""
     width = _constraint(TARGET, WIDTH, target_cm="220")
     depth = _constraint(MAX, DEPTH, max_cm="100")
     steps = PLANNER.plan(_resolved((width, APPROXIMATE), (depth, LOCKED)))
@@ -426,40 +421,60 @@ def test_a_generic_change_may_not_claim_to_be_a_dimension() -> None:
 def test_a_dimension_change_must_match_its_kind() -> None:
     with pytest.raises(ValidationError):
         DimensionRelaxationChange(
-            role=WIDTH, kind=MAX, strength=APPROXIMATE, stage=1,
-            original_target_cm=Decimal("220"), applied_max_cm=Decimal("231"),
+            role=WIDTH,
+            kind=MAX,
+            strength=APPROXIMATE,
+            stage=1,
+            original_target_cm=Decimal("220"),
+            applied_max_cm=Decimal("231"),
         )
 
 
 def test_a_ceiling_may_not_be_recorded_as_moving_inward() -> None:
     with pytest.raises(ValidationError):
         DimensionRelaxationChange(
-            role=WIDTH, kind=MAX, strength=APPROXIMATE, stage=1,
-            original_max_cm=Decimal("220"), applied_max_cm=Decimal("210"),
+            role=WIDTH,
+            kind=MAX,
+            strength=APPROXIMATE,
+            stage=1,
+            original_max_cm=Decimal("220"),
+            applied_max_cm=Decimal("210"),
         )
 
 
 def test_a_floor_may_not_be_recorded_as_moving_inward() -> None:
     with pytest.raises(ValidationError):
         DimensionRelaxationChange(
-            role=WIDTH, kind=MIN, strength=APPROXIMATE, stage=1,
-            original_min_cm=Decimal("180"), applied_min_cm=Decimal("190"),
+            role=WIDTH,
+            kind=MIN,
+            strength=APPROXIMATE,
+            stage=1,
+            original_min_cm=Decimal("180"),
+            applied_min_cm=Decimal("190"),
         )
 
 
 def test_an_asymmetric_target_band_is_rejected() -> None:
     with pytest.raises(ValidationError):
         DimensionRelaxationChange(
-            role=WIDTH, kind=TARGET, strength=APPROXIMATE, stage=1,
+            role=WIDTH,
+            kind=TARGET,
+            strength=APPROXIMATE,
+            stage=1,
             original_target_cm=Decimal("220"),
-            applied_min_cm=Decimal("209"), applied_max_cm=Decimal("240"),
+            applied_min_cm=Decimal("209"),
+            applied_max_cm=Decimal("240"),
         )
 
 
 def test_a_dimension_change_carries_its_field_without_being_told() -> None:
     change = DimensionRelaxationChange(
-        role=WIDTH, kind=MAX, strength=PREFERRED, stage=2,
-        original_max_cm=Decimal("220"), applied_max_cm=Decimal("242"),
+        role=WIDTH,
+        kind=MAX,
+        strength=PREFERRED,
+        stage=2,
+        original_max_cm=Decimal("220"),
+        applied_max_cm=Decimal("242"),
     )
 
     assert change.field is RelaxableField.DIMENSION
@@ -470,8 +485,12 @@ def test_a_stage_is_never_zero() -> None:
     """Stage 0 is the exact search, which is not a relaxation."""
     with pytest.raises(ValidationError):
         DimensionRelaxationChange(
-            role=WIDTH, kind=MAX, strength=APPROXIMATE, stage=0,
-            original_max_cm=Decimal("220"), applied_max_cm=Decimal("231"),
+            role=WIDTH,
+            kind=MAX,
+            strength=APPROXIMATE,
+            stage=0,
+            original_max_cm=Decimal("220"),
+            applied_max_cm=Decimal("231"),
         )
 
 
@@ -479,9 +498,7 @@ def test_a_stage_is_never_zero() -> None:
 
 
 def test_the_stages_come_from_settings() -> None:
-    planner = RelaxationPlanner(
-        RelaxationSettings(dimension_steps=(Decimal("0.02"),))
-    )
+    planner = RelaxationPlanner(RelaxationSettings(dimension_steps=(Decimal("0.02"),)))
     steps = planner.plan(_resolved((_constraint(MAX, max_cm="200"), APPROXIMATE)))
 
     assert _applied(steps) == [(None, Decimal("204"))]

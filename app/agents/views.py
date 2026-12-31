@@ -10,29 +10,53 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agents.context import ToolContext
-from app.agents.facts import brief_product, cart_brief, next_size_facts, plain
+from app.agents.facts import (
+    brief_product,
+    cart_brief,
+    in_their_cart,
+    next_size_facts,
+    place_on_list,
+    plain,
+)
 from app.agents.figures import figure_table, shown
+from app.agents.operations.rooms import open_room_options
+from app.agents.operations.search import SearchRunner
 from app.agents.services import AgentServices
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_brief import (
+    AboutThemBrief,
     BriefProduct,
     Budget,
     DesignerPlanBrief,
     FinishedRoomBrief,
+    FloorPlanBrief,
     GoalBrief,
     GoalMember,
+    KindsGridBrief,
+    KnownFromBefore,
+    NoteBrief,
+    OrderBrief,
+    OrderChangeBrief,
+    OrderLineBrief,
+    OrderRefundBrief,
+    OrderShipmentBrief,
     OverBudgetOffer,
     PendingBrief,
     PhotoBrief,
     PictureBrief,
     PlannedKindBrief,
+    PlanRoomBrief,
+    RememberedBudget,
+    RememberedKindBudgetBrief,
+    RememberedRoomBrief,
     RoomBrief,
     RoomInDoubt,
     RoomsInDoubt,
@@ -43,6 +67,8 @@ from app.schemas.agent_brief import (
     SeatingOption,
     SeatingPiece,
     SessionBrief,
+    SignalBrief,
+    SignalsBrief,
     SizeBrief,
     SizePair,
     TasteBrief,
@@ -52,6 +78,7 @@ from app.schemas.agent_state import (
     SEEN_NAMED,
     AgentStateV1,
     OfferedCombination,
+    RememberedRoom,
     RenderRecord,
     SeatingOfferState,
 )
@@ -63,11 +90,13 @@ from app.schemas.conversation import (
 )
 from app.schemas.discovery import DimensionConstraint, PlanarDimensionConstraint, ProductSort
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import KNOWN_CHANGES, in_short
 from app.schemas.product import ProductCandidate
 from app.schemas.query import SemanticPreference
 from app.schemas.visualization import RenderSource
-from app.services.cross_sell import live_plan
+from app.services.cross_sell import kinds_already_offered, live_plan
 from app.services.fit import knows_room_size
+from app.services.floor_plan import area_m2
 from app.services.goal_progress import goal_progress
 from app.services.room_cart import picks_for_design, room_names, room_words
 from app.taxonomy.attributes import AttributeFamily
@@ -80,6 +109,24 @@ async def turn_view(
 ) -> dict[str, Any]:
     """The session brief as the agents read it this turn."""
     return (await session_brief(services, state, context)).context()
+
+
+def _cards_shown_first(state: AgentStateV1, services: AgentServices) -> int | None:
+    """How many of the cards on screen show first: only while the list on
+    screen is a chat search's that shows a few at a time and holds more."""
+    search = state.active_search
+    interaction = state.product_interaction
+    runner: SearchRunner | None = getattr(services, "search", None)
+    shown_first = runner.shown_first if runner is not None else None
+    if (
+        shown_first is None
+        or search is None
+        or not search.in_threes
+        or interaction.presented_search_revision != search.revision
+        or len(interaction.presented_product_ids) <= shown_first
+    ):
+        return None
+    return shown_first
 
 
 async def session_brief(
@@ -105,6 +152,12 @@ async def session_brief(
                 *(pid for goal in state.goals for pid in goal.members),
                 *((held.chosen_product_id,) if held is not None else ()),
                 *(
+                    (state.active_search.kinds_for,)
+                    if state.active_search is not None and state.active_search.kinds_for
+                    else ()
+                ),
+                *(s.product_id for s in state.signals if s.product_id is not None),
+                *(
                     piece.product_id
                     for piece in (state.last_render.pieces if state.last_render else ())
                 ),
@@ -121,9 +174,13 @@ async def session_brief(
 
     arabic = context.language is ReplyLanguage.AR
 
+    cart_holds = in_their_cart(state)
+
     def numbered(ids: Sequence[int]) -> tuple[BriefProduct, ...]:
+        # Each product the cart holds says so, wherever it is listed: never
+        # offered to be added again (2026-12-30).
         return tuple(
-            brief_product(by_id[pid], n, arabic=arabic)
+            brief_product(by_id[pid], n, arabic=arabic, in_cart=cart_holds.get(pid))
             for n, pid in enumerate(ids, start=1)
             if pid in by_id
         )
@@ -134,7 +191,7 @@ async def session_brief(
     # The one currency the store prices in: an amount said without one is in
     # it. None when it prices in several.
     currency = overview.currency if overview is not None else None
-    can_design, cannot_design = _rooms_store_can_design(services, overview)
+    can_design, cannot_design = rooms_store_can_design(services, overview)
     room_plan: dict[str, Any] | None = None
     if state.room_project is not None and state.room_project.bundle_items:
         try:
@@ -150,8 +207,19 @@ async def session_brief(
         rooms_store_cannot_design=cannot_design or None,
         catalog_unavailable=unavailable or None,
         cards_on_screen=numbered(interaction.presented_product_ids),
+        cards_shown_first=_cards_shown_first(state, services),
+        grid_of_kinds=_grid_of_kinds(state, by_id),
         comparison_columns=numbered(interaction.compared_product_ids) or None,
-        in_focus=(brief_product(by_id[focused], None, arabic=arabic) if focused in by_id else None),
+        in_focus=(
+            brief_product(
+                by_id[focused],
+                place_on_list(state, focused),
+                arabic=arabic,
+                in_cart=cart_holds.get(focused),
+            )
+            if focused in by_id
+            else None
+        ),
         cart=cart_brief(products, state, room_names(state, ReplyLanguage.EN), arabic=arabic),
         budgets=_budgets(state) or None,
         search=_search(state),
@@ -166,14 +234,30 @@ async def session_brief(
         seen_before=numbered(interaction.seen_product_ids[-SEEN_NAMED:]) or None,
         picture_on_screen=_picture(state.last_render, numbered),
         photo_on_record=_photo(state, context.photo_sent_now),
+        floor_plan=_floor_plan(state, services, context.floor_plan_sent_now),
         taste=_taste(state),
+        signals=_signals(state, by_id, arabic=arabic),
+        about_them=_about_them(state),
+        known_from_before=_from_before(state),
         designer_plan=_designer_plan(state, by_id),
         saved_sizes=_saved_sizes(state) or None,
+        shopper_identity=context.shopper_identity,
+        orders_on_record=(
+            tuple(o.number for o in state.order_support.orders_listed)
+            if state.order_support is not None and state.order_support.orders_listed
+            else None
+        ),
+        orders_in_short=(
+            (in_short(state.order_support.orders_listed) or None)
+            if state.order_support is not None
+            else None
+        ),
+        order=order_brief(state),
         pending=_pending(state, by_id, room_plan),
     )
 
 
-def _rooms_store_can_design(
+def rooms_store_can_design(
     services: AgentServices, overview: CatalogOverview | None
 ) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
     """Which reviewed rooms this store can furnish - every must-have stocked -
@@ -216,6 +300,37 @@ def _photo(state: AgentStateV1, sent_now: bool) -> PhotoBrief | None:
         pieces_found=(
             tuple(f"{n}: {piece}" for n, piece in enumerate(photo.pieces, start=1)) or None
         ),
+    )
+
+
+def _floor_plan(
+    state: AgentStateV1, services: AgentServices, sent_now: bool
+) -> FloorPlanBrief | None:
+    """The chat's floor plan as the agents know it: its rooms, never the picture."""
+    plan = state.floor_plan
+    if plan is None:
+        return None
+    areas = [area_m2(room) for room in plan.rooms]
+    measured = [area for area in areas if area is not None]
+    unmeasured = len(areas) - len(measured)
+    return FloorPlanBrief(
+        sent_now=sent_now,
+        rooms=tuple(
+            PlanRoomBrief(
+                number=room.number,
+                label=room.name,
+                length_cm=_money(room.length_cm),
+                width_cm=_money(room.width_cm),
+                area_m2=_money(area),
+                doors_on=tuple(side.value for side in room.doors) or None,
+                windows_on=tuple(side.value for side in room.windows) or None,
+                in_use=True if room.number == plan.room_in_use else None,
+            )
+            for room, area in zip(plan.rooms, areas, strict=True)
+        ),
+        rooms_area_m2=_money(sum(measured, Decimal(0))) if measured else None,
+        rooms_without_size=unmeasured or None,
+        can_look=getattr(services, "floor_plans", None) is not None,
     )
 
 
@@ -290,6 +405,27 @@ def _designer_plan(
     )
 
 
+def _grid_of_kinds(
+    state: AgentStateV1, by_id: Mapping[int, ProductCandidate]
+) -> KindsGridBrief | None:
+    """The grid of kinds on screen, and the piece it goes with (known issue 46)."""
+    search = state.active_search
+    if search is None or search.kinds_for is None:
+        return None
+    if not kinds_already_offered(state, search.kinds_for):
+        return None
+    anchor = by_id.get(search.kinds_for)
+    if anchor is None:
+        return None
+    picks = state.product_interaction.selected_product_ids
+    return KindsGridBrief(
+        beside=anchor.name_english,
+        beside_in_cart=picks.index(anchor.product_id) + 1 if anchor.product_id in picks else None,
+        kinds_shown=search.kinds_shown,
+        offered_before=search.kinds_passed_over or None,
+    )
+
+
 def _seating_products(offer: SeatingOfferState | None) -> tuple[int, ...]:
     if offer is None:
         return ()
@@ -328,6 +464,17 @@ def _budgets(state: AgentStateV1) -> tuple[Budget, ...]:
                 at_most=_money(room.budget.max_amount),
             )
         )
+    for saved in state.customer_preferences.measurements_by_type:
+        if saved.price is not None:
+            found.append(
+                Budget(
+                    applies_to="kind",
+                    kind=customer_words(saved.commerce_subcategory),
+                    currency=saved.price.currency,
+                    at_least=_money(saved.price.min_amount),
+                    at_most=_money(saved.price.max_amount),
+                )
+            )
     seating = state.seating_offer
     if seating is not None and seating.budget_amount is not None and seating.currency:
         found.append(
@@ -538,11 +685,122 @@ def _taste(state: AgentStateV1) -> TasteBrief | None:
     taste = TasteBrief(
         colours=_preferred(said.semantic_preferences, AttributeFamily.COLOR) or None,
         styles=_preferred(said.semantic_preferences, AttributeFamily.STYLE) or None,
+        materials=_preferred(said.semantic_preferences, AttributeFamily.MATERIAL) or None,
         avoid_colours=said.avoid_colours or None,
         avoid_styles=said.avoid_styles or None,
+        avoid_materials=said.avoid_materials or None,
         shopping_for_room=said.room,
     )
     return taste if taste.model_dump(exclude_none=True) else None
+
+
+def _signals(
+    state: AgentStateV1, by_id: Mapping[int, ProductCandidate], *, arabic: bool = False
+) -> SignalsBrief | None:
+    """What they said about how they feel. Going in circles is counted for
+    phase 2 only: no agent is told."""
+    said = [s for s in state.signals if s.source == "said"]
+    if not said:
+        return None
+    return SignalsBrief(
+        noted=tuple(
+            SignalBrief(
+                kind=s.kind,
+                about=s.about,
+                what=s.what,
+                product=(
+                    _named(by_id[s.product_id], arabic=arabic)
+                    if s.product_id is not None and s.product_id in by_id
+                    else None
+                ),
+            )
+            for s in said
+        )
+    )
+
+
+def _named(product: ProductCandidate, *, arabic: bool) -> str:
+    """A product by the name on the customer's card: in Arabic, the store's
+    Arabic name where it gives one (CLAUDE.md 25)."""
+    return (product.name_arabic if arabic and product.name_arabic else None) or (
+        product.name_english
+    )
+
+
+def _about_them(state: AgentStateV1) -> AboutThemBrief | None:
+    said = state.customer_preferences
+    if not (said.notes or said.first_name):
+        return None
+    return AboutThemBrief(
+        first_name=said.first_name,
+        notes=tuple(NoteBrief(topic=n.topic, said=n.words) for n in said.notes) or None,
+    )
+
+
+def _from_before(state: AgentStateV1) -> KnownFromBefore | None:
+    """That they chatted here before, and the rooms they told us of. Their
+    taste, sizes and notes from before are this chat's own now - in taste,
+    saved_sizes and about_them, as they stand after anything since forgotten."""
+    record = state.from_before
+    if record is None or record.remembers_nothing:
+        return None
+    picks = state.product_interaction.selected_product_ids
+    return KnownFromBefore(
+        rooms=tuple(_remembered_room(room, picks) for room in record.rooms) or None,
+        budgets=tuple(
+            RememberedKindBudgetBrief(
+                kind=customer_words(b.kind),
+                currency=b.budget.currency,
+                at_least=_money(b.budget.min_amount),
+                at_most=_money(b.budget.max_amount),
+            )
+            for b in record.budgets
+        )
+        or None,
+        just_signed_in=True if state.welcome_back else None,
+    )
+
+
+def _remembered_room(room: RememberedRoom, picks: tuple[int, ...]) -> RememberedRoomBrief:
+    measurements = room.geometry.measurements if room.geometry is not None else ()
+    budget = room.budget
+    return RememberedRoomBrief(
+        room=room.room,
+        kind=room.room_kind,
+        size=tuple(
+            RoomSizeBrief(measures=m.role, cm=plain(m.centimetres), label=m.label)
+            for m in measurements
+        )
+        or None,
+        size_declined=room.size_declined or None,
+        walls=tuple(
+            WallBrief(
+                wall=w.wall,
+                cm=plain(w.length_cm) if w.length_cm is not None else None,
+                has=tuple(str(f) for f in w.features) or None,
+                note=w.note,
+            )
+            for w in room.layout
+        )
+        or None,
+        budget=(
+            RememberedBudget(
+                currency=budget.currency,
+                at_least=_money(budget.min_amount),
+                at_most=_money(budget.max_amount),
+            )
+            if budget is not None
+            else None
+        ),
+        head_count=room.head_count,
+        purpose=room.purpose,
+        already_own=tuple(customer_words(k) for k in room.already_own) or None,
+        palette=(*room.palette, *room.palette_styles) or None,
+        designed_pieces=len(room.design) or None,
+        cart_picks=tuple(n for n, pid in enumerate(picks, start=1) if pid in room.design) or None,
+        in_cart=room.in_cart or None,
+        finished=room.finished or None,
+    )
 
 
 def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
@@ -553,6 +811,84 @@ def _saved_sizes(state: AgentStateV1) -> tuple[SavedSizes, ...]:
             size_pair=_pair(saved.planar_dimensions),
         )
         for saved in state.customer_preferences.measurements_by_type
+        if saved.has_sizes
+    )
+
+
+TRACKING_HIDDEN = (
+    "this store shows an order's status, parcels and tracking only to shoppers signed in to the "
+    "store, and they are a guest: say so, and that signing in to the store shows where it is. "
+    "Never guess or state a status. Changes and questions to the store go on as usual"
+)
+
+TRACKING_HIDDEN_VERIFY = (
+    "this store shows an order's status, parcels and tracking only to shoppers who verify the "
+    "email or phone the order was placed with, and they have not: say so, and that verifying it "
+    "with the card beneath your reply shows where it is. Shoppers cannot sign in to this store: "
+    "never name signing in. Never guess or state a status"
+)
+
+
+def hidden_tracking(store_sign_in: bool) -> str:
+    """What to tell a shopper an order's status is held back from: sign in to
+    the store, or where it has no sign-in (Odoo), verify the order's email or phone."""
+    return TRACKING_HIDDEN if store_sign_in else TRACKING_HIDDEN_VERIFY
+
+
+VIEW_ONLY_NEXT = (
+    "call change_order (cancel, change_address, edit, return) or ask_store_about_order for it now: "
+    "that draws the buttons to sign in or verify. It is possible once they do - never say it is "
+    "not available, and never send them to contact_store for it"
+)
+
+
+def order_brief(state: AgentStateV1) -> OrderBrief | None:
+    """The order this chat is about, as read - never the contact it was proved
+    with. `still_sold_here` is answered when the order is looked up."""
+    record = state.order_support
+    if record is None or record.order is None:
+        return None
+    order = record.order
+    possible = record.changes_possible
+    return OrderBrief(
+        number=order.number,
+        placed_at=order.placed_at,
+        status=order.status,
+        payment_status=order.payment_status,
+        total=order.total,
+        currency=order.currency,
+        lines=tuple(
+            OrderLineBrief(
+                position=n,
+                name=item.title,
+                variant=item.variant,
+                quantity=item.quantity,
+                warranty_until=item.warranty_until,
+                still_sold_here=item.available,
+            )
+            for n, item in enumerate(order.items, start=1)
+        ),
+        shipments=tuple(
+            OrderShipmentBrief(**s.model_dump(exclude_none=True)) for s in order.shipments
+        ),
+        refunds=tuple(OrderRefundBrief(**r.model_dump(exclude_none=True)) for r in order.refunds),
+        view_only=record.view_only,
+        if_they_want_more_than_to_read_it=VIEW_ONLY_NEXT if record.view_only else None,
+        status_and_tracking=hidden_tracking(record.store_sign_in)
+        if record.tracking_hidden
+        else None,
+        changes_possible_here=None if record.view_only else possible,
+        change_needs_code=not record.proved and not record.view_only,
+        address_on_file=record.address_on_file is not None,
+        reply_contact_on_file=record.reply_on_file.channel if record.reply_on_file else None,
+        only_the_store_can=() if record.view_only else tuple(sorted(KNOWN_CHANGES - set(possible))),
+        requests_to_the_store=None if record.view_only else record.support,
+        changed_since_read=record.stale,
+        changes_made_in_this_chat=tuple(str(c) for c in record.changes_made),
+        only_asked_the_store_for=tuple(str(c) for c in record.asked_of_store),
+        new_address_on_the_card=record.address_sent is not None,
+        delivery_address_on_the_card=record.delivery_address is not None and not record.stale,
+        delivery_address_needs_their_own_contact=not record.proved,
     )
 
 
@@ -595,11 +931,23 @@ def _pending(
             currency=held.room_currency or (product.price_unit if product is not None else None),
             stage=str(held.stage),
         )
-    swap = state.room_swap
+    change = state.order_support.pending_change if state.order_support is not None else None
     pending = PendingBrief(
         seating=seating,
         over_budget_offer=over_budget,
-        options_on_screen_for_room_piece=swap.bundle_ordinal if swap is not None else None,
+        options_on_screen_for_room_piece=open_room_options(state),
+        order_change=(
+            OrderChangeBrief(
+                change=str(change.change),
+                code_sent_to=change.sent_to,
+                code_entered=state.order_support is not None
+                and state.order_support.code_entered is not None,
+                expires_at=change.expires_at.isoformat() if change.expires_at else None,
+                code_expired=change.expired(datetime.now(UTC)),
+            )
+            if change is not None
+            else None
+        ),
     )
     return pending if pending.model_dump(exclude_none=True) else None
 

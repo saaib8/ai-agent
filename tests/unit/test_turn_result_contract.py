@@ -41,25 +41,7 @@ def _decision() -> CustomerAgentDecision:
 # ── CustomerTurnResult ──────────────────────────────────────────────────────
 
 
-
-
-
-
-
-
-
-
-
-
 # ── TurnGrounding additions ─────────────────────────────────────────────────
-
-
-
-
-
-
-
-
 
 
 # ── DeterministicClarification ──────────────────────────────────────────────

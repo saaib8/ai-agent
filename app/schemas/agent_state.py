@@ -21,6 +21,7 @@ on every transition rather than trusted to hold.
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -53,10 +54,15 @@ from app.schemas.discovery import (
     ProductSearchRequest,
     SeatingCapacityConstraint,
 )
+from app.schemas.fit_form import FitFormRecord
+from app.schemas.floor_plan import FloorPlanState
 from app.schemas.geometry import MAX_WALL_NOTES, RoomGeometry, WallNote
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import OrderSupportState
+from app.schemas.product_form import ProductFormRecord
 from app.schemas.query import (
     ConstraintSemantics,
+    ConstraintStrength,
     DimensionConstraintSemantics,
     PlanarDimensionSemantics,
     RankingLean,
@@ -111,16 +117,18 @@ def _no_duplicates(values: tuple[int, ...], field: str) -> tuple[int, ...]:
 
 
 class SavedMeasurements(BaseModel):
-    """The sizes a customer gave for one product type.
+    """The sizes and the budget a customer gave for one product type.
 
     A measurement belongs to the kind of product it was said about: 60 cm for a
     side table says nothing about a coffee table, and 220 cm for a sofa nothing
-    about an armchair. So a change of product type leaves the old type's sizes
-    here, and coming back to that type brings them back.
+    about an armchair. A budget too: 4,000 for a sofa says nothing about a rug.
+    So a change of product type leaves the old type's sizes and budget here, and
+    coming back to that type brings them back - each only where the new search
+    states none of its own.
 
     Kept exactly as the search executed them - constraints beside the strength
-    each was stated with - so a restored size is the same requirement, not a
-    re-reading of it.
+    each was stated with - so a restored size or budget is the same
+    requirement, not a re-reading of it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -130,6 +138,14 @@ class SavedMeasurements(BaseModel):
     dimension_semantics: tuple[DimensionConstraintSemantics, ...] = ()
     planar_dimensions: PlanarDimensionConstraint | None = None
     planar_semantics: PlanarDimensionSemantics | None = None
+    price: PriceConstraint | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Their budget for this kind, in the store's currency."""
+    price_min_strength: ConstraintStrength | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    price_max_strength: ConstraintStrength | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def _sizes_and_strengths_correspond(self) -> Self:
@@ -139,9 +155,37 @@ class SavedMeasurements(BaseModel):
             raise ValueError("every saved dimension needs exactly one recorded strength")
         if (self.planar_dimensions is None) != (self.planar_semantics is None):
             raise ValueError("a saved planar pair and its strength travel together")
-        if not self.dimensions and self.planar_dimensions is None:
-            raise ValueError("saved measurements must hold at least one size")
+        if not self.dimensions and self.planar_dimensions is None and self.price is None:
+            raise ValueError("saved measurements must hold at least one size or a budget")
         return self
+
+    @property
+    def has_sizes(self) -> bool:
+        return bool(self.dimensions) or self.planar_dimensions is not None
+
+
+NoteTopic = Literal["household", "home", "practical", "likes", "delivery"]
+"""What a note about them is about: who lives there (kids, pets, an elderly
+parent), the home itself (rented, no drilling, a small lift), practical needs
+(no assembly, higher seats), likes beyond colour and style, and the city they
+want delivery to."""
+
+MAX_NOTES = 10
+MAX_NOTE_CHARS = 120
+MAX_FIRST_NAME_CHARS = 40
+
+
+class ShopperNote(BaseModel):
+    """One thing they told us about their home or life, in a few of their own
+    words - it guides what the agents choose and say, and filters nothing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    topic: NoteTopic
+    words: str = Field(min_length=1, max_length=MAX_NOTE_CHARS)
+
+    def key(self) -> tuple[str, str]:
+        return (self.topic, " ".join(self.words.casefold().split()))
 
 
 class CustomerPreferenceState(BaseModel):
@@ -151,9 +195,9 @@ class CustomerPreferenceState(BaseModel):
     state would be indistinguishable from something they told us.
 
     No global budget: a budget belongs to the task that has one, so there is
-    exactly one per scope rather than three that can disagree. No material
-    preference in V1 either - nothing can filter on it, so representing it
-    would promise something the catalog cannot keep.
+    exactly one per scope rather than three that can disagree. A material they
+    like is a preference like a colour (family `material`), and one they would
+    rather avoid is pushed down - neither filters (CLAUDE.md 5).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -175,9 +219,20 @@ class CustomerPreferenceState(BaseModel):
 
     avoid_colours: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     avoid_styles: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    avoid_materials: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     """What they said they would rather avoid, in answer to a taste question:
     pushed down in every later search, never hidden. Written only by the
     application from a tapped or typed answer."""
+
+    notes: tuple[ShopperNote, ...] = Field(
+        default=(), max_length=MAX_NOTES, exclude_if=lambda v: not v
+    )
+    """What they told us about their home and life (`note_about_them`),
+    oldest first. Guides, never filters."""
+    first_name: str | None = Field(
+        default=None, min_length=1, max_length=MAX_FIRST_NAME_CHARS, exclude_if=lambda v: v is None
+    )
+    """Their first name, as they gave it - to greet them, nothing else."""
 
     @field_validator("measurements_by_type")
     @classmethod
@@ -233,11 +288,28 @@ class ActiveSearchState(BaseModel):
     """The customer's own words for this search, kept so "show me more" ranks
     the next page the same way. A new search replaces them."""
 
+    in_threes: bool = Field(default=False, exclude_if=lambda v: not v)
+    """A product search in the chat (Sara's `search_products`): it finds more
+    and the screen shows them a few at a time, Show more revealing the rest -
+    its pages alike (docs/show-more-plan.md). Every other list shows all it
+    finds at once."""
+
     one_per_kind: bool = Field(default=False, exclude_if=lambda v: not v)
     """The list on screen is a grid of one product per kind (what goes with a
     pick), not this search's page: nothing pages from it, so a later search for
     one of its kinds - tapped or typed - starts whole, its card's product
     included, since a card there cannot be bought from the grid itself."""
+
+    kinds_for: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    """With one_per_kind: the piece the grid of kinds goes with."""
+
+    kinds_shown: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """With one_per_kind: the kinds the grid shows, in its order."""
+
+    kinds_passed_over: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """Kinds earlier grids for the same piece showed before this one: a grid
+    asked for again beside that piece - "I don't like these" - leaves out every
+    kind already offered, so each grid brings new ones (known issue 46)."""
 
     ordered_by_pick: bool = False
     """The cards were chosen to go with a pick - the designer's kind, or a
@@ -257,6 +329,11 @@ class ActiveSearchState(BaseModel):
     lean: RankingLean | None = Field(default=None, exclude_if=lambda v: v is None)
     """A designer's direction for a suggested piece - see `RankingLean`. Kept
     through paging and refinements, so "show me more" leans the same way."""
+
+    without_taste: bool = Field(default=False, exclude_if=lambda v: not v)
+    """They asked to set their usual taste aside for this search ("for this
+    one, ignore my taste"): neither what they said they like or avoid nor the
+    look of what they liked orders it or its pages. Their taste stays saved."""
 
     revision: int = Field(ge=0)
     """Identifier of the most recently committed search result set.
@@ -504,18 +581,22 @@ class ProductInteractionState(BaseModel):
         """
         if self.focused_product_id is None:
             return self
-        known = (
-            set(self.presented_product_ids)
-            | set(self.selected_product_ids)
-            | set(self.compared_product_ids)
-            | {product_id for entry in self.earlier_lists for product_id in entry.product_ids}
-            # Found again from what they turned down or saw before.
-            | set(self.turned_down_product_ids)
-            | set(self.seen_product_ids)
-        )
-        if self.focused_product_id not in known:
+        if not self.knows(self.focused_product_id):
             raise ValueError("focused_product_id must be a presented or selected product")
         return self
+
+    def knows(self, product_id: int) -> bool:
+        """Whether the customer has met this product here, so it may be the
+        one in focus."""
+        return (
+            product_id in self.presented_product_ids
+            or product_id in self.selected_product_ids
+            or product_id in self.compared_product_ids
+            or any(product_id in entry.product_ids for entry in self.earlier_lists)
+            # Found again from what they turned down or saw before.
+            or product_id in self.turned_down_product_ids
+            or product_id in self.seen_product_ids
+        )
 
 
 class BundleItemStatus(StrEnum):
@@ -1204,6 +1285,199 @@ class RenderRecord(BaseModel):
     width_m: float | None = Field(default=None, gt=0)
 
 
+SignalKind = Literal[
+    "price_too_high",
+    "product_objection",
+    "unsure_of_style",
+    "size_worry",
+    "hesitating",
+    "in_a_hurry",
+    "wants_a_person",
+    "going_in_circles",
+]
+"""How the shopper is feeling in this chat: said by them and noted by an
+agent (`note_signal`), or - going in circles - counted by code."""
+
+ObjectionTopic = Literal["look", "fabric", "size", "quality", "colour", "comfort", "other"]
+"""What a shopper dislikes about a product, in a fixed word - kept in the saved
+event where their own words are not."""
+
+MAX_CHAT_SIGNALS = 12
+MAX_SIGNAL_WORDS = 80
+MAX_SHOPPER_EVENTS = 500
+
+
+class ChatSignal(BaseModel):
+    """One sign of how they feel: the agents react to it in this chat, and it
+    is kept with their memory as an event for phase 2's analytics. References
+    and a few of their words only."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: SignalKind
+    source: Literal["said", "counted"] = "said"
+    product_id: int | None = Field(default=None, ge=1)
+    what: ObjectionTopic | None = Field(default=None, exclude_if=lambda v: v is None)
+    about: str | None = Field(default=None, min_length=1, max_length=MAX_SIGNAL_WORDS)
+    """What it is about, or by when, in a few of their words - for this chat
+    only: the event kept with their memory holds no words of theirs."""
+    at: datetime
+
+
+class Streaks(BaseModel):
+    """What they did in a row, counted by code: reset by anything liked or
+    added."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    turned_down_in_a_row: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    searches_without_a_pick: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    compared_again: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+
+
+MAX_REMEMBERED_ROOMS = 6
+MAX_REMEMBERED_TASTE = 12
+"""Values kept per taste list - the newest. A shopper's record never grows
+with use (docs/same-store-memory-plan.md)."""
+MAX_REMEMBERED_SIZES = 12
+MAX_REMEMBERED_BUDGETS = 12
+MAX_REMEMBERED_DESIGN = 30
+MAX_TAKEN_BACK = 24
+"""Things they took back ("not beige after all") whose time is kept, the
+newest: so an older word elsewhere never puts one back."""
+MAX_SAID_AT = (
+    6 * MAX_REMEMBERED_TASTE
+    + MAX_REMEMBERED_SIZES
+    + MAX_REMEMBERED_BUDGETS
+    + MAX_REMEMBERED_ROOMS
+    + MAX_NOTES
+    + 1
+    + MAX_TAKEN_BACK
+)
+"""Every thing a record can hold - each taste value, size, budget, room, note
+and the name - plus what was taken back: one time each."""
+
+
+class RememberedKindBudget(BaseModel):
+    """The budget they gave for a kind in a chat in this store - a record of
+    what they said, never applied in a later chat: a new chat asks again, and
+    this answers "what was my budget?" (CLAUDE.md 13.5)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: str = Field(min_length=1)
+    budget: PriceConstraint
+
+
+class RememberedRoom(BaseModel):
+    """A room they told us about, or had designed, in a chat in this store.
+
+    Only what they said and what was designed for them: its size and walls as
+    they gave them, the budget they set for it, how many use it and what for,
+    what they already own, the palette Nora designed it in, and the products
+    of its design. Never their taste - a room's palette is the room's."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    room: str = Field(min_length=1, max_length=60)
+    """The room in customer words ("living room") - its identity in the record."""
+    room_kind: str | None = Field(default=None, max_length=40)
+    geometry: RoomGeometry | None = None
+    layout: tuple[WallNote, ...] = Field(default=(), max_length=MAX_WALL_NOTES)
+    size_declined: bool = False
+    budget: PriceConstraint | None = None
+    head_count: int | None = Field(default=None, ge=1, le=MAX_REGULAR_SEATING_COUNT)
+    purpose: str | None = Field(default=None, max_length=MAX_ROOM_NOTE_CHARS)
+    already_own: tuple[str, ...] = Field(default=(), max_length=12)
+    palette: tuple[str, ...] = Field(default=(), max_length=5)
+    palette_styles: tuple[str, ...] = Field(default=(), max_length=2)
+    design: tuple[int, ...] = Field(default=(), max_length=MAX_REMEMBERED_DESIGN)
+    """The products of its newest design, as they were to be bought."""
+    in_cart: bool = False
+    finished: bool = False
+
+
+class ShopperMemory(BaseModel):
+    """What a shopper told us in this store, kept beside their cart so a new
+    chat starts knowing it (docs/same-store-memory-plan.md).
+
+    Only what they said or did, in approved values: the taste they said, the
+    sizes they gave per kind, and their rooms. Each turn writes only what it
+    changed, so an old chat reopened cannot put back what they have since
+    changed. A trial of phase 1: kept as long as the cart."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    colours: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    styles: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    materials: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_colours: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_styles: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    avoid_materials: tuple[str, ...] = Field(default=(), max_length=MAX_REMEMBERED_TASTE)
+    sizes: tuple[SavedMeasurements, ...] = Field(default=(), max_length=MAX_REMEMBERED_SIZES)
+    budgets: tuple[RememberedKindBudget, ...] = Field(
+        default=(), max_length=MAX_REMEMBERED_BUDGETS, exclude_if=lambda v: not v
+    )
+    """The newest budget they gave per kind, oldest first - said back when they
+    ask, never used to search unless they say it still holds."""
+    rooms: tuple[RememberedRoom, ...] = Field(default=(), max_length=MAX_REMEMBERED_ROOMS)
+    """Oldest first; a room said again moves to the end."""
+    notes: tuple[ShopperNote, ...] = Field(
+        default=(), max_length=MAX_NOTES, exclude_if=lambda v: not v
+    )
+    """What they told us about their home and life, oldest first."""
+    first_name: str | None = Field(
+        default=None, max_length=MAX_FIRST_NAME_CHARS, exclude_if=lambda v: v is None
+    )
+    events: tuple[ChatSignal, ...] = Field(
+        default=(), max_length=MAX_SHOPPER_EVENTS, exclude_if=lambda v: not v
+    )
+    """Every signal from their chats, oldest first - the newest kept - for
+    phase 2's analytics. Never shown to an agent in a later chat."""
+    forgets: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """How many times they asked us to forget everything. Kept when all else is
+    gone, so a chat opened before the last ask - holding its own copy - knows
+    to forget it too (`AgentStateV1.forgets_seen`)."""
+    said_at: dict[str, datetime] = Field(
+        default_factory=dict, max_length=MAX_SAID_AT, exclude_if=lambda v: not v
+    )
+    """When each thing it holds was last said, by what it is about
+    (`services/shopper_record.py` `told_key`: "color:Beige", "size:sofa",
+    "room:living room", "note:pets:two cats", "first_name") - and, for a thing
+    no longer held, when they took it back. When two records meet - a guest
+    signing in, another store's copy - the newest word wins, thing by thing;
+    a thing with no time (kept before times were) counts as the older."""
+    forgotten_at: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """When they last asked us to forget everything, here or - once this store
+    has read it - in another store: anything another record holds from before
+    it is not brought in."""
+    forget_to_share: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """A forget the copy Zory keeps for every store has not yet been told of:
+    told on their next chat turn that carries their sign-in, then cleared."""
+
+    @property
+    def empty(self) -> bool:
+        """Nothing at all, not even a forget to pass on: no record to keep."""
+        return self == ShopperMemory()
+
+    @property
+    def remembers_nothing(self) -> bool:
+        """Nothing they told us, though it may still carry a forget, the times
+        of what they took back and the signals kept for analytics."""
+        return (
+            self.model_copy(
+                update={
+                    "forgets": 0,
+                    "events": (),
+                    "said_at": {},
+                    "forgotten_at": None,
+                    "forget_to_share": None,
+                }
+            )
+            == ShopperMemory()
+        )
+
+
 class AgentStateV1(BaseModel):
     """Structured working memory. Five domains, and nothing else."""
 
@@ -1260,10 +1534,30 @@ class AgentStateV1(BaseModel):
     (docs/photos-and-cart-pictures-plan.md D2). Left out while unset, so every
     saved session still reads."""
 
+    floor_plan: FloorPlanState | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The floor plan sent in this chat - its rooms as read, never the picture
+    (app/schemas/floor_plan.py). Apart from `chat_photo`: a plan is not a photo
+    to find furniture in or draw into, and the room photo they sent before it
+    stays theirs. Left out while unset, so every saved session still reads."""
+
     room_form: RoomFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
     """The room form last shown, so the chips tapped on it are read back
     against what it offered (docs/room-form-plan.md). Left out while unset, so
     every saved session still reads."""
+
+    order_support: OrderSupportState | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The order after purchase this chat is about, once the shopper proved it is
+    theirs - its contact for the platform's next call, the order as read, and a
+    change waiting on its code (CLAUDE.md 38). Forgotten with everything else on
+    `forget_me`."""
+    product_form: ProductFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Sara's product form last shown, so what is tapped on it is read back
+    against what it offered (docs/product-form-plan.md). Left out while unset,
+    so every saved session still reads."""
+    fit_form: FitFormRecord | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Nora's fit form last shown - the product it checks and the rooms it
+    offered - so its answers are read back against it (docs/fit-form-plan.md).
+    Left out while unset, so every saved session still reads."""
 
     reply_language: ReplyLanguage | None = Field(default=None, exclude_if=lambda v: v is None)
     """The language this customer is answered in, once settled - Arabic from
@@ -1272,6 +1566,51 @@ class AgentStateV1(BaseModel):
     Defaulted, so every saved session still reads; and left out of the saved
     session while unset, so a session that never settled a language is exactly
     what code without this field writes and reads."""
+
+    signals: tuple[ChatSignal, ...] = Field(
+        default=(), max_length=MAX_CHAT_SIGNALS, exclude_if=lambda v: not v
+    )
+    """How they feel in this chat, newest last - every agent reacts to them;
+    none carries into another chat."""
+    streaks: Streaks = Field(default_factory=Streaks, exclude_if=lambda v: v == Streaks())
+    going_in_circles: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    """The streaks past their limit now (`turned_down_in_a_row`, ...): every
+    agent is told the chat is going in circles."""
+
+    forgets_seen: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    forgets_seen_by: str | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+    """Whose forgets `forgets_seen` counts: the shopper the chat belonged to
+    when it last looked. A chat a guest brings into an account at sign-in
+    starts counting from the account's, and is never wiped for a forget the
+    account asked before it came."""
+    """The shopper's `ShopperMemory.forgets` as this chat last saw it: when
+    their record shows more, they asked another chat to forget everything, and
+    this chat forgets its own copy as it loads."""
+
+    memory_forgotten: int = Field(default=0, ge=0, exclude_if=lambda v: v == 0)
+    """How many times they asked, in this chat, that we forget what we know
+    of them (`forget_me`): each ask deletes their record in this store when
+    the turn is saved. A count, so a second ask is seen as one."""
+
+    from_before: ShopperMemory | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What this shopper had told us in earlier chats in this store, as it
+    stood when this chat began - shown to every agent as known from before.
+    Their taste and sizes were also put into this chat's own state then; a
+    room becomes this chat's only when they say it is the same room. A chat a
+    guest brings into their account takes the account's in its place."""
+
+    signed_in_from: str | None = Field(
+        default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None
+    )
+    """The guest this chat belonged to before they signed in mid-chat, until
+    the next chat reply is saved: until then every load joins what the account
+    knows into this chat (`services/shopper_record.py` `joined_chat`), and the
+    chat turn reads their cross-store preferences as a new chat would."""
+    welcome_back: bool = Field(default=False, exclude_if=lambda v: not v)
+    """Set with `signed_in_from` when the account brought something this chat
+    did not know: the next reply welcomes them back, once."""
 
     @model_validator(mode="after")
     def _presented_matches_the_executed_search(self) -> Self:

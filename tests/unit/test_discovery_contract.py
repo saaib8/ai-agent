@@ -20,7 +20,7 @@ SAR = "SAR"
 
 
 def test_a_category_alone_is_a_valid_request() -> None:
-    """"show me a table" resolves a category and no subcategory."""
+    """ "show me a table" resolves a category and no subcategory."""
     request = ProductSearchRequest(commerce_category="tables")
 
     assert request.commerce_subcategory is None
@@ -30,9 +30,7 @@ def test_a_category_alone_is_a_valid_request() -> None:
 
 
 def test_a_category_and_subcategory_is_a_valid_request() -> None:
-    request = ProductSearchRequest(
-        commerce_category="tables", commerce_subcategory="nightstand"
-    )
+    request = ProductSearchRequest(commerce_category="tables", commerce_subcategory="nightstand")
 
     assert request.applied_filters() == ("commerce_category", "commerce_subcategory")
 

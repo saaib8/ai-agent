@@ -120,9 +120,7 @@ def _resolved(sort: ProductSort = ProductSort.DEFAULT) -> ResolvedSearch:
     )
 
 
-def _build(
-    session: Any, *, limit: int, index: FakeIndex | None
-) -> ProductSearchPipeline:
+def _build(session: Any, *, limit: int, index: FakeIndex | None) -> ProductSearchPipeline:
     taxonomy = load_taxonomy()
     policy = RelaxationSettings()
     repository = ProductRepository(session)
@@ -173,9 +171,7 @@ async def test_the_whole_catalog_is_ranked_before_three_are_shown(
     assert result.grounding.presented_count == 3
 
 
-async def test_a_high_id_winner_is_presented_first(
-    database: Database, catalog: None
-) -> None:
+async def test_a_high_id_winner_is_presented_first(database: Database, catalog: None) -> None:
     """The exact failure the milestone removed, through the composed path."""
     result = await _run(database, index=FakeIndex(BURIED), limit=3)
 
@@ -184,9 +180,7 @@ async def test_a_high_id_winner_is_presented_first(
     assert result.grounding.semantic_used is True
 
 
-async def test_the_pool_is_not_capped_at_fifty(
-    database: Database, catalog: None
-) -> None:
+async def test_the_pool_is_not_capped_at_fifty(database: Database, catalog: None) -> None:
     result = await _run(database, index=FakeIndex(BURIED), limit=3)
 
     assert result.grounding.eligible_count != 50
@@ -198,9 +192,7 @@ async def test_an_explicit_sort_reaches_the_far_end_of_the_catalog(
     database: Database, catalog: None
 ) -> None:
     """Cheapest over the fifty lowest ids would be a different, wrong answer."""
-    result = await _run(
-        database, index=FakeIndex(1), limit=1, sort=ProductSort.PRICE_ASC
-    )
+    result = await _run(database, index=FakeIndex(1), limit=1, sort=ProductSort.PRICE_ASC)
 
     assert result.presented_product_ids == (SOFA_COUNT,)
 
@@ -279,9 +271,7 @@ async def test_a_search_that_matches_nothing_presents_nothing(
 # ── the internal candidate pool ═════════════════════════════════════════════
 
 
-async def _pool(
-    database: Database, *, limit: int = 3, index: FakeIndex | None = None
-) -> Any:
+async def _pool(database: Database, *, limit: int = 3, index: FakeIndex | None = None) -> Any:
     async with database.session() as session:
         pipeline = _build(session, limit=limit, index=index)
         return await pipeline.execute_candidate_pool(_resolved(), CONTEXT)
@@ -312,9 +302,7 @@ async def test_every_candidate_is_fully_hydrated_from_postgresql(
     assert first.commerce.subcategory == "sofa"
 
 
-async def test_the_pool_is_scoped_to_the_context_store(
-    database: Database, catalog: None
-) -> None:
+async def test_the_pool_is_scoped_to_the_context_store(database: Database, catalog: None) -> None:
     async with database.session() as session:
         pipeline = _build(session, limit=3, index=None)
         elsewhere = await pipeline.execute_candidate_pool(
@@ -325,9 +313,7 @@ async def test_the_pool_is_scoped_to_the_context_store(
     assert elsewhere.eligible_count == 0
 
 
-async def test_a_semantic_favourite_leads_the_pool(
-    database: Database, catalog: None
-) -> None:
+async def test_a_semantic_favourite_leads_the_pool(database: Database, catalog: None) -> None:
     """Ranking orders the complete pool, so a buried product leads it."""
     index = FakeIndex(BURIED)
 
@@ -338,17 +324,13 @@ async def test_a_semantic_favourite_leads_the_pool(
     assert pool.semantic_used is True
 
 
-async def test_the_page_is_the_head_of_the_pool(
-    database: Database, catalog: None
-) -> None:
+async def test_the_page_is_the_head_of_the_pool(database: Database, catalog: None) -> None:
     """Both paths, one search: what the customer would see is the pool's front."""
     index = FakeIndex(BURIED)
     page = await _run(database, limit=3, index=index)
     pool = await _pool(database, limit=3, index=FakeIndex(BURIED))
 
-    assert page.presented_product_ids == tuple(
-        c.product.product_id for c in pool.candidates[:3]
-    )
+    assert page.presented_product_ids == tuple(c.product.product_id for c in pool.candidates[:3])
 
 
 async def test_the_customer_page_is_unchanged_by_the_pool_path(

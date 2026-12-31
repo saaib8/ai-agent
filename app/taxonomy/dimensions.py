@@ -161,6 +161,15 @@ class DimensionSemantics:
     def by_side(self) -> bool:
         return self._by_side
 
+    def with_flat(self, kinds: frozenset[str]) -> DimensionSemantics:
+        """A copy that also reads these kinds as flat things' two sides - for
+        kinds no reviewed file names (`app/taxonomy/type_profiles.py`)."""
+        if kinds <= self._flat:
+            return self
+        return DimensionSemantics(
+            self._version, self._subcategories, by_side=self._by_side, flat=self._flat | kinds
+        )
+
     def refusal(
         self, subcategory: str | None, role: DimensionRole
     ) -> UnsupportedDimensionReason | None:

@@ -65,6 +65,13 @@ class Complements:
     def anchors(self) -> tuple[str, ...]:
         return tuple(self._companions)
 
+    def with_anchors(self, extra: Mapping[str, tuple[Companion, ...]]) -> Complements:
+        """A copy that also pairs these types - kinds no reviewed file names
+        (`app/taxonomy/type_profiles.py`). A reviewed type keeps its own
+        pairings."""
+        added = {kind: entries for kind, entries in extra.items() if kind not in self._companions}
+        return Complements(self._version, {**self._companions, **added})
+
     def for_type(self, subcategory: str | None) -> tuple[Companion, ...]:
         """The companions of one type, or none when the type has no pairings.
 

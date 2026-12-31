@@ -64,27 +64,46 @@ def _product(
     price: str = "4000.00",
 ) -> dict[str, Any]:
     return {
-        "id": product_id, "uuid": uuid4(), "store_id": store_id,
-        "name_english": f"Item {product_id}", "name_arabic": "منتج",
-        "price_amount": Decimal(price), "price_unit": "SAR",
+        "id": product_id,
+        "uuid": uuid4(),
+        "store_id": store_id,
+        "name_english": f"Item {product_id}",
+        "name_arabic": "منتج",
+        "price_amount": Decimal(price),
+        "price_unit": "SAR",
         "image_url": f"https://example.test/{product_id}.jpg",
         "product_url": f"https://example.test/{product_id}",
-        "category": "3-seater-sofa", "commerce_category": category,
-        "commerce_subcategory": subcategory, "seating_capacity": seats,
-        "main_color": "Beige", "styles": "Modern, Minimalist",
-        "length": None, "width": None, "height": None, "dimension_unit": None,
-        "is_active": True, "detection": False,
+        "category": "3-seater-sofa",
+        "commerce_category": category,
+        "commerce_subcategory": subcategory,
+        "seating_capacity": seats,
+        "main_color": "Beige",
+        "styles": "Modern, Minimalist",
+        "length": None,
+        "width": None,
+        "height": None,
+        "dimension_unit": None,
+        "is_active": True,
+        "detection": False,
     }
 
 
 @pytest.fixture
 async def catalog(writable_engine: AsyncEngine) -> None:
     async with writable_engine.begin() as connection:
-        await connection.execute(core_store.insert(), [
-            {"id": s, "uuid": uuid4(), "name_english": f"Store {s}",
-             "name_arabic": None, "active_status": True}
-            for s in (STORE, OTHER_STORE)
-        ])
+        await connection.execute(
+            core_store.insert(),
+            [
+                {
+                    "id": s,
+                    "uuid": uuid4(),
+                    "name_english": f"Store {s}",
+                    "name_arabic": None,
+                    "active_status": True,
+                }
+                for s in (STORE, OTHER_STORE)
+            ],
+        )
         rows = [_product(i) for i in range(1, SOFA_COUNT + 1)]
         rows += [
             _product(200 + i, category="tables", subcategory="center-table", seats=None)
@@ -94,8 +113,9 @@ async def catalog(writable_engine: AsyncEngine) -> None:
         rows.append(_product(300, seats=4))
         # Another retailer's lamp: stocked somewhere, never here.
         rows.append(
-            _product(400, store_id=OTHER_STORE, category="lighting",
-                     subcategory="floor-lamp", seats=None)
+            _product(
+                400, store_id=OTHER_STORE, category="lighting", subcategory="floor-lamp", seats=None
+            )
         )
         await connection.execute(core_product.insert(), rows)
 
@@ -146,9 +166,9 @@ async def _discover(
             budget=budget,
             catalog_capabilities=capabilities,
         )
-        return await DesignDiscoveryService(
-            cast(Any, pipeline), TAXONOMY
-        ).discover(request, InteriorDesignResult(needs=needs), CONTEXT)
+        return await DesignDiscoveryService(cast(Any, pipeline), TAXONOMY).discover(
+            request, InteriorDesignResult(needs=needs), CONTEXT
+        )
 
 
 async def test_a_plan_meets_a_catalog_that_stocks_two_of_three(
@@ -189,9 +209,7 @@ async def test_a_design_derived_capacity_filters_on_reviewed_data_only(
     assert [c.product.product_id for c in result.needs[0].pool.candidates] == [300]
 
 
-async def test_the_room_budget_does_not_shrink_any_pool(
-    database: Database, catalog: None
-) -> None:
+async def test_the_room_budget_does_not_shrink_any_pool(database: Database, catalog: None) -> None:
     """Every sofa costs 4000 and the room's whole budget is 5000. Applied per
     item it would leave the pool intact here and the room unaffordable; the
     point is that it is not applied at all."""
@@ -222,9 +240,7 @@ async def test_a_zero_result_need_is_preserved_beside_a_full_one(
     assert result.needs[1].candidate_count == TABLE_COUNT
 
 
-async def test_candidates_never_come_from_another_store(
-    database: Database, catalog: None
-) -> None:
+async def test_candidates_never_come_from_another_store(database: Database, catalog: None) -> None:
     result = await _discover(database, _need("seating", "sofa"))
 
     ids = {c.product.product_id for c in result.needs[0].pool.candidates}

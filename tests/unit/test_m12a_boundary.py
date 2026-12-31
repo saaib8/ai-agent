@@ -150,20 +150,14 @@ def test_each_measurement_type_fixes_its_own_authority() -> None:
         assert "Literal" in annotation, model.__name__
 
 
-
-
 # ── the deterministic services stay deterministic ───────────────────────────
 
 
-@pytest.mark.parametrize(
-    "module", ["services/room_design.py", "services/catalog_capability.py"]
-)
+@pytest.mark.parametrize("module", ["services/room_design.py", "services/catalog_capability.py"])
 def test_the_m12a_services_consult_no_model(module: str) -> None:
     source = (APP / module).read_text()
     tree = ast.parse(source)
-    imported = {
-        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
-    }
+    imported = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
 
     assert not any("llm" in name or "prompt" in name for name in imported)
     for forbidden in ("StructuredLLMClient", "parse(", "instructions"):

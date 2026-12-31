@@ -139,6 +139,9 @@ def test_the_runtime_holds_only_what_it_sequences() -> None:
         # The shopper's widget session the gateway forwarded - passed on to
         # the finder as the request's own context, never to a model.
         "shopper",
+        # A verified shopper's preferences read before the turn and saved after
+        # it (docs/cross-store-preferences.md) - a service, like summarizer.
+        "preferences",
     ]
 
 
@@ -282,6 +285,8 @@ def test_the_request_asks_for_nothing_that_does_not_exist_yet() -> None:
         # The storefront's language, for a turn nothing in the conversation
         # decided. Per turn and never stored (docs/arabic-replies-plan.md).
         "locale",
+        "shopper_identity",
+        "order_action",
         # The store's own cart as the widget read it: the store's product ids
         # and quantities, looked up within the scoped store only (CLAUDE.md 36).
         "store_cart",
@@ -298,6 +303,15 @@ def test_the_request_asks_for_nothing_that_does_not_exist_yet() -> None:
         # The room form's answers: keys the form offered and the shopper's own
         # words, never an id (docs/room-form-plan.md).
         "room_form_action",
+        # Sara's product form's answers: keys it offered, numbers in its boxes
+        # and the shopper's own words (docs/product-form-plan.md).
+        "product_form_action",
+        # Nora's fit form's answers: a room key it offered, two sizes in metres
+        # and the shopper's own words (docs/fit-form-plan.md).
+        "fit_form_action",
+        # Asks for the turn's facts for the backend's saved-chat analytics: a
+        # yes or no, never an identity, and the backend strips the facts.
+        "include_facts",
     }
 
 
@@ -339,9 +353,10 @@ def test_history_is_bounded_without_a_model() -> None:
 
 
 def test_no_arbitrary_redis_access_is_exposed() -> None:
-    """Sessions - and the shopper's cart kept beside them (CLAUDE.md 36) - are
-    the only things this service stores in Redis, and the store offers three
-    named operations. There is no general key tool an agent could reach."""
+    """Sessions - and the shopper's cart and memory kept beside them (CLAUDE.md
+    36, docs/same-store-memory-plan.md) - are the only things this service
+    stores in Redis, and the store offers five named operations. There is no
+    general key tool an agent could reach."""
     public = [
         name
         for name, _ in inspect.getmembers(
@@ -351,7 +366,13 @@ def test_no_arbitrary_redis_access_is_exposed() -> None:
         if not name.startswith("_")
     ]
 
-    assert sorted(public) == ["load", "save_if_revision", "shopper_cart"]
+    assert sorted(public) == [
+        "change_shopper_memory",
+        "load",
+        "save_if_revision",
+        "shopper_cart",
+        "shopper_memory",
+    ]
 
 
 def test_the_session_key_is_built_in_exactly_one_place() -> None:

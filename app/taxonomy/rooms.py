@@ -34,6 +34,9 @@ DEFAULT_ROOM_PIECES_PATH: Final[Path] = Path(__file__).parent / "room_pieces_v1.
 
 MAX_PIECE_QUANTITY: Final[int] = 4
 
+MAX_HEAD_COUNT: Final[int] = 200
+"""The most a room form's seats chip may record - the head count's own limit."""
+
 
 class PieceTier(StrEnum):
     """How much a room needs a piece. Ordered by what a short budget keeps."""
@@ -93,6 +96,16 @@ class RoomTemplate:
         return next((p for p in self.pieces if p.is_seating), None)
 
 
+@dataclass(frozen=True, slots=True)
+class RoomFormAsks:
+    """What the room form asks of one room beyond the budget, size and look
+    (docs/room-one-form-plan.md): its seats chips, each with the head count it
+    records, and whether it asks what the room is mostly for."""
+
+    seats: tuple[tuple[str, int], ...] = ()
+    purpose: bool = False
+
+
 class RoomPieces:
     """Every room template, keyed by room kind."""
 
@@ -104,8 +117,10 @@ class RoomPieces:
         grows_a_room: frozenset[str] = frozenset(),
         one_room: Mapping[str, str] | None = None,
         must_have: Mapping[str, tuple[tuple[str, ...], ...]] | None = None,
+        form: Mapping[str, RoomFormAsks] | None = None,
     ) -> None:
         self._must_have = {_room_key(room): needs for room, needs in (must_have or {}).items()}
+        self._form = {_room_key(room): asks for room, asks in (form or {}).items()}
         self._version = version
         self._rooms = dict(rooms)
         self._bought_once = bought_once
@@ -159,9 +174,40 @@ class RoomPieces:
         needs = self._must_have.get(_room_key(room), ())
         return needs[0] if needs else ()
 
+    def form_asks(self, room: str | None) -> RoomFormAsks:
+        """What the room form asks of this room beyond the budget, size and
+        look - nothing for a room the file does not list. `room` is in words or
+        as a kind ("living room", "living_room")."""
+        return self._form.get(_room_key(room), RoomFormAsks()) if room else RoomFormAsks()
+
     @property
     def kinds(self) -> tuple[str, ...]:
         return tuple(self._rooms)
+
+    @property
+    def room_words(self) -> tuple[str, ...]:
+        """Every room this registry knows, in words ("dining room") - the rooms
+        a kind may belong to."""
+        words = {
+            *self._one_room.values(),
+            *self._must_have,
+            *(_room_key(kind) for kind in self._rooms),
+        }
+        return tuple(sorted({_room_key(w): w for w in words}.values()))
+
+    def with_kinds(self, *, one_room: Mapping[str, str], bought_once: frozenset[str]) -> RoomPieces:
+        """A copy that also knows these kinds' room and that they are bought
+        once - for kinds no reviewed file names (`app/taxonomy/type_profiles.py`).
+        A kind the review already places keeps its own entry."""
+        return RoomPieces(
+            version=self._version,
+            rooms=self._rooms,
+            bought_once=self._bought_once | bought_once,
+            grows_a_room=self._grows_a_room,
+            one_room={**one_room, **self._one_room},
+            must_have=self._must_have,
+            form=self._form,
+        )
 
     def template(self, kind: str | None) -> RoomTemplate | None:
         return None if kind is None else self._rooms.get(kind)
@@ -207,6 +253,7 @@ def load_room_pieces(
     grows_a_room = _kinds(document.get("grows_a_room", []), "grows_a_room", source, taxonomy)
     one_room = _one_room(document.get("one_room", {}), source, taxonomy)
     must_have = _must_have(document.get("must_have", {}), source, taxonomy)
+    form = _form(document.get("form", {}), source)
     arabic = parse_arabic_labels(
         document.get("arabic"),
         {piece.label for room in rooms.values() for piece in room.pieces},
@@ -225,7 +272,43 @@ def load_room_pieces(
         grows_a_room=grows_a_room,
         one_room=one_room,
         must_have=must_have,
+        form=form,
     )
+
+
+def _form(raw: Any, source: Path) -> dict[str, RoomFormAsks]:
+    if not isinstance(raw, dict):
+        raise TaxonomyConfigurationError(detail=f"{source.name}: 'form' must be a mapping")
+    rooms: dict[str, RoomFormAsks] = {}
+    for room, asks in raw.items():
+        if not isinstance(room, str) or not room or not isinstance(asks, dict):
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'form' maps a room to what its form asks"
+            )
+        unknown = set(asks) - {"seats", "purpose"}
+        if unknown:
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'form' {room} asks only seats and purpose"
+            )
+        seats = asks.get("seats", {})
+        if not isinstance(seats, dict) or not all(
+            isinstance(label, str)
+            and label
+            and isinstance(count, int)
+            and not isinstance(count, bool)
+            and 1 <= count <= MAX_HEAD_COUNT
+            for label, count in seats.items()
+        ):
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'form' {room} seats map each chip to a head count"
+            )
+        purpose = asks.get("purpose", False)
+        if not isinstance(purpose, bool):
+            raise TaxonomyConfigurationError(
+                detail=f"{source.name}: 'form' {room} purpose must be a bool"
+            )
+        rooms[room] = RoomFormAsks(seats=tuple(seats.items()), purpose=purpose)
+    return rooms
 
 
 def _one_room(raw: Any, source: Path, taxonomy: CommerceTaxonomy | None) -> dict[str, str]:
@@ -264,6 +347,11 @@ def _must_have(
 def _room_key(words: str) -> str:
     """A room's words as rooms compare them: "home_office" is "home office"."""
     return " ".join(words.replace("_", " ").casefold().split())
+
+
+def room_words_key(words: str) -> str:
+    """A room's words as rooms compare them (`_room_key`), for other modules."""
+    return _room_key(words)
 
 
 def _kinds(raw: Any, field: str, source: Path, taxonomy: CommerceTaxonomy | None) -> frozenset[str]:

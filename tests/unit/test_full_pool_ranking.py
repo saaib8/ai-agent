@@ -48,9 +48,7 @@ class FakeDiscovery:
     ) -> tuple[EligibleProduct, ...]:
         self.calls += 1
         products = [
-            EligibleProduct(
-                product_id=i, price_amount=Decimal(self.prices.get(i, "1000"))
-            )
+            EligibleProduct(product_id=i, price_amount=Decimal(self.prices.get(i, "1000")))
             for i in range(1, self.size + 1)
         ]
         if request.sort is ProductSort.PRICE_ASC:
@@ -99,12 +97,8 @@ async def _run(
     )
     resolved = _resolved(sort)
     result = await relaxation.search(resolved, CONTEXT)
-    ranking = SemanticRankingService(
-        cast(Any, FakeEmbedder()), cast(Any, index)
-    )
-    return result, await ranking.rank(
-        resolved, result.candidates, CONTEXT, namespace=NAMESPACE
-    )
+    ranking = SemanticRankingService(cast(Any, FakeEmbedder()), cast(Any, index))
+    return result, await ranking.rank(resolved, result.candidates, CONTEXT, namespace=NAMESPACE)
 
 
 # ── the regression ──────────────────────────────────────────────────────────
@@ -179,7 +173,7 @@ async def test_a_ranked_but_unpresented_product_is_simply_absent() -> None:
 
 
 async def test_the_cheapest_product_is_found_beyond_the_first_fifty() -> None:
-    """"Cheapest" over the lowest 50 ids is a different, wrong answer."""
+    """ "Cheapest" over the lowest 50 ids is a different, wrong answer."""
     discovery = FakeDiscovery(POOL_SIZE, prices={BURIED: "99"})
     index = FakeIndex({1: 0.99})
 

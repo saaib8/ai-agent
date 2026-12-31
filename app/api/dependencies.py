@@ -28,12 +28,16 @@ from app.integrations.llm import StructuredLLMClient
 from app.integrations.postgres import Database
 from app.integrations.redis import RedisClient
 from app.orchestration.graph import ChatGraphRunner
+from app.prompts.agents import luna_layer
 from app.prompts.agents.v2 import VERSION as AGENT_PROMPT_VERSION
 from app.repositories.catalog_cache import OverviewCache
 from app.repositories.chat_photos import ChatPhotoStore
 from app.repositories.conversation_moves import ConversationMoves
 from app.repositories.cross_sell_plans import CrossSellPlanCache
 from app.repositories.finder_photos import FinderPhotoStore
+from app.repositories.floor_plans import FloorPlanStore
+from app.repositories.preferences_pending import PendingPreferences
+from app.repositories.preferences_read import PreferencesReads
 from app.repositories.products import ProductRepository
 from app.repositories.room_photos import RoomPhotoStore
 from app.repositories.sessions import SessionStore
@@ -59,15 +63,18 @@ from app.services.comparison import ProductComparisonService
 from app.services.controlled_search import ControlledRelaxationService
 from app.services.conversation_adoption import ConversationAdoptionService
 from app.services.cross_sell import CompanionSearchBuilder
+from app.services.cross_store_preferences import CrossStorePreferences
 from app.services.design_discovery import DesignDiscoveryService
 from app.services.dimension_policy import (
     EVERY_KIND_DIMENSION_RELAXATION_POLICY,
     V1_DIMENSION_RELAXATION_POLICY,
 )
 from app.services.discovery import ProductDiscoveryService
+from app.services.floor_plan import FloorPlanService
 from app.services.furniture_finder import FinderTurnRuntime, FurnitureFinderService
 from app.services.health import HealthService
 from app.services.hydration import ProductHydrationService
+from app.services.orders import OrderService
 from app.services.picks import PicksRuntime
 from app.services.product_details import ProductDetailsService
 from app.services.product_display import ProductDisplayWords
@@ -86,6 +93,7 @@ from app.services.search_pipeline import ProductSearchPipeline
 from app.services.semantic_ranking import SemanticRankingService
 from app.services.service_health import ServiceHealthService, as_probe
 from app.services.similar_search import SimilarSearchBuilder
+from app.services.speech_to_text import SpeechToTextService
 from app.services.stocked_looks import StockedLooks
 from app.services.store_cart_check import StoreCartCheck
 from app.services.store_cart_mirror import StoreCartMirror
@@ -400,6 +408,7 @@ def conversation_adoption_service(
         sessions,
         ConversationMoves(app_resources.redis.client, settings),
         max_likes=app_resources.settings.customer_agent.max_likes,
+        events_kept=settings.signals.events_kept,
     )
 
 
@@ -500,6 +509,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 app_resources.attributes, app_resources.dimensions, app_resources.seating
             ),
             app_resources.seating if agent.mixed_types else None,
+            in_threes=(agent.search_fetch, agent.search_shown_first),
         ),
         hydration=hydration,
         references=ProductReferenceResolver(repository, app_resources.attributes),
@@ -547,6 +557,7 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
             else None
         ),
         chat_photos=_chat_photo_service(app_resources),
+        floor_plans=_optional_floor_plan_service(app_resources),
         finder=_optional_finder(session, app_resources),
         room_photo_service=_optional_room_photo_service(app_resources),
         best_sellers=BestSellerService(repository, settings.products),
@@ -556,6 +567,11 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 handover=agent.support_handover,
             )
             if agent.support_agent
+            else None
+        ),
+        orders=(
+            OrderService(app_resources.zory_orders, repository)
+            if app_resources.zory_orders is not None
             else None
         ),
         display=product_display_words(app_resources),
@@ -569,14 +585,16 @@ def agent_services(session: SessionDep, app_resources: ResourcesDep) -> AgentSer
                 # A plan is kept per Nora's instructions: a change to them plans
                 # afresh. Not per vocabulary - it only ever gains values, so a
                 # plan made before a new one existed is still right.
-                AGENT_PROMPT_VERSION,
+                luna_layer.version_of(AGENT_PROMPT_VERSION),
             )
             if settings.agents.cross_sell_plan_ttl_s
             else None
         ),
         discovery=product_discovery_service(session, app_resources),
         shelf_depth=(settings.catalog.shelf_few_max, settings.catalog.shelf_some_max),
+        cheaper_budget_steps=settings.customer_agent.cheaper_budget_steps,
         room_form=settings.room_form,
+        product_form=settings.product_form,
         catalog_reset=session.rollback,
         store_cart_mirror=StoreCartMirror(StoreRepository(session), repository)
         if settings.salla.mirror_store_cart
@@ -607,6 +625,25 @@ def chat_runtime(
         summarizer=app_resources.history_summarizer,
         draws_without_gateway=settings.draws_without_gateway,
         shopper=shopper,
+        preferences=_cross_store_preferences(app_resources),
+    )
+
+
+def _cross_store_preferences(app_resources: AppResources) -> CrossStorePreferences | None:
+    """This request's read and save of the shopper's cross-store preferences,
+    or None when they are switched off. Built per request: it holds what the
+    turn started from."""
+    client = app_resources.shopper_preferences
+    if client is None:
+        return None
+    settings = app_resources.settings
+    redis = app_resources.redis.client
+    timeout_s = settings.session.operation_timeout_s
+    return CrossStorePreferences(
+        client,
+        PreferencesReads(redis, settings.session.shopper_cart_ttl_s, timeout_s),
+        PendingPreferences(redis, settings.shopper_preferences.pending_ttl_s, timeout_s),
+        retry_read_after_s=settings.shopper_preferences.retry_read_after_s,
     )
 
 
@@ -816,6 +853,16 @@ def _optional_room_photo_service(app_resources: AppResources) -> RoomPhotoServic
     return RoomPhotoService(checker, emptier, _room_photo_store(app_resources), settings)
 
 
+def _optional_floor_plan_service(app_resources: AppResources) -> FloorPlanService | None:
+    """Reading a floor plan sent in the chat; None when it is not configured."""
+    reader = app_resources.floor_plan_reader
+    if reader is None:
+        return None
+    return FloorPlanService(
+        reader, FloorPlanStore(app_resources.redis.client, app_resources.settings.session)
+    )
+
+
 def _chat_photo_service(app_resources: AppResources) -> ChatPhotoService:
     """Receiving a photo sent with a chat message. Room photos off, it is
     still kept for the finder; whether it is a room is then not known."""
@@ -878,3 +925,23 @@ CatalogVisualizationRuntimeDep = Annotated[
     CatalogVisualizationRuntime, Depends(catalog_visualization_runtime)
 ]
 CatalogServiceDep = Annotated[CatalogService, Depends(catalog_service)]
+
+
+# ── Voice input ─────────────────────────────────────────────────────────────
+
+
+def speech_to_text_service(app_resources: ResourcesDep) -> SpeechToTextService:
+    """Voice input, or a refusal naming what is missing. A deployment without
+    it starts and serves chat exactly as before; only the microphone finds the
+    capability absent."""
+    settings = app_resources.settings.speech_to_text
+    transcriber = app_resources.speech_to_text
+    if settings is None or transcriber is None:
+        raise ConfigurationError(
+            detail="speech_to_text must be configured to use voice input",
+            public_message="Voice input is not configured.",
+        )
+    return SpeechToTextService(transcriber, settings)
+
+
+SpeechToTextServiceDep = Annotated[SpeechToTextService, Depends(speech_to_text_service)]

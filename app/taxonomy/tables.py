@@ -1,8 +1,16 @@
 """The vocabulary, built from the backend's tables as they are (CLAUDE.md 14.1).
 
-Only the tables are read, never the products: a value a product carries that
-no table names (written outside the pipeline, such as "Other") is not offered,
+The tables are the base. A colour, style or material a product carries that no
+table names (written outside the pipeline, such as "Other") is not offered,
 searched or leaned to; the product itself is still found and shown as stored.
+
+Product types are the one exception, read at runtime beyond the tables: a store
+can sell kinds the tables were never filled for (a pen, a drill), and the
+pipeline then files the product under a family and type it proposed itself
+(`ObservedRow`). Such a pair is live - offered, searched and checked like any
+other - in English until it has a row of its own. A placeholder ("other") or a
+word that is not a slug is still left out, and a type the tables already file
+under another family keeps its own family.
 
 The product-data pipeline owns these tables and checks every row before it
 writes one: a type's name is the value products carry, spelling twins are one
@@ -22,6 +30,7 @@ saved as the last good one, and its fingerprint is the vocabulary's version.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
@@ -31,6 +40,7 @@ from pydantic import BaseModel, ConfigDict
 from app.core.exceptions import CatalogUnavailableError
 from app.taxonomy.attributes import AttributeFamily, CatalogAttributes, spelling_key
 from app.taxonomy.registry import CommerceTaxonomy
+from app.taxonomy.type_profiles import TypeProfile, arabic_name
 
 ValueKind = Literal["colour", "style", "material"]
 
@@ -73,6 +83,14 @@ class WaitingRow(_Row):
     family: str = ""
 
 
+class ObservedRow(_Row):
+    """A family and type that live products carry and no table names - the
+    pipeline's own proposal for a product none of the families could hold."""
+
+    family: str
+    kind: str
+
+
 class VocabularyTables(_Row):
     """The rows as read, in table order (oldest first)."""
 
@@ -80,6 +98,15 @@ class VocabularyTables(_Row):
     kinds: tuple[KindRow, ...] = ()
     values: tuple[ValueRow, ...] = ()
     waiting: tuple[WaitingRow, ...] = ()
+    observed: tuple[ObservedRow, ...] = ()
+    """Types read from the products at runtime (`VocabularyRepository`), sorted;
+    empty when that is switched off. A copy saved before they existed reads as
+    none."""
+    profiles: tuple[TypeProfile, ...] = ()
+    """The model-written profiles of live types no reviewed file names
+    (`app/taxonomy/type_profiles.py`), read beside the tables and sorted. Part
+    of the fingerprint, so a new profile is a new vocabulary; empty when
+    profiles are switched off or in a copy saved before they existed."""
 
     @property
     def version(self) -> str:
@@ -143,12 +170,69 @@ def _taxonomy(
             continue
         seen.add(name)
         kinds.setdefault(waiting.family, set()).add(name)
+    for observed in tables.observed:
+        family, name = observed.family.strip(), observed.kind.strip()
+        why = _observed_problem(family, name, seen)
+        if why:
+            skipped.append(f"product type {family}/{name}: {why}")
+            continue
+        seen.add(name)
+        kinds.setdefault(family, set()).add(name)
     # A family with no type yet holds nothing to search; it joins with its first.
     categories = {family: frozenset(names) for family, names in kinds.items()}
+    for profile in tables.profiles:
+        # A profile's Arabic is only ever a stand-in: the tables' own wins.
+        if profile.kind in categories.get(profile.family, ()):
+            for name, written in (
+                (profile.kind, profile.name_ar),
+                (profile.family, profile.family_name_ar),
+            ):
+                if name not in arabic and (said := arabic_name(written)):
+                    arabic[name] = said
     missing = sorted(name for names in categories.values() for name in names if name not in arabic)
     if missing:
         in_english["type"] = missing
+    families_missing = sorted(family for family in categories if family not in arabic)
+    if families_missing:
+        in_english["family"] = families_missing
     return CommerceTaxonomy(version=tables.version, categories=categories, arabic=arabic)
+
+
+_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+MAX_OBSERVED_WORDS = 5
+_PLACEHOLDERS = frozenset(
+    {
+        "other",
+        "others",
+        "misc",
+        "miscellaneous",
+        "general",
+        "various",
+        "none",
+        "null",
+        "unknown",
+        "undefined",
+        "na",
+        "n-a",
+        "uncategorized",
+        "uncategorised",
+        "default",
+        "all",
+    }
+)
+"""Words a product may be filed under that name no kind of product."""
+
+
+def _observed_problem(family: str, kind: str, seen: set[str]) -> str | None:
+    """Why a type read from the products is left out, or None to take it."""
+    for word in (family, kind):
+        if not _SLUG.fullmatch(word) or len(word.split("-")) > MAX_OBSERVED_WORDS:
+            return f"{word!r} is not a short lowercase slug"
+        if word in _PLACEHOLDERS:
+            return f"{word!r} names no kind of product"
+    if kind in seen:
+        return "the type is filed under another family"
+    return None
 
 
 def _attributes(

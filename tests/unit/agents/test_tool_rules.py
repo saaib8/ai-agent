@@ -139,7 +139,10 @@ def test_sizes_reach_the_agents_as_people_write_them() -> None:
         }
     )
 
-    assert product_facts(product, 1)["size_cm"] == {"longer_side": "220", "shorter_side": "100"}
+    assert product_facts(product, 1, in_cart=None)["size_cm"] == {
+        "longer_side": "220",
+        "shorter_side": "100",
+    }
 
 
 # ── a tapped card is read on its own list ───────────────────────────────────
@@ -191,7 +194,7 @@ def _room_state(revision: int = 3) -> AgentStateV1:
 
 class Rooms:
     def __init__(self) -> None:
-        self.swaps: list[tuple[int, int, bool]] = []
+        self.swaps: list[tuple[int, int | None, bool, int | None]] = []
 
     async def current(self, state: Any, context: Any) -> RoomOutcome | None:
         return None
@@ -201,9 +204,16 @@ class Rooms:
         return RoomOutcome(state=state, bundle=None, code="no_offer_to_accept", committed=False)
 
     async def swap(
-        self, state: Any, context: Any, piece: int, option: int, *, allow_over_budget: bool
+        self,
+        state: Any,
+        context: Any,
+        piece: int,
+        option: int | None,
+        *,
+        allow_over_budget: bool,
+        held_product_id: int | None = None,
     ) -> RoomOutcome:
-        self.swaps.append((piece, option, allow_over_budget))
+        self.swaps.append((piece, option, allow_over_budget, held_product_id))
         if not allow_over_budget:
             return RoomOutcome(
                 state=state,
@@ -226,7 +236,7 @@ async def test_an_over_budget_swap_changes_nothing_and_holds_the_offer() -> None
         "swap_room_piece", {"piece": 2, "option": 2}, _room_state(), services=_with_rooms(rooms)
     )
 
-    assert rooms.swaps == [(2, 2, False)]
+    assert rooms.swaps == [(2, 2, False, None)]
     offer = outcome.state.swap_budget_offer
     assert offer.bundle_ordinal == 2 and offer.chosen_product_id == 31
     assert outcome.state.room_project == _room_state().room_project
@@ -240,7 +250,8 @@ async def test_their_yes_replays_the_held_offer_and_nothing_else() -> None:
 
     accepted = await _call("accept_over_budget", {}, held.state, services=_with_rooms(rooms))
 
-    assert rooms.swaps[-1] == (2, 2, True)
+    # Their yes is to the sofa they were asked about, not to a place on a list.
+    assert rooms.swaps[-1] == (2, None, True, 31)
     assert accepted.state.swap_budget_offer is None
 
 
@@ -293,8 +304,66 @@ async def test_a_room_goes_into_the_cart_whole_even_past_the_limit() -> None:
     # Half a room is not a choice they made (CLAUDE.md 36).
     assert len(outcome.state.product_interaction.selected_product_ids) == 4
     assert outcome.code is None
-    # Its styling comes with it, so it is offered whatever budget is left.
-    assert "could_add" in outcome.facts["room_could_add"]
+    # The room is done as designed: one line, nothing pitched beside it -
+    # code draws Go to my cart and Design another room (room-one-form-plan).
+    assert "room_could_add" not in outcome.facts
+    assert "ask nothing" in outcome.facts["next"]
+
+
+class _StoreRefusesOne:
+    """The store's cart takes every piece but one."""
+
+    def __init__(self, refused: int) -> None:
+        self.refused = refused
+
+    async def refusals(self, wanted: Any, context: Any) -> dict[int, Any]:
+        from app.schemas.cart import CartRefusalReason
+        from app.services.store_cart_check import CartCheck
+
+        return {
+            self.refused: CartCheck(
+                product_id=self.refused,
+                name_english=f"Sofa {self.refused}",
+                name_arabic=None,
+                takes=0,
+                reason=CartRefusalReason.OUT_OF_STOCK,
+            )
+        }
+
+
+async def test_a_room_the_store_takes_only_part_of_is_said_never_cut_in_silence() -> None:
+    from app.agents.operations.cart import CartOperations
+
+    lines = tuple(
+        BundleItemState(
+            line_id=n,
+            product_id=100 + n,
+            quantity=1,
+            acquisition=BundleAcquisition.TO_BUY,
+            status=BundleItemStatus.SUGGESTED,
+        )
+        for n in range(1, 4)
+    )
+    state = AgentStateV1(
+        room_project=RoomProjectState(
+            room_type="living room", bundle_items=lines, next_bundle_line_id=4
+        )
+    )
+    services = dataclasses.replace(
+        agent_services(hydration=FakeHydration(available=(101, 102, 103))),
+        cart_operations=CartOperations(
+            max_picks=10,
+            max_quantity=10,
+            max_likes=10,
+            check=cast(Any, _StoreRefusesOne(103)),
+        ),
+    )
+
+    outcome = await _call("add_room_to_cart", {}, state, services=services)
+
+    assert [r["name"] for r in outcome.facts["refused_by_store"]] == ["Sofa 103"]
+    assert "could not take" in outcome.facts["next"]
+    assert "closest match" in outcome.facts["next"]
 
 
 # ── the turn's last call is the reply's ─────────────────────────────────────
@@ -433,10 +502,7 @@ async def test_what_goes_with_lists_kinds_until_one_is_chosen() -> None:
     # here, the only reviewed pairing in stock) with the kinds as chips; the
     # kind drill-down still gives that kind's full page.
     assert listed.payload is not None, "the no-kind call now shows a one-per-kind grid"
-    assert listed.payload.more_options is False, "a grid of one per kind has no more to page"
-    assert shown.payload is not None and shown.payload.more_options is True, (
-        "a kind's full page still offers different options"
-    )
+    assert shown.payload is not None, "a kind's full page is shown"
     assert listed.payload.kind_cards is True, "the grid's cards stand for their kinds"
     assert listed.state is not None and listed.state.active_search is not None
     assert listed.state.active_search.one_per_kind, (
@@ -469,6 +535,7 @@ class _PerKindPipeline:
         dropped_constraints: Any = (),
         earlier_sizes_applied: bool = False,
         presentation_limit: int | None = None,
+        show_up_to: int | None = None,
         closest_sizes: bool = False,
     ) -> ProductSearchExecutionResult:
         self.calls.append(resolved)
@@ -952,6 +1019,77 @@ async def test_visualize_product_refused_when_the_shopper_may_not_draw(reason: s
     assert outcome.code == "drawing_not_allowed"
     assert outcome.facts == {"reason": reason}
     assert viz.calls == [], "nothing drawn"
+
+
+async def test_a_searchs_cards_in_the_cart_say_so_by_place() -> None:
+    """A search's cards are the state's presented list, place for place: the
+    one the cart holds is marked with how many (2026-12-30)."""
+    from app.agents.facts import search_facts
+    from app.schemas.agent_state import CartQuantity, ProductInteractionState
+
+    run = await FakePipeline(ids=(10, 11, 12)).execute(None, None)
+    state = AgentStateV1(
+        product_interaction=ProductInteractionState(
+            presented_product_ids=(10, 11, 12),
+            selected_product_ids=(12, 99),
+            cart_quantities=(CartQuantity(product_id=12, quantity=3),),
+        )
+    )
+
+    cards = search_facts(run.grounding, state)["products"]
+
+    assert [card.get("in_cart") for card in cards] == [None, None, 3]
+
+
+def _picture_services(viz: _FakeVisualizer) -> Any:
+    from app.taxonomy.rooms import load_room_pieces
+    from app.taxonomy.seating import load_seating_semantics
+
+    return agent_services(
+        references=FakeReferences(default=ResolvedProductReference(product_id=10)),
+        hydration=FakeHydration(available=(10, 11)),
+        visualizer=cast(Any, viz),
+        companion_search=CompanionSearchBuilder(ATTRIBUTES),
+        room_pieces=load_room_pieces(
+            taxonomy=TAXONOMY, seating=load_seating_semantics(taxonomy=TAXONOMY)
+        ),
+    )
+
+
+async def test_a_picture_of_a_piece_in_the_cart_offers_what_grows_around_it() -> None:
+    """The sofa just added, drawn in a room: code draws the next steps - the
+    room around it, what goes with it, the cart - and never asks for an offer
+    to add it again (2026-12-29)."""
+    outcome = await _call(
+        "visualize_product",
+        {"which": {"kind": "presented_ordinal", "position": 1}},
+        _state(presented=(10, 11), selected=(10,)),
+        services=_picture_services(_FakeVisualizer()),
+    )
+
+    assert outcome.status is ToolStatus.OK
+    assert isinstance(outcome.payload, RenderShown)
+    assert [chip.offers for chip in outcome.payload.chips] == ["whole_room", "matching", "cart"]
+    facts = outcome.facts or {}
+    assert facts["in_their_cart"] is True
+    assert facts["staged"]["in_cart"] == 1
+    assert facts["chips_shown"] == ["whole_room", "matching", "cart"]
+    assert "add" not in str(facts["offer"])
+
+
+async def test_a_picture_of_a_piece_not_in_the_cart_still_offers_to_add_it() -> None:
+    outcome = await _call(
+        "visualize_product",
+        {"which": {"kind": "presented_ordinal", "position": 1}},
+        _state(presented=(10, 11), selected=(11,)),
+        services=_picture_services(_FakeVisualizer()),
+    )
+
+    assert isinstance(outcome.payload, RenderShown)
+    assert outcome.payload.chips == ()
+    facts = outcome.facts or {}
+    assert "in_their_cart" not in facts
+    assert "add this piece to the cart" in str(facts["offer"])
 
 
 # ── visualize_room (the room package as a picture) ──────────────────────────

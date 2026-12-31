@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
+import type { Fetched } from '../api/client'
+import type { SpeechTextResponse } from '../api/types'
 import { GridIcon, ImageIcon, SendIcon, StopIcon } from './icons'
+import { MicButton } from './MicButton'
 
 export const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 
@@ -20,6 +23,8 @@ interface ComposerProps {
   disabled: boolean
   /** A reply is generating: the send button becomes a Stop button. */
   sending: boolean
+  /** Voice input: a recording becomes words in the box once it stops. No mic without it. */
+  onVoice?: (audio: Blob, filename: string) => Promise<Fetched<SpeechTextResponse>>
 }
 
 export function Composer({
@@ -33,6 +38,7 @@ export function Composer({
   onOpenCatalog,
   disabled,
   sending,
+  onVoice,
 }: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -83,8 +89,8 @@ export function Composer({
           <button
             onClick={() => fileRef.current?.click()}
             disabled={disabled}
-            aria-label="Add a photo"
-            title="Add a photo"
+            aria-label="Add a photo or floor plan"
+            title="Add a photo or floor plan"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-card transition hover:border-clay/40 hover:text-clay focus:outline-none focus-visible:ring-2 focus-visible:ring-clay/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImageIcon size={19} />
@@ -118,6 +124,15 @@ export function Composer({
               className="max-h-40 w-full resize-none bg-transparent py-3 text-[15px] text-ink placeholder:text-muted/60 focus:outline-none"
             />
           </div>
+          {onVoice && (
+            <MicButton
+              onRecorded={onVoice}
+              onText={(text) =>
+                onChange((value.trim() ? `${value.trimEnd()} ${text}` : text).slice(0, MAX_CHARS))
+              }
+              disabled={disabled}
+            />
+          )}
           {sending ? (
             <button
               onClick={onStop}
@@ -141,7 +156,7 @@ export function Composer({
         <p className="mt-2 text-center text-[11px] leading-snug text-muted">
           ZORY recommends real products from the retailer&apos;s catalog. Verify details on the
           merchant&apos;s site. Press Enter to send · Shift+Enter for a new line · Add a photo to
-          find furniture like it or see your cart in your room.
+          find furniture like it or see your cart in your room, or a floor plan to plan a room.
         </p>
       </div>
     </div>

@@ -145,9 +145,7 @@ def test_an_unrelated_turn_leaves_the_comparison_alone() -> None:
     )
     later = apply_update(
         state,
-        AgentStateUpdate(
-            product_interaction=ProductInteractionUpdate(focused_product_id=None)
-        ),
+        AgentStateUpdate(product_interaction=ProductInteractionUpdate(focused_product_id=None)),
     )
 
     assert later.product_interaction.compared_product_ids == COMPARED
@@ -167,7 +165,7 @@ def test_an_interaction_may_say_what_kind_it_points_at() -> None:
 
 
 def test_naming_no_kind_is_the_ordinary_case() -> None:
-    """"The second one" names a position and nothing else, and must keep
+    """ "The second one" names a position and nothing else, and must keep
     working without an expectation attached."""
     intent = ProductInteractionIntent(
         op=ProductInteractionOp.SELECT, reference=PresentedOrdinal(position=2)
@@ -198,7 +196,7 @@ def test_the_registry_answers_whether_a_kind_is_approved() -> None:
 
 
 def test_selecting_takes_focus() -> None:
-    """"Show me the one I selected" followed a focus set turns earlier, so a
+    """ "Show me the one I selected" followed a focus set turns earlier, so a
     customer who corrected their choice was shown what they had rejected."""
     from app.schemas.agent_state import ActiveSearchState
     from app.schemas.discovery import ProductSearchRequest
@@ -250,9 +248,7 @@ def test_a_focus_on_an_unseen_product_is_still_refused() -> None:
 
 def test_that_rule_is_documented_where_the_field_is_defined_too() -> None:
     """For whoever reads the contract next."""
-    source = (
-        Path(__file__).parents[2] / "app/schemas/agent_decision.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/schemas/agent_decision.py").read_text()
 
     assert "never from a figure that is not about people" in source.lower()
 

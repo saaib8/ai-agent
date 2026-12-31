@@ -50,6 +50,12 @@ checks.
 
 ## 3. Decisions
 
+**Changed 2026-12-29.** A picture of one product that is already in the cart
+no longer offers to add it (the tool used to ask for that offer whatever the
+cart held). Code draws the chips beside it instead: "Design my room around it"
+where the piece can start a room, "Explore matching items" and "Go to my cart"
+(`agents/v2.176`).
+
 ### D1 - The backend decides who may draw; we respect it
 
 The gateway already knows whether the shopper is signed in, whether their role

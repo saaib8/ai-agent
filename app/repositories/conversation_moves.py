@@ -24,6 +24,7 @@ from app.core.exceptions import SessionConflictError, SessionStoreUnavailableErr
 from app.core.logging import get_logger
 from app.repositories.chat_photos import chat_photo_key
 from app.repositories.finder_photos import photo_key
+from app.repositories.floor_plans import floor_plan_key
 from app.repositories.room_photos import room_photo_key
 from app.repositories.sessions import SHOPPER_CART_KEY_TEMPLATE, session_key, shopper_of
 from app.schemas.session import ShopperCart
@@ -110,6 +111,7 @@ class ConversationMoves:
     async def _beside(self, store_id: int, session_id: str) -> list[str]:
         """The chat's photo, room photo and finder photos: every key that extends its own."""
         keys = [chat_photo_key(store_id, session_id), room_photo_key(store_id, session_id)]
+        keys.append(floor_plan_key(store_id, session_id))
         # The session id admits no glob character, so this matches its photos only.
         async for key in self._client.scan_iter(match=photo_key(store_id, session_id, "*")):
             keys.append(key if isinstance(key, str) else key.decode())

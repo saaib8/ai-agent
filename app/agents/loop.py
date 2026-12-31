@@ -38,9 +38,14 @@ from app.agents.figures import (
     shown,
     without_references,
 )
+from app.agents.payloads import ComparisonShown, ProductShown, SearchShown
+from app.agents.screen import shows_a_screen
 from app.agents.tools.base import ToolKind, ZoryTool
 from app.agents.tools.common import HandBackArgs, RespondArgs
+from app.agents.tools.design import MEASURE_FIT
+from app.agents.tools.lift_flags import lift_misplaced_flags
 from app.agents.tools.registry import ToolRegistry
+from app.agents.tools.shopping import recommended_card
 from app.agents.trace import TraceEvent, TurnTrace, elapsed_ms
 from app.agents.work import ToolRecord, ToolStatus, TurnWork
 from app.core.exceptions import (
@@ -53,6 +58,7 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.integrations.chat_models import call_chat_model
 from app.integrations.llm import schema_violations
+from app.observability.tracing import step
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_turn import MAX_RESPONSE_CHARS
 
@@ -120,6 +126,54 @@ def json_facts(facts: Mapping[str, Any] | None) -> dict[str, JsonValue]:
 logger = get_logger(__name__)
 
 
+def _has_products_to_act_on(work: TurnWork) -> bool:
+    """Whether this turn gave card_actions products to act on: a list a tool
+    showed - a search's cards, never a grid of kinds (its chips are code's) or
+    a room piece's options - one product's details, a comparison, or a product
+    whose fit was just measured: each answer closes on what to do with it
+    (CLAUDE.md 10.2, 10.6)."""
+    return any(
+        r.status is ToolStatus.OK
+        and (
+            (
+                isinstance(r.payload, SearchShown)
+                and not r.payload.kind_cards
+                and bool(r.payload.grounding.products)
+            )
+            or isinstance(r.payload, (ProductShown, ComparisonShown))
+            or r.tool == MEASURE_FIT
+        )
+        for r in work.records
+    )
+
+
+async def _show_recommended(
+    agent: AgentPersona,
+    reply: RespondArgs,
+    work: TurnWork,
+    context: ToolContext,
+    trace: TurnTrace,
+) -> bool:
+    """Whether the card of the product a reply recommends is shown: only when
+    nothing a tool did this turn is on screen - a recommendation then comes
+    with the product it names and its buttons, whatever `show` said, since
+    "unchanged" had nothing of this turn's to hold back. A reference that
+    names nothing shows no card - the words still stand."""
+    assert reply.recommends is not None
+    if any(shows_a_screen(r) for r in work.records):
+        return False
+    card = await recommended_card(reply.recommends, work, context)
+    trace.add(TraceEvent(agent.value, "tool", "recommends", 0, card.status.value))
+    if card.status is not ToolStatus.OK:
+        logger.info("recommended_card_not_shown", agent=agent.value, code=card.code)
+        return False
+    work.record(
+        ToolRecord(agent=agent, tool="recommends", status=ToolStatus.OK, payload=card.payload),
+        card.state,
+    )
+    return True
+
+
 class AgentLoop:
     def __init__(self, registry: ToolRegistry, *, max_tool_calls: int) -> None:
         self._registry = registry
@@ -140,8 +194,13 @@ class AgentLoop:
         *,
         only: frozenset[str] | None = None,
         wording_model: BaseChatModel | None = None,
+        before_reply: str | None = None,
     ) -> HopEnd:
         """Run the agent until it replies or hands back.
+
+        `before_reply` names the tool a tapped button shows (`Tap.before_reply`):
+        a reply that never called it is sent back once, so a tap on a kind's
+        card opens that kind's page rather than words about the grid.
 
         `only` narrows what is offered - a tap's owner is offered `respond`
         alone - but never widens it past the agent's allowlist. Once a room
@@ -157,6 +216,7 @@ class AgentLoop:
         offered = frozenset(t.name for t in tools)
         exchange: list[BaseMessage] = list(messages)
         tools_run = 0
+        tap_sent_back = False
 
         while True:
             if budget.last_call and len(tools) > 1:
@@ -213,9 +273,11 @@ class AgentLoop:
             # back, so the agent sees why rather than replying as if it had.
             beside_failed = False
             done_this_step: list[JsonValue] = []
-            # A record kept beside the reply runs before it, whatever order
-            # the model wrote them in.
-            for call in sorted(reply.tool_calls, key=self._ends_the_hop):
+            # A record of what they said runs before everything else in the
+            # step, and the reply or hand-back last, whatever order the model
+            # wrote them in: a note or taste said this message reaches the
+            # search sent beside it.
+            for call in sorted(reply.tool_calls, key=self._step_order):
                 call_id = _call_id(call.get("id"))
                 name = call["name"]
                 if ended is not None:
@@ -238,7 +300,9 @@ class AgentLoop:
                     exchange.append(_answer(call_id, ToolStatus.REFUSED, "not_permitted"))
                     continue
                 try:
-                    args = tool.args.model_validate(call["args"])
+                    args = tool.args.model_validate(
+                        lift_misplaced_flags(name, tool.args, call["args"])
+                    )
                 except ValidationError as exc:
                     violations = schema_violations(exc)
                     # The rules broken, never the values (CLAUDE.md 21.1, 22).
@@ -269,6 +333,33 @@ class AgentLoop:
                     continue
                 if tool.kind is ToolKind.RESPOND:
                     assert isinstance(args, RespondArgs)
+                    if (
+                        before_reply is not None
+                        and before_reply in offered
+                        and not tap_sent_back
+                        and not any(r.tool == before_reply for r in work.by(agent))
+                    ):
+                        # The tapped button is that tool's page: answered in
+                        # words instead, the reply goes back once.
+                        tap_sent_back = True
+                        budget.correct(agent=agent.value, reason_detail="tap not run")
+                        trace.add(TraceEvent(agent.value, "tool", name, 0, "invalid"))
+                        exchange.append(
+                            _answer(
+                                call_id,
+                                ToolStatus.INVALID,
+                                "tapped_button_not_run",
+                                {
+                                    "rule": (
+                                        f"The customer tapped the button that runs "
+                                        f"{before_reply}: call it for what they tapped, "
+                                        "then reply about what it shows - never answer "
+                                        "the tap from what is already on screen."
+                                    ),
+                                },
+                            )
+                        )
+                        continue
                     written, rules = render_reply(args, figure_table(work))
                     if rules:
                         # A key that names no figure, or chips the figures made
@@ -317,6 +408,33 @@ class AgentLoop:
                             )
                         )
                         continue
+                    if args.card_actions and not _has_products_to_act_on(work):
+                        # Chips on the cards need cards: with none shown or
+                        # measured this turn they would act on nothing.
+                        budget.correct(agent=agent.value, reason_detail="card actions, no list")
+                        trace.add(TraceEvent(agent.value, "tool", name, 0, "invalid"))
+                        exchange.append(
+                            _answer(
+                                call_id,
+                                ToolStatus.INVALID,
+                                "card_actions_need_products",
+                                {
+                                    "rule": (
+                                        "card_actions only beside a list of products a tool "
+                                        "showed this turn, one product's details, a "
+                                        "comparison or a fit measure_fit just measured. "
+                                        "Otherwise close on a question with choices that "
+                                        "answer it."
+                                    ),
+                                    **({"done_already": done_this_step} if done_this_step else {}),
+                                },
+                            )
+                        )
+                        continue
+                    if args.recommends is not None and await _show_recommended(
+                        agent, args, work, context, trace
+                    ):
+                        written = written.model_copy(update={"show": "product"})
                     ended = Responded(agent, written)
                     exchange.append(_answer(call_id, ToolStatus.OK))
                     continue
@@ -351,6 +469,15 @@ class AgentLoop:
         tool = self._registry.get(call["name"])
         return tool is not None and tool.kind in (ToolKind.RESPOND, ToolKind.HAND_BACK)
 
+    def _step_order(self, call: Mapping[str, Any]) -> int:
+        """0 for a record of what they said (`said_first`), 2 for what ends
+        the hop, 1 for the rest - a stable sort keeps the model's order within
+        each, so a room tag still follows the add it tags."""
+        if self._ends_the_hop(call):
+            return 2
+        tool = self._registry.get(call["name"])
+        return 0 if tool is not None and tool.said_first else 1
+
     async def execute(
         self,
         agent: AgentPersona,
@@ -370,21 +497,30 @@ class AgentLoop:
             # team.py, chat_runtime).
             trace.rendering = True
         started = time.perf_counter()
-        try:
-            outcome = await tool.handler(args, context, work)
-        except (InvalidRequestError, TaxonomyValidationError) as exc:
-            # A rule said no: the model is told which, by its code, and what was
-            # wrong and what would be right - so it corrects itself rather than
-            # guessing again. Outages and defects are not caught - they are not
-            # the model's to recover.
-            why = refusal_facts(exc, context)
-            work.record(
-                ToolRecord(agent=agent, tool=tool.name, status=ToolStatus.REFUSED, code=exc.code)
-            )
-            trace.add(
-                TraceEvent(agent.value, "tool", tool.name, elapsed_ms(started), "refused", exc.code)
-            )
-            return _answer(call_id, ToolStatus.REFUSED, exc.code, why)
+        # Its own step in the turn's trace, so the model calls a tool makes sit
+        # under it - named, timed and with its outcome, never its arguments.
+        async with step(tool.name, "tool", {"zory_agent": agent.value}) as traced:
+            try:
+                outcome = await tool.handler(args, context, work)
+            except (InvalidRequestError, TaxonomyValidationError) as exc:
+                # A rule said no: the model is told which, by its code, and what
+                # was wrong and what would be right - so it corrects itself
+                # rather than guessing again. Outages and defects are not caught
+                # - they are not the model's to recover.
+                traced.note(status=ToolStatus.REFUSED.value, code=exc.code)
+                why = refusal_facts(exc, context)
+                work.record(
+                    ToolRecord(
+                        agent=agent, tool=tool.name, status=ToolStatus.REFUSED, code=exc.code
+                    )
+                )
+                trace.add(
+                    TraceEvent(
+                        agent.value, "tool", tool.name, elapsed_ms(started), "refused", exc.code
+                    )
+                )
+                return _answer(call_id, ToolStatus.REFUSED, exc.code, why)
+            traced.note(status=outcome.status.value, code=outcome.code)
         facts = json_facts(outcome.facts)
         record = ToolRecord(
             agent=agent,
@@ -393,6 +529,7 @@ class AgentLoop:
             code=outcome.code,
             facts=facts,
             payload=outcome.payload,
+            beside=outcome.beside,
             acted=outcome.payload is not None or outcome.state is not None,
         )
         work.record(record, outcome.state)

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   SearchAction,
@@ -14,7 +16,7 @@ import type {
   RenderRoomSpec,
   RenderView,
 } from './api/types'
-import { getCompareGroups } from './api/client'
+import { getCompareGroups, postTranscription } from './api/client'
 import { CatalogDialog } from './components/catalog/CatalogDialog'
 import type { CatalogStep } from './components/catalog/CatalogDialog'
 import { ChatPanel } from './components/ChatPanel'
@@ -145,6 +147,13 @@ export default function App() {
   // The photo button attaches a photo to the next message; nothing is sent yet.
   const handlePhoto = useCallback((file: File) => setPhoto(file), [])
 
+  // The microphone puts the words heard in the box; nothing is sent yet.
+  const handleVoice = useCallback(
+    (audio: Blob, filename: string) =>
+      postTranscription(config.config.apiBase, { storeId: config.config.storeId, audio, filename }),
+    [config.config.apiBase, config.config.storeId],
+  )
+
   const handlePickObject = useCallback(
     (photoTurnId: string, imageId: string, object: FinderObject) => {
       if (chat.sending) return
@@ -201,16 +210,6 @@ export default function App() {
     },
     [chat, config.config, say],
   )
-
-  const handleShowMoreOptions = useCallback(() => {
-    if (chat.sending) return
-    setSwap(null)
-    // Deterministic: re-run the search in progress, excluding everything just
-    // shown. No model decides whether "show me more" means a new search.
-    void chat.send(say.differentOptions, config.config, {
-      search: { kind: 'more_options' },
-    })
-  }, [chat, config.config, say])
 
   const handleExcludeProduct = useCallback(
     (product: GroundedProduct) => {
@@ -445,6 +444,24 @@ export default function App() {
     [chat, config.config],
   )
 
+  const handleFitFormSubmit = useCallback(
+    (answer: FitFormAction, summary: string) => {
+      if (chat.sending || chat.picking) return
+      setSwap(null)
+      void chat.send(summary, config.config, { fitForm: answer })
+    },
+    [chat, config.config],
+  )
+
+  const handleProductFormSubmit = useCallback(
+    (answer: ProductFormAction, summary: string) => {
+      if (chat.sending || chat.picking) return
+      setSwap(null)
+      void chat.send(summary, config.config, { productForm: answer })
+    },
+    [chat, config.config],
+  )
+
   const handleDropChip = useCallback(
     (chip: BriefChip) => {
       if (chat.sending || chat.picking) return
@@ -468,14 +485,6 @@ export default function App() {
     },
     [chat, config.config, say],
   )
-
-  // A room package's "Add all to cart": a structured room action, sent as a
-  // turn like Swap, so the reply says what was added and carries the cart.
-  const handleAddRoomToCart = useCallback(() => {
-    if (chat.sending || chat.picking) return
-    setSwap(null)
-    void chat.send(say.addAllToCart, config.config, { bundle: { kind: 'add_to_cart' } })
-  }, [chat, config.config, say])
 
   const handleCombination = useCallback(
     (op: 'choose' | 'dismiss' | 'more', position: number | null) => {
@@ -724,14 +733,13 @@ export default function App() {
           onPickAlternative={handlePickAlternative}
           onAddToRoom={handleAddToRoom}
           onUseRoomOption={handleUseRoomOption}
-          onShowMoreOptions={handleShowMoreOptions}
           onExcludeProduct={handleExcludeProduct}
           onVisualize={handleVisualize}
           onVisualizeInRoom={(file) => void handleVisualizeInRoom(file)}
           onRerenderInRoom={(photoId) => void handleRerenderInRoom(photoId)}
           roomPhotoPreview={roomPhoto?.previewUrl ?? null}
-          onAddRoomToCart={handleAddRoomToCart}
           onOpenCatalog={() => setCatalogStep('browse')}
+          onVoice={handleVoice}
           onRerenderSelection={handleRerenderSelection}
           onEditSelection={handleEditSelection}
           picks={chat.picks}
@@ -760,6 +768,8 @@ export default function App() {
           onChoice={handleChoice}
           onBriefSubmit={handleBriefSubmit}
           onRoomFormSubmit={handleRoomFormSubmit}
+          onFitFormSubmit={handleFitFormSubmit}
+          onProductFormSubmit={handleProductFormSubmit}
           onDropChip={handleDropChip}
           onCombination={handleCombination}
         />

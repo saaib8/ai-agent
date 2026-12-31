@@ -97,6 +97,12 @@ class CardLabels(BaseModel):
     # ── a catalogue tile ────────────────────────────────────────────────────
     add: str
     view: str
+    show_more: str
+    """The button under a chat search's cards revealing the next few."""
+    show_similar: str
+    """Once every card shows: the next page of the same search."""
+    show_different: str
+    """Once every card shows: Sara asks what they would like to change."""
     room_limit: str
     """"A room can show up to {max} products"."""
 
@@ -133,6 +139,23 @@ class CardLabels(BaseModel):
     """No total: the pieces are priced in more than one currency."""
     total_nothing_priced: str
     """No total: nothing in the room is being bought."""
+    # ── the order card ──────────────────────────────────────────────────────
+    order: str
+    """"Order" - the card's heading beside the number."""
+    order_shipment: str
+    order_delivered_on: str
+    """"Delivered {date}"."""
+    order_expected_on: str
+    """"Expected {date}" - only where the carrier gave a date."""
+    order_shipped_on: str
+    """"Shipped {date}"."""
+    order_refunded: str
+    """"Refunded {amount}"."""
+    order_warranty_until: str
+    """"Warranty until {date}"."""
+    order_no_longer_sold: str
+    order_quantity: str
+    """"x {count}"."""
     camera_view: str
     view_corner: str
     view_eye_level: str
@@ -220,9 +243,28 @@ class CardLabels(BaseModel):
     say_not_option: str
     say_more_seating: str
     say_other_options: str
+    design_my_room: str
+    """"Design my room around it" - the chip beside a grid of kinds after an add,
+    when the piece can start a room. What it says names the room where a fact
+    knows it (`say_design_named_room`, `say_design_room_around`,
+    `say_design_a_room`)."""
+    visualize_piece: str
+    """"Visualize the {name} in my room" - the chip beside a grid of kinds that
+    draws the piece just added in a room, where pictures are set up."""
+    say_visualize_piece: str
+    shop_another_product: str
+    """"Shop another product" - beside every grid of kinds."""
+    say_shop_another_product: str
+    go_to_my_cart: str
+    """"Go to my cart" - beside every grid of kinds, and beside a picture of a
+    piece already in the cart."""
+    say_go_to_my_cart: str
+    explore_matching_items: str
+    """"Explore matching items" - beside a picture of a piece already in the
+    cart: what goes with it. What it says is `say_what_goes_with`."""
     another_kind: str
-    """"Another {name}" - the chip beside a grid of kinds for a second of the
-    piece's own kind (a second sofa)."""
+    """"Another {name}" - no longer drawn beside a grid of kinds (2026-12-29);
+    kept for older widgets, like the labels below it up to `say_visualize_cart`."""
     say_another_kind: str
     design_named_room: str
     """"Design the {room}" - the chip beside a grid of kinds when the piece's
@@ -251,9 +293,33 @@ class CardLabels(BaseModel):
     """A finishing touch's card button, while the room is designed."""
     say_add_to_room: str
     """"Add this {name} to my room" - the message "Add to room" records."""
+    use_this_piece: str
+    """"Use this {name}" - a card's button among a room piece's options: the
+    swap into the room in that piece's place, never the cart. {name} is the
+    card's kind."""
+    choose_replacement: str
+    """The line above a room piece's options: tap "Use this" on the one they
+    like and the room is rebuilt around it. {name} is the piece's kind."""
     room_in_cart: str
     """The room package's tag once the room is in their cart - a record of how
-    it was designed, no longer edited."""
+    it was designed, no longer edited. Also a piece's tag on a room still being
+    designed, when the cart already holds it."""
+    swap_a_product: str
+    """"Swap a product" - beside a designed room (docs/room-one-form-plan.md):
+    the designer asks which piece."""
+    say_swap_a_product: str
+    add_finishing_pieces: str
+    """"Add finishing pieces" - beside a designed room, even with its budget used."""
+    say_add_finishing_pieces: str
+    add_remaining_products: str
+    """"Add remaining products" - beside a designed room when a piece of it is
+    already in the cart; `add_room_to_my_cart` when none is."""
+    say_add_remaining_products: str
+    add_room_to_my_cart: str
+    say_add_room_to_my_cart: str
+    design_another_room: str
+    """"Design another room" - after a room goes into the cart."""
+    say_design_another_room: str
     say_use_option: str
     say_visualize_room: str
     say_visualize_in_room: str
@@ -349,19 +415,26 @@ class CardLabels(BaseModel):
     room_form_budget: str
     room_form_budget_box: str
     room_form_size: str
+    """"Room dimensions" - the length and width boxes, no chips."""
     room_form_length: str
     room_form_width: str
     room_form_metres: str
     """The unit beside the size boxes."""
-    room_form_size_small: str
-    """"Small · about {size}"."""
-    room_form_size_medium: str
-    room_form_size_large: str
-    """"Large · {size} or more"."""
+    room_form_seats: str
+    """"How many people usually sit there?" - a living or dining room's."""
+    room_form_purpose: str
+    """"What is it mostly for?" - a living room's."""
+    room_form_purpose_family: str
+    room_form_purpose_hosting: str
+    room_form_purpose_reading: str
+    room_form_purpose_children: str
     room_form_colours: str
     room_form_style: str
     room_form_look_box: str
     room_form_you_decide: str
+    room_form_note: str
+    """The form's last box: anything else, in their own words (optional)."""
+    room_form_note_box: str
     room_form_up_to: str
     """"Up to {max}", beside a question where several may be chosen."""
     room_form_submit: str
@@ -372,3 +445,60 @@ class CardLabels(BaseModel):
     room_form_no_preference: str
     """The sent form's line when nothing on it was chosen - only about the
     form's own questions, so it never reads as "skip the rest"."""
+
+    # ── the fit form (docs/fit-form-plan.md) ────────────────────────────────
+    fit_form_title: str
+    """"Check if {name} fits"."""
+    fit_form_room: str
+    fit_form_size: str
+    fit_form_note: str
+    fit_form_note_box: str
+    fit_form_submit: str
+    fit_form_skip: str
+    fit_form_size_needed: str
+    """Under the size when Check fit is tapped without both sides."""
+    fit_form_sent: str
+    """The shopper's own message after Check fit."""
+    fit_form_skipped: str
+    """The shopper's own message after Skip for now."""
+
+    # ── the product form (docs/product-form-plan.md) ────────────────────────
+    product_form_budget: str
+    product_form_budget_hint: str
+    """"In this store: {from} to {to} {unit}" - the kind's real prices."""
+    product_form_up_to: str
+    """The word beside the budget's one box."""
+    product_form_size: str
+    product_form_size_hint: str
+    """"In this store: {from} to {to} cm {side}"."""
+    product_form_side_wide: str
+    product_form_side_long: str
+    product_form_side_deep: str
+    product_form_from: str
+    product_form_to: str
+    product_form_cm: str
+    product_form_colours: str
+    product_form_colours_box: str
+    product_form_styles: str
+    product_form_styles_box: str
+    product_form_materials: str
+    product_form_materials_box: str
+    """Asks how they will use it: most shoppers do not know materials."""
+    product_form_seats: str
+    product_form_seats_box: str
+    product_form_shape: str
+    """A sofa's type question: one of a straight sofa, a sectional, a single
+    seater or a chaise lounge - the last three named as the vocabulary names
+    their types."""
+    product_form_shape_straight: str
+    product_form_kind: str
+    product_form_kind_box: str
+    product_form_pick_any: str
+    """Beside a question where several may be chosen."""
+    product_form_note: str
+    """The form's last section: anything else, in their own words, optional."""
+    product_form_note_box: str
+    product_form_submit: str
+    """The one button, "Show me {kind} options"."""
+    product_form_sent: str
+    """The shopper's own message after they send the form."""

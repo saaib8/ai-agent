@@ -74,10 +74,13 @@ show `labels.not_listed` ("Not listed" / "غير مذكور"), never drop the ro
 details the compared kinds do not have are left out by the server (seats on a
 coffee maker, a depth on a rug). A piece whose store recorded only one floor size
 shows it in the width row with `one_side: true` and `display` worded as listed
-("240 cm (one side listed)" / "240 سم (مذكور ضلع واحد)"). The rating, weight, warranty and discount cells carry
-`display` - the value worded for the reply's language ("4.5 من تقييمين", "24 شهرًا",
-"خصم 20%، كان 1,250 ريال") - show it in place of `value`. Main material has no
-reviewed Arabic words, so it is shown as the store stored it (`value`). Row names are `labels.field_main_material`, `field_rating`,
+("240 cm (one side listed)" / "240 سم (مذكور ضلع واحد)"). Every known cell but a seat
+count carries `display` - the value worded for the reply's language: the price
+("3,719 ريال"), each size ("250 سم"), the kind, colour, styles and main material in
+the vocabulary's words ("كنبة", "بيج", "عصري، بسيط", "قماش بوليستر"), the rating,
+weight, warranty and discount ("4.5 من تقييمين", "24 شهرًا", "خصم 20%، كان 1,250
+ريال") - show it in place of `value`, which stays the English the agents read
+(2026-12-30). Row names are `labels.field_main_material`, `field_rating`,
 `field_weight`, `field_warranty`, `field_discount`.
 
 ## 2. Every reply carries `labels`
@@ -92,8 +95,8 @@ photo-search replies and room-picture replies all carry it. Grouped:
 | Product card | `select`, `selected`, `more_like_this`, `not_this_one`, `compare`, `view_product`, `like`, `liked`, `like_product`, `unlike_product`, `widened`, `your_pick`, `show_different_options` |
 | Compare bar | `compare_same_kind`, `compare_limit`, `compare_title`, `compare_count`, `compare_need_two`, `compare_one_more`, `stop_comparing`, `clear` |
 | Picks tray | `your_picks`, `goes_with`, `what_goes_with`, `what_goes_with_product`, `remove_pick`, `focused_pick` |
-| Catalogue tile | `add`, `view`, `room_limit` |
-| Room package (section 4) | `room_package`, `your_seating`, `seating_option`, `choose_this`, `not_this_option`, `more_options`, `status_*`, `locked`, `already_owned`, `swap`, `swap_piece`, `remove`, `remove_piece`, `add_to_room`, `room_in_cart`, `each`, `new_spend`, `budget_up_to`, `budget_under`, `within_budget`, `over_budget`, `total_mixed_units`, `total_nothing_priced`, `camera_view`, `view_corner`, `view_eye_level`, `view_isometric`, `view_top_down`, `visualize`, `upload_room_photo`, `place_in_my_room`, `change_photo` |
+| Catalogue tile | `add`, `view`, `room_limit`, `show_more` (the button under a chat search's cards) |
+| Room package (section 4) | `room_package`, `your_seating`, `seating_option`, `choose_this`, `not_this_option`, `more_options`, `status_*`, `locked`, `already_owned`, `swap`, `swap_piece`, `remove`, `remove_piece`, `add_to_room`, `use_this_piece`, `choose_replacement`, `room_in_cart`, `each`, `new_spend`, `budget_up_to`, `budget_under`, `within_budget`, `over_budget`, `total_mixed_units`, `total_nothing_priced`, `camera_view`, `view_corner`, `view_eye_level`, `view_isometric`, `view_top_down`, `visualize`, `upload_room_photo`, `place_in_my_room`, `change_photo` |
 | Card of questions | `narrow_down`, `quick_taps`, `narrow_these_down`, `up_to`, `cancel`, `anything_else`, `remove_chip`, `choice_or` (between several chosen chips in the message it sends) |
 | Comparison table | `comparison_heading`, `comparison_field`, `field_<row.field>` (one per comparison field: `field_price`, `field_main_color`, ...), `comparison_different`, `comparison_same`, `listed_dimensions`, `listed_caveat`, `not_listed`, `not_listed_title` |
 | Reply chips | `quick_reply`, `goes_well_with_it`, `also_goes_well_with_it` |
@@ -182,8 +185,11 @@ layout).
 
 When the cards are the alternatives for one piece of the room, the
 presentation says so: `product_source: "room_options"` and `options_for_piece`
-(the piece, by its card's place in the room package). Draw each card with one
-action, the `swap` label ("Use this"): it sends `bundle_action`
+(the piece, by its card's place in the room package). Above the cards, draw
+`choose_replacement` ("Choose a replacement {name} - tap “Use this”…", `{name}`
+the piece's kind). Draw each card with one action, `use_this_piece` ("Use this
+{name}", `{name}` the card's `display.kind`; in Arabic "استخدم هذا", with no
+placeholder - 2026-12-30): it sends `bundle_action`
 `{"kind": "swap", "bundle_ordinal": options_for_piece, "alternative_ordinal": <the
 card's place>}` with `say_use_option` as the message. Do not offer Select / Add to
 cart or Like on these cards: the option replaces the piece in the room, and
@@ -205,7 +211,12 @@ rug), each standing for its kind. The presentation marks it:
   "more_options": false,
   "kind_names": {"nightstand": "Nightstands", "carpet": "Rugs", "table-lamp": "Table lamps"},
   "products": [ {"commerce": {"category": "tables", "subcategory": "nightstand"}, "image_url": "..."} ],
-  "choices": [ {"label": "Design the bedroom", "value": "Design the bedroom around my bed"} ]
+  "choices": [
+    {"label": "Design my room around it", "value": "Design the bedroom around my bed", "highlight": false},
+    {"label": "Visualize the bed in my room", "value": "Visualize the bed I just added in my room", "highlight": false},
+    {"label": "Shop another product", "value": "I'd like to shop for another product", "highlight": false},
+    {"label": "Go to my cart", "value": "Show me my cart", "highlight": true}
+  ]
 }
 ```
 
@@ -227,13 +238,95 @@ rug), each standing for its kind. The presentation marks it:
   page that comes back is an ordinary list (`kind_cards: false`,
   `more_options: true`) with full cards and their buttons.
 - **The chips under the cards** (`presentation.choices`) are only the server's,
-  at most two plain chips sent as words: "Another sofa" (a piece that seats
-  several), and "Design the bedroom" when the piece's room is known or "Design a
-  room around it" when it is not. Draw them **under the cards, on the same left
-  edge**, with no "Quick reply" label. There are no kind chips beside the cards -
-  the cards are the kinds.
+  sent as words - the behaviour simulator's four, in this order (2026-12-29):
+  "Design my room around it" (only when the piece can start a room; what it
+  says names the room where it is known), "Visualize the bed in my room" (only
+  where pictures are set up), "Shop another product" and "Go to my cart". Draw
+  them **under the cards, on the same left edge**, with no "Quick reply" label;
+  "Go to my cart" comes with `"highlight": true` - draw it filled (see "A filled
+  chip" below). There are no kind chips beside
+  the cards - the cards are the kinds. The labels `another_kind`,
+  `design_named_room`, `design_room_around`, `design_a_room`,
+  `visualize_named_room` and `visualize_cart` are still sent, for older widgets,
+  but no chip uses them.
 - **No "different options" button** under the grid (`more_options: false`):
-  it is a mix of kinds, not one list to page.
+  it is a mix of kinds, not one list to page. (Since 2026-12-14 no grid has one:
+  `more_options` is always false, and "show me more" is asked in words.)
+
+### A filled chip: `highlight` (new, 2026-12-31)
+
+Every chip in `presentation.choices` carries `"highlight": true | false`. Draw a
+chip with `highlight: true` **filled** (the brand colour as its background, white
+words) and every other chip outlined, and draw the chips **in the order sent** -
+never move or colour a chip by reading its words. At most one chip is
+highlighted. It is the add to the cart, which the server sends first:
+
+- beside a new list of products: "Add 2nd to cart", then Compare 1st and 2nd,
+  View 2nd details, Check if 2nd fits, Go to my cart;
+- beside one product's details, or a fit that fits: "Add 2nd to cart" / "Add
+  this to cart", first;
+- beside a comparison: the add for the product the reply leans to, first ("Add
+  2nd to cart", then "Add 1st to cart" outlined, then Check if 2nd fits);
+- beside a designed room: Add the room to my cart (or Add remaining products),
+  then Swap a product, Add finishing pieces.
+
+Where there is no add - beside the grid of what goes with a pick, a picture of a
+piece already in the cart, or after a whole room goes into the cart - "Go to my
+cart" is the highlighted chip, in the place it is sent. A reply may
+have none highlighted (a question's answers never are). An older widget that
+ignores the field still works: it draws the add chip first, outlined.
+
+```json
+"choices": [
+  {"label": "Add 2nd to cart", "value": "Add the 2nd one to my cart", "highlight": true},
+  {"label": "Compare 1st and 2nd", "value": "Compare the 1st and 2nd ones", "highlight": false}
+]
+```
+
+### One card an agent recommends
+
+When an agent singles out one product in words ("I'd choose the second
+sofa") and nothing new was searched, the reply comes with that product's card:
+`product_source: "detail"`, one product. When it is one of the cards of the
+list on screen, the product carries its `presented_ordinal` and the
+presentation that list's `list_revision`: draw the card with the same buttons
+as on the list (Select / Add to cart, Like, More like this), acting on that
+list and position exactly as a tap on the list's card would. Without
+`list_revision` it is a product shown on its own, with no buttons. (Since
+2026-12-16; `product_details` - "tell me about the second one" - comes the same
+way.)
+
+### Show more: a list shown a few at a time
+
+A product list in the chat - a search by any agent and its pages, More like
+this, a kind's page after a pick, and a room piece's options (`product_source`
+`room_options`, whose cards say "Use this") - comes with up to 9 products and
+`presentation.shown_first` (3) when there are more than that. Read
+`shown_first` on every list, whatever its `product_source`:
+
+- **Draw the first `shown_first` cards** and, under them, a button worded
+  `labels.show_more` ("Show more" / "عرض المزيد").
+- **Each tap reveals `shown_first` more**, on the page only - no request, no
+  message. Once every card shows, the button is gone (9 cards: 3, 6, 9, none).
+- **Every card is already the customer's**: Select, Like, Compare and "the
+  seventh one" work on a card still hidden, by its `presented_ordinal`.
+- **Absent `shown_first`** (any other list, or 3 or fewer cards): draw them all.
+  A widget that ignores it draws all 9, which still works.
+- **Once every card shows**, nothing is drawn in place of Show more. The
+  Show similar options and Show different options buttons (2026-12-15) were
+  removed on 2026-12-29: `presentation.similar_options` and
+  `presentation.different_options` are no longer sent, so a widget that still
+  reads them draws neither. A tap a widget still sends - `"search_action":
+  {"kind": "more_options"}` (the next page) or `{"kind": "different_options"}`
+  (Sara asks what they would like to change) - is still answered, and
+  `labels.show_similar` / `labels.show_different` are still sent for such a
+  widget; drop the buttons when convenient.
+- **"Show similar options" and "Show different options" as chips**
+  (2026-12-30): when the shopper turns the cards down with no reason, Sara asks
+  whether they want more like these or something different, and those two
+  chips carry `search_action` `{"kind": "more_options"}` and `{"kind":
+  "different_options"}`. Send the structured action with the chip's `value` as
+  the message, as for any chip with an action.
 - A kind chip still sent beside an ordinary list (no `kind_cards`) carries the
   same `product_action` `companion` and is tapped the same way, with its
   `value` as the message.
@@ -276,8 +369,8 @@ session it already verified, on both calls:
 
 **Select now means Add to cart.** The picks tray is the cart (CLAUDE.md 36): the
 card button (`select` = "Add to cart", `selected` = "In cart"), a typed "add the
-7th one", a seating combination's button and a room package's "Add all to cart"
-all put products in the same list, with how many of each. The ai-agent keeps the
+7th one", a seating combination's button and a designed room's "Add the room to my
+cart" chip all put products in the same list, with how many of each. The ai-agent keeps the
 cart in the conversation; the widget copies every change into the store's own cart.
 
 **Where the cart comes from.** Every chat reply and every `POST /v1/picks` answer
@@ -344,11 +437,11 @@ reads it without a turn (an unstarted session is an empty cart at revision 0).
   draw them together beside the question - never under "also goes well with it".
 - **Favourites are `liked` only.** `picks` are the cart now: draw them as "in cart",
   never as favourites.
-- **Add all:** a room package's button is `add_all_to_cart` ("Add all to cart · {price}",
-  `{price}` = the room's `totals.display.new_spend`) and sends a chat turn with
-  `bundle_action: {"kind": "add_to_cart"}` and `say_add_all_to_cart` as the message -
-  every piece being bought, with its quantity; pieces they already own stay out. A
-  seating combination's button uses the same label with its own total and sends the
+- **Adding a room:** a designed room has no button of its own since 2026-12-30: it is
+  the reply's chip, Add the room to my cart or Add remaining products, carrying
+  `bundle_action: {"kind": "add_to_cart"}` (6.1) - every piece being bought, with its
+  quantity; pieces they already own stay out. A seating combination's button is
+  `add_all_to_cart` ("Add all to cart · {price}", with its own total) and sends the
   existing `search_action` `combination` / `choose`.
 - **Copying into the store's cart (Salla).** Only the storefront page can write the
   shopper's cart. Sync from the whole cart, not only from `changes`: a reply that
@@ -413,22 +506,30 @@ reads it without a turn (an unstarted session is an empty cart at revision 0).
 - The cart lives as long as the conversation (`ZORY_SESSION__TTL_S`); the store's
   own cart outlives it.
 
-## 6.1 The room form (new, 2026-11-19)
+## 6.1 The room form (new, 2026-11-19; one form since 2026-12-30)
 
-Plan: `docs/room-form-plan.md`. When Nora starts a room, her reply carries
-`presentation.room_form` beneath its one-line message:
+Plans: `docs/room-form-plan.md`, `docs/room-one-form-plan.md`. When Nora starts a
+room, her reply carries `presentation.room_form` beneath its one-line message.
+It is the room's only set of questions: nothing is asked after it, and the room
+comes back on the next reply.
 
 ```json
-{"number": 1, "submit_label": "Design it",
+{"number": 1, "submit_label": "Create room plan",
  "budget_needed": "Choose or type a budget", "budget_missing": false,
+ "note_label": "Anything else you'd like me to keep in mind? (Optional)",
+ "note_placeholder": "e.g. keep the walkway clear, or a reading corner",
  "questions": [
-   {"kind": "budget", "label": "Your budget", "required": true, "max_choices": 1,
+   {"kind": "budget", "label": "Budget for the whole room", "required": true, "max_choices": 1,
     "placeholder": "or type your amount",
     "choices": [{"key": "5000", "label": "5,000 SAR"}, {"key": "10000", "label": "10,000 SAR"}]},
-   {"kind": "size", "label": "Room size", "max_choices": 1,
-    "choices": [{"key": "small", "label": "Small · about 3 × 3 m"}],
+   {"kind": "size", "label": "Room dimensions", "max_choices": 1, "choices": [],
     "dimensions": {"length_label": "Length", "width_label": "Width", "unit": "m",
                    "step": "0.1", "minimum": "1", "maximum": "30"}},
+   {"kind": "seats", "label": "How many people usually sit there?", "max_choices": 1,
+    "choices": [{"key": "1-2", "label": "1–2"}, {"key": "3-4", "label": "3–4"}]},
+   {"kind": "purpose", "label": "What is it mostly for?", "max_choices": 1,
+    "choices": [{"key": "family", "label": "Family time and TV"},
+                {"key": "hosting", "label": "Hosting guests"}]},
    {"kind": "colours", "label": "Colours", "max_choices": 3,
     "choices": [{"key": "Beige", "label": "Beige"}]},
    {"kind": "style", "label": "Style", "max_choices": 2, "placeholder": "or describe the look",
@@ -438,13 +539,17 @@ Plan: `docs/room-form-plan.md`. When Nora starts a room, her reply carries
 
 **Draw:** each question's `label`, its `choices` as chips (pick up to
 `max_choices`), and - when `placeholder` is set - a text box beside them. The
-size has `dimensions` instead: two number boxes (length and width, with up and
-down, `step`, `minimum` and `maximum`) and the `unit` beside them; a size chip
-and the boxes are one answer - the newest wins. Any
-question may be missing (already known). One button, `submit_label`. The words
-are in the reply's language; never translate them.
+size has `dimensions` and no chips (since 2026-12-30): one field, the room's
+length × width - two number boxes on one line, with up and down, `step`,
+`minimum` and `maximum`, the `unit` after them. Any
+question may be missing (already known, or not asked for this room: `seats` and
+`purpose` come for a living room, `seats` alone for a dining room; colours and
+style are left off when a piece in their cart sets the room's look). Last, a
+text box (`note_label` above it, `note_placeholder` inside it), optional. One
+button, `submit_label`. The words are in the reply's language; never translate
+them.
 
-**The budget is required.** Design it sends only with a budget chip or text;
+**The budget is required.** The button sends only with a budget chip or text;
 otherwise show `budget_needed` under the budget and send nothing. When
 `budget_missing` is true, mark the budget question the same way.
 
@@ -453,15 +558,378 @@ and:
 
 ```json
 "room_form_action": {"form": 1, "budget": "10000", "budget_text": null,
-  "size": "medium", "length_m": null, "width_m": null, "colours": ["Beige"], "styles": ["Japandi"],
-  "look_text": "a bit of green"}
+  "length_m": 4, "width_m": 5, "colours": ["Beige"], "styles": ["Japandi"],
+  "look_text": "a bit of green", "seats": "3-4", "purpose": "hosting",
+  "note": "keep the walkway clear"}
 ```
 
 Keys exactly as the form gave them; a text box's words as typed; the size boxes
-as numbers in metres, both or neither (`length_m`, `width_m`), never with a size
-chip. Nothing else
+as numbers in metres, both or neither (`length_m`, `width_m`); `size` (a chip
+only older forms offered) is no longer sent. Nothing else
 on the request changes. A form whose `number` is not the newest is stale: send
 nothing from it.
+
+**The room, once designed** (`presentation.room`): a piece the cart already
+holds carries `"in_cart": true` - draw it tagged with `labels.room_in_cart`
+("In your cart") in place of its lock. Beside a room not yet in the cart the
+reply's `choices` are code's: Add remaining products - or Add the room to my
+cart when none of it is in the cart (`bundle_action` `add_to_cart`), first and
+`highlight: true` - then Swap a product (words only) and Add finishing pieces
+(`bundle_action` `finishing_touches`).
+A room over its budget, or a reply that asks its own question beside the room
+("which piece would you like to swap?"), has the reply's choices instead. Once the
+room is in the cart whole the choices are Go to my cart (`highlight: true`) and Design another room
+(`bundle_action` `room_done`); when the store took only part of it, the reply's own
+offer for what is missing. Draw them as any choices: a tap sends the choice's `value` with its
+`bundle_action`.
+
+## 6.1.1 The fit form (new, 2026-12-29)
+
+Plan: `docs/fit-form-plan.md`. When a customer asks whether a product fits and
+their room's size is not known, Nora's reply carries `presentation.fit_form`
+beneath its one-line message:
+
+```json
+{"number": 1, "title": "Check if 4 Seater Boucle Sofa - Warm Taupe fits",
+ "room_label": "Which room is it for?",
+ "room_choices": [{"key": "living_room", "label": "Living room"},
+                  {"key": "bedroom", "label": "Bedroom"}],
+ "size_label": "Your room's size",
+ "dimensions": {"length_label": "Length", "width_label": "Width", "unit": "m",
+                "step": "0.1", "minimum": "1", "maximum": "30"},
+ "note_label": "Anything about the room? (Optional)",
+ "note_placeholder": "A door, a window, where it goes",
+ "submit_label": "Check fit", "skip_label": "Skip for now",
+ "size_needed": "Enter the room's length and width"}
+```
+
+**Draw:** the `title`; the room's `room_choices` as chips, one to pick, under
+`room_label` (both absent when the room is known); the size as two number boxes
+(as the room form's `dimensions`); the note as a text box; two buttons,
+`submit_label` and `skip_label`. The words are in the reply's language; never
+translate them.
+
+**The size is required for Check fit**: both boxes, or show `size_needed` under
+the size and send nothing. **Send** one chat request with the customer's words
+(`labels.fit_form_sent`, or `labels.fit_form_skipped` for Skip for now) and:
+
+```json
+"fit_form_action": {"form": 1, "room": "living_room", "length_m": 4, "width_m": 5,
+  "note": "a door on the long wall"}
+```
+
+or, for Skip for now, `{"form": 1, "skip": true}`. The room key exactly as the
+form gave it, the sizes in metres, the note as typed. A form whose `number` is
+not the newest is stale: send nothing from it.
+
+## 6.2 An order after purchase (new, 2026-12-07)
+
+A reply about an order the shopper placed carries `presentation.order`
+(`OrderPresentation`): `number`, `placed_at`, `status`, `payment_status`,
+`total`, `currency`, `items` (position, title, variant, quantity, image_url,
+available, warranty_until), `shipments` (status, carrier, tracking_number,
+tracking_url, shipped_at, estimated_delivery_at, delivered_at), `refunds`,
+`changes_possible_here` and `requests_to_the_store`. Draw it as an order card
+beneath the reply; the reply's words already say what matters, so a client that
+does not draw it loses nothing. Status words are the store's own and are not
+in `labels`. Nothing in it is an id of the store's, and no request ever names
+one: a line is always its `position`.
+
+**An order opened by its number alone** (2026-12-10). A guest who gives only an
+order number, or a shopper signed in with an account it was not placed with, gets the same card to read: no address, no tracking number or
+link, and `changes_possible_here` and `requests_to_the_store` empty. Asking to
+change it brings `order_access` (sign in, or verify the email or phone).
+Nothing new to draw.
+
+**The delivery address** (2026-12-10). For a shopper signed in, or verified,
+with the order's own email or phone, the card carries `delivery_address` (one
+line, where the store has the order going now) and `delivery_address_label`,
+in the reply's language. Absent for anyone else, and where the store gives
+none. Draw it above the new address; no agent is shown it.
+
+**The new address** (2026-12-10). After a shopper changed the delivery address
+in this chat, the card also carries `new_address` (one line, as they entered
+it) and `new_address_label` ("New delivery address", or "New address sent to
+the store" where the store applies it itself), in the reply's language. Draw
+both; no agent is shown the address.
+
+The agent reads orders only as the shopper, so the widget must be signed in and
+the gateway must forward the three `X-Zory-Widget-*` headers on every chat turn
+(it already does for chat, section 5). The console cannot look orders up.
+
+## 6.3 Who the shopper is, and proving the orders are theirs (2026-12-08)
+
+The gateway tells the agent who the shopper is on every chat turn
+(`shopper_identity`: `anonymous`, `signed_in` or `phone_verified`, read from
+the widget token - the widget sends nothing for it). The agent first looks for
+the orders placed with what the shopper has already proved. The order number
+is never asked for: it proves nobody.
+
+When nothing is proved yet, or nothing was placed with what is proved, a reply
+carries `presentation.order_access` (`OrderAccessPresentation`, labels in the
+reply's language):
+
+```json
+{"reason": "orders",
+ "sign_in_label": "Sign in to the store",
+ "email_label": "Verify the email used for my order",
+ "phone_label": "Verify the phone number used for my order"}
+```
+
+Draw it as a card with a button for each label present. `sign_in_label` is
+only for a shopper who has proved nothing yet (`shopper_identity: anonymous`):
+one already signed in or phone-verified is never asked to sign in again, so a
+reply about their own missing orders carries only `email_label` /
+`phone_label`. Each of those appears only where the store's platform finds
+orders by it (BigCommerce: no phone), and a store that cannot read orders at
+all sends no card at all. All three are the widget's own work; the chat and
+the agent are not involved, so the email, the phone number and the code never
+appear in the conversation and cost no model call.
+
+`sign_in_label` opens the widget's own store sign-in (Continue with Salla, or
+that platform's equivalent) - the same flow "Logged in to the store but not to
+the widget" describes - and resends the pending turn once it returns with the
+new token; the agent sees the next turn as `shopper_identity: signed_in`. For
+`email_label` / `phone_label`, show an input, then a code input, and call the
+platform directly with the widget's bearer token and the usual `X-Zory-*`
+headers (section 5):
+
+```text
+POST /ecommerce-stores/orders/email/challenge/   {"email": "ali@example.com"}
+  -> {"challenge_id", "sent_to": "a**@example.com", "expires_at"}
+POST /ecommerce-stores/orders/email/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "email_verified": true, ...}
+POST /ecommerce-stores/orders/phone/challenge/   {"phone": "+966 55 123 4567"}
+  -> {"challenge_id", "sent_to": "+966*****4567", "expires_at"}
+POST /ecommerce-stores/orders/phone/verify/      {"challenge_id", "code": "167166"}
+  -> {"orders": [...summaries...], "phone_verified": true, ...}
+```
+
+The email code comes by email, the phone code on WhatsApp. Refusals are the
+platform's `{code, detail, detail_arabic}`: `no_orders_for_contact`, `invalid_email`, `invalid_phone`,
+`email_not_supported`, `phone_not_supported`, `code_recently_sent` (60 s
+before a resend), `code_not_sent`, `code_incorrect` (let them retry),
+`code_expired` and `too_many_code_attempts` (offer a new code),
+`verification_not_found`, `too_many_order_lookups`. A verified email or phone
+is a proved contact for a week. A code is sent only where the store has
+orders placed with that email or phone; with none, the challenge answers
+`no_orders_for_contact` (404) and no code is sent. Close the card and send a
+chat turn in the shopper's words ("That phone number has no orders here")
+with `{"order_action": {"kind": "contact_not_found"}}`: Faysal answers that no
+orders were found, and his card offers "Try again" or "Contact the store".
+
+**Nothing found again.** From the second search in a chat that finds no
+orders, the card also carries `try_again_label` ("Try again") and
+`contact_store_label` ("Contact the store"), and the reply carries
+`presentation.support`. Show those two first: "Try again" opens the card's
+usual buttons (email, phone), "Contact the store" opens the store's WhatsApp
+and Email buttons from `support`, drawn as everywhere else. Don't draw
+`support` separately under that reply.
+
+Once verified, do not wait for the shopper to type again: send one chat
+message on their behalf, worded by the widget ("Show my orders"), so the
+agent lists or shows the orders at once. Draw the card only when a reply
+carries `order_access`: the server sends it only where the store's orders can
+be read, so it is never offered where it cannot help.
+
+A number or a code typed into the chat is not handled: the agent points at
+the card. There is no chat path for them.
+
+**Where in the widget** (branch `ai-agent-widget`, `frontend/src/widget/`):
+`types.ts` for `OrderAccessPresentation`; `components/AssistantTurn.tsx` to
+draw the card beneath the reply, beside the support buttons; a small
+`orderPhone.ts` for the two direct calls; `useAgent.ts` unchanged. Keep
+drawing `presentation.order` (6.2) as the order card.
+
+## 6.4 Order cards: the change code, a new address, where the store should reply (2026-12-08)
+
+Three things an order flow needs from the shopper must never be typed into the
+chat, where they would sit in the history and reach the model on every turn:
+the code emailed to confirm a change, a new delivery address, and the WhatsApp
+number or email the store's team should answer a request on. The server draws a
+card for each, beneath the reply, with every word in the reply's language; the
+widget sends what the shopper enters as `order_action` on the chat request,
+with a `message` the widget writes itself that holds none of the values. The
+agent is told only that it arrived.
+
+**What the server sends**
+
+- `presentation.order_code` - on every reply while a change waits on its code
+  and the code can still be used (an expired one's card is gone):
+
+```json
+{"sent_to": "a***@example.com", "expires_at": "2026-12-08T10:10:00+00:00",
+ "label": "Enter the code we emailed to a***@example.com",
+ "submit_label": "Confirm", "cancel_label": "Cancel"}
+```
+
+- `presentation.order_form` - when a change needs a new address, or a request
+  needs where the store should reply:
+
+```json
+{"kind": "address", "title": "New delivery address",
+ "fields": [{"name": "address1", "label": "Street and number", "required": true, "format": "text", "choices": []},
+            {"name": "city", "label": "City", "required": true, "format": "text", "choices": []},
+            {"name": "country_code", "label": "Country", "required": true, "format": "country", "choices": []},
+            "... first_name, last_name, address2, province_code, zip, phone (optional)"],
+ "submit_label": "Use this address", "cancel_label": "Cancel"}
+
+{"kind": "reply_contact", "title": "Where should the store reply?",
+ "fields": [{"name": "channel", "label": "Reply on", "required": true, "format": "choice",
+             "choices": [["whatsapp", "WhatsApp"], ["email", "Email"]]},
+            {"name": "contact", "label": "Number or email", "required": true, "format": "text", "choices": []}],
+ "submit_label": "Send", "cancel_label": "Cancel"}
+```
+
+**Each platform asks for its own address** (2026-12-10). The `address` form's
+fields are the ones the store's platform takes, in the order to draw them; a
+field the widget does not know is never sent. Two are lists:
+
+- `country_code` (`format: "country"`) - a list of countries, named in the
+  shopper's language by the widget; its value is the two-letter code.
+- `region` (`format: "region"`) - the store's own regions of the country chosen,
+  from `POST /ecommerce-stores/orders/address-places/` with `{"country": "US"}`.
+  Sent back as `province_code` (the place's `id`). A country with none has no
+  region: hide the field. With some, one must be chosen.
+
+| Platform | Besides country, city, street, apartment, postal code, names, phone |
+|---|---|
+| WooCommerce, BigCommerce, Magento, Odoo | `region`, from the store |
+| Shopify | `province_code`, typed |
+| Salla | nothing - or a whole National Address, below |
+
+**A Saudi National Address.** Where the store's platform takes a new address
+only whole (Salla, once its app may read `metadata.read`, for an order going to
+Saudi Arabia), the fields are these instead:
+
+```json
+[{"name": "short_address", "format": "code", "length": 8, "required": true},
+ {"name": "listed_city", "format": "city"}, {"name": "listed_district", "format": "district"},
+ {"name": "street", "format": "text"},
+ {"name": "building_number", "format": "digits", "length": 4},
+ {"name": "additional_number", "format": "digits", "length": 4},
+ {"name": "postal_code", "format": "digits", "length": 5},
+ {"name": "address2", "format": "text", "required": false},
+ {"name": "location", "format": "location"}]
+```
+
+The city and district are pickers filled from
+`POST /ecommerce-stores/orders/address-places/` (`{}` for the cities,
+`{"city_id": 10}` for one city's districts; it answers
+`{"places": [{"id": 10, "name": "Riyadh", "name_ar": "الرياض"}]}`), called by
+the widget with its own session headers. `location` is a pin on a map. The
+answer is
+
+```json
+{"kind": "address", "address": {
+  "address1": "<street>", "city": "<city name>", "country_code": "SA", "zip": "12222", "address2": "...",
+  "national": {"city_id": 10, "district_id": 20, "district": "<its Arabic name>", "short_address": "RHOA6045",
+               "building_number": "6045", "additional_number": "2334", "latitude": 24.69, "longitude": 46.687}}}
+```
+
+A wrong value comes back as the same form again, so check before sending: the
+short address is four letters and four digits and ends in the building number.
+
+**A form that starts from the current address** (2026-12-15). For a shopper who
+proved the order by their own email or phone, an `address` field may carry
+`value`: what the order holds now, for the field to start with. For `city` and
+`district` it is the place's `id`: choose that place once the list is read, and
+leave the picker empty when it is not on it. `location` never has one - the new
+address is always pinned. A field without `value` starts empty, as before.
+
+Draw the fields in the order given; `format` is a hint (`country`: a two-letter
+code picker; `phone`: with country code; `choice`: radio buttons from
+`choices`). A card belongs to the latest reply only.
+
+**What the widget sends back** on `POST /api/widgets/ai-agent/chat/` (the
+gateway passes `order_action` through unchanged):
+
+```json
+{"session_id": "...", "message": "Code entered", "order_action": {"kind": "code", "code": "167166"}}
+{"session_id": "...", "message": "Address submitted",
+ "order_action": {"kind": "address", "address": {"address1": "...", "city": "...", "country_code": "SA"}}}
+{"session_id": "...", "message": "Contact details submitted",
+ "order_action": {"kind": "reply_contact", "reply": {"channel": "whatsapp", "contact": "+966551234567"}}}
+{"session_id": "...", "message": "Cancel", "order_action": {"kind": "cancel", "card": "code"}}
+```
+
+The code is 4 to 8 digits, sent as 0-9 (convert an Arabic keyboard's ٠-٩).
+`cancel` names its card: the code card's drops the change waiting on its code;
+a form's (`"card": "address"` or `"reply_contact"`) closes only that form. A
+refused value (a wrong code, an address or contact the store refuses) comes
+back as an ordinary reply with the same card again.
+
+**Where in the widget** (`frontend/src/widget/`): `types.ts` for
+`OrderCodePresentation`, `OrderFormPresentation` and `OrderAction`;
+`useAgent.ts` `send(...)` to put `order_action` on the body the way
+`room_form_action` is; `components/AssistantTurn.tsx` to draw the code card and
+the form beneath the reply, next to the room form.
+
+**Order statuses** on the order card (6.2) now come worded: `status_label`,
+`payment_status_label` and each shipment's `status_label`, in the reply's
+language. Show the label; fall back to the raw value only when it is absent.
+Both absent: the store gave no status we can read, so draw none.
+
+## 6.5 The product form (new, 2026-12-14)
+
+Plan: `docs/product-form-plan.md`. When Sara asks about a kind, her reply may
+carry `presentation.product_form` beneath its one-line message - two or more
+questions, with no fixed limit:
+
+```json
+{"number": 1, "submit_label": "Show me sofa options",
+ "note_label": "Anything else you'd like me to keep in mind? (Optional)",
+ "note_placeholder": "Tell me about your space or anything you love",
+ "questions": [
+   {"kind": "budget", "label": "Budget", "hint": "In this store: 400 to 4,725 SAR",
+    "max_choices": 1, "choices": [],
+    "range": {"minimum": "400", "maximum": "4800", "step": "100", "unit": "SAR",
+              "from_label": null, "to_label": "Up to"}},
+   {"kind": "seats", "label": "Seats", "max_choices": 4,
+    "placeholder": "Or tell me the seats you want",
+    "choices": [{"key": "2", "label": "2-seat"}, {"key": "3", "label": "3-seat"}]},
+   {"kind": "size", "label": "Size", "hint": "In this store: 150 to 280 cm wide",
+    "max_choices": 1, "choices": [],
+    "range": {"minimum": "150", "maximum": "280", "step": "10", "unit": "cm",
+              "from_label": "From", "to_label": "to"}}
+ ]}
+```
+
+**Draw:** each question's `label`, its `hint` under it when set, then either its
+`choices` as chips (several may be picked, up to `max_choices`) with a text box
+under them showing `placeholder`, or - when `range` is set - number boxes with
+up and down (`step`, `minimum`, `maximum`) and `unit` beside them: two (From,
+To) when `from_label` is set, one ("Up to") when it is null. Start the From box
+at `minimum` and the To box at `maximum`, the budget's box empty. Nothing is
+required. One button, `submit_label`. The words are in the reply's language;
+never translate them. Kinds may be `budget`, `shape`, `kind`, `colours`, `styles`,
+`materials`, `seats` and `size` (`materials` and `size` are not asked today,
+2026-12-16, but keep drawing them); draw any of them the same way (`shape`, on a
+sofa's form, is up to four chips, one pick - Straight sofa, Sectional sofa, Single
+seater sofa, Chaise lounge, those the store stocks - with no text box, titled Type). After the
+questions and before the button, one last section (added 2026-12-15):
+`note_label` above a text box showing `note_placeholder` - optional, up to 200
+characters.
+
+**Send** one chat request with the customer's words (`labels.product_form_sent`)
+and:
+
+```json
+"product_form_action": {"form": 1, "answers": [
+  {"question": "budget", "amount_to": "3000"},
+  {"question": "seats", "picked": ["3", "4"], "text": null},
+  {"question": "size", "amount_from": "180", "amount_to": "240"},
+  {"question": "colours", "picked": [], "text": "something like olive"}
+], "note": "it's for a small majlis"}
+```
+
+Keys exactly as the form gave them; a text box's words as typed; the boxes as
+numbers. Send only the boxes they changed: a size box left at its starting value
+is sent as `null` (or left out), never as the store's edge. Leave out a question
+nobody touched (or send it with nothing in it); an empty `answers` means "show me
+now". A question with `max_choices` 1 (the type) takes one chip, the newest. `note`
+is the last box's words as typed, left out (or `null`) when empty. Nothing else on the request changes. A form
+whose `number` is not the newest is stale: send nothing from it.
 
 ## 7. Gateway (Zory backend `core/ai_agent/`) - what to check
 
@@ -499,6 +967,15 @@ production draws nothing; local and stage do, for the console
 **What the gateway charges (needed).** A chat reply whose `presentation.render`
 is set drew a picture: charge one design generation, as `render_views` does,
 with the same duplicate window and refund.
+
+**The chips beside a picture of a piece already in the cart** (2026-12-29)
+are only the server's (`presentation.choices`, sent as words, beside
+`presentation.render`): "Design my room around it" (only when the piece can
+start a room, as beside the grid of kinds), "Explore matching items"
+(`explore_matching_items`, saying `say_what_goes_with`) and "Go to my cart"
+(`highlight: true`, drawn filled). A
+picture of a piece not in the cart keeps the reply's own chips (add it, explore
+more).
 
 **What the widget reads (optional).** Every chat reply carries `can_visualize`.
 The picture buttons may stay visible either way: tapped when not allowed, the

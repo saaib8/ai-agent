@@ -109,6 +109,22 @@ def live_plan(state: AgentStateV1) -> CrossSellPlan | None:
     return plan
 
 
+def kinds_already_offered(state: AgentStateV1, product_id: int) -> tuple[str, ...]:
+    """The kinds already offered beside a piece while its grid of kinds is on
+    screen - the grid's and those of the grids before it. A new plan or grid
+    for that piece leaves them out: they were turned down (known issue 46).
+    Empty when no grid for that piece is on screen."""
+    search = state.active_search
+    if (
+        search is None
+        or not search.one_per_kind
+        or search.kinds_for != product_id
+        or not state.product_interaction.presented_product_ids
+    ):
+        return ()
+    return tuple(dict.fromkeys((*search.kinds_passed_over, *search.kinds_shown)))
+
+
 def longer_side(dimensions: NormalisedDimensions) -> Decimal | None:
     return max(
         (v for v in (dimensions.length_cm, dimensions.width_cm) if v is not None), default=None
@@ -167,15 +183,21 @@ def log_plan_vs_shown(
 
 
 def plain_shopper(state: AgentStateV1) -> bool:
-    """No taste, likes or room of their own on record: a plan Nora makes for
-    such a shopper is about the product alone, so it may be kept for the next
-    one, and a kept plan may be shown to them. Anyone with taste of their own
-    gets a plan of their own (CLAUDE.md 10.3)."""
+    """No taste, likes, notes, feelings or room of their own on record - in
+    this chat or remembered from an earlier one: a plan Nora makes for such a shopper is
+    about the product alone, so it may be kept for the next one, and a kept
+    plan may be shown to them. Anyone with taste of their own gets a plan of
+    their own (CLAUDE.md 10.3)."""
     taste = state.customer_preferences
+    remembered = state.from_before
     return (
         not taste.semantic_preferences
         and not taste.avoid_colours
         and not taste.avoid_styles
+        and not taste.avoid_materials
+        and not taste.notes
+        and not any(s.source == "said" for s in state.signals)
         and not state.product_interaction.liked_product_ids
         and state.room_project is None
+        and (remembered is None or not remembered.rooms)
     )

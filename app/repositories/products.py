@@ -14,9 +14,10 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
@@ -170,6 +171,25 @@ _LOW_QUARTER = 0.25
 _MIDDLE = 0.5
 """The shelf's price band: where the cheaper quarter of a kind starts, and its
 middle price - what a room is planned against (CatalogOverview)."""
+
+
+_FEW, _MOST = 0.05, 0.95
+"""Where a kind's smallest few and largest few sizes lie: real sizes
+(percentile_disc), so one stray row moves neither (SideSpread)."""
+
+
+def _side_aggregates(name: str, side: ColumnElement[Any], size: SizeSettings) -> list[Any]:
+    """How many pieces list this side within the plausible range, and where its
+    smallest and largest few lie - NULLs, and sizes outside the range, ignored."""
+    within = case(((side >= size.min_side_cm) & (side <= size.max_side_cm), side), else_=None)
+    return [
+        func.count(within).label(f"{name}_measured"),
+        func.percentile_disc(_FEW).within_group(within).label(f"{name}_low"),
+        func.percentile_disc(_MOST).within_group(within).label(f"{name}_high"),
+    ]
+
+
+_SIDE_NAMES = ("floor_long", "floor_short", "face_long", "face_short")
 
 
 _SOLD = case((core_product.c.sold_quantity > 0, core_product.c.sold_quantity), else_=None)
@@ -483,6 +503,9 @@ class CatalogOverviewRow:
     planar_elongated: int = 0
     seat_counts: tuple[int, ...] = ()
     """Every confirmed seat count among the type's pieces."""
+    sides: dict[str, tuple[int, Decimal | None, Decimal | None]] = field(default_factory=dict)
+    """Each side's (measured, low, high) in centimetres, by `_SIDE_NAMES`:
+    the floor's longer and shorter side, a flat thing's longer and shorter."""
 
 
 def _by_stock(values: Iterable[str]) -> tuple[str, ...]:
@@ -517,6 +540,14 @@ def _overview_row(row: Row[Any]) -> CatalogOverviewRow:
         planar_measured=row.planar_measured,
         seat_counts=tuple(sorted(row.seat_counts)) if row.seat_counts else (),
         planar_elongated=row.planar_elongated,
+        sides={
+            name: (
+                getattr(row, f"{name}_measured", 0) or 0,
+                getattr(row, f"{name}_low", None),
+                getattr(row, f"{name}_high", None),
+            )
+            for name in _SIDE_NAMES
+        },
     )
 
 
@@ -542,10 +573,13 @@ class ProductRepository:
 
     @staticmethod
     def _scope_clauses(context: RetailerContext) -> tuple[ColumnElement[bool], ...]:
-        """The predicates every query against this table must carry."""
+        """The predicates every query against this table must carry. A price
+        of 0 or none is a price the store left empty, never a free product:
+        such a row is never offered, fitted to a budget or put in a cart."""
         return (
             core_product.c.store_id == context.store_id,
             core_product.c.is_active.is_(True),
+            core_product.c.price_amount > 0,
         )
 
     def _scoped(self, context: RetailerContext) -> Select[Any]:
@@ -689,6 +723,29 @@ class ProductRepository:
             )
             for row in result
         ]
+
+    async def ids_for_public_ids(
+        self, public_ids: Sequence[str], context: RetailerContext
+    ) -> dict[str, int]:
+        """Our product id for each public id (`core_product.uuid`) the active
+        store still lists - the products on a shopper's order, to tell them
+        about or order again. A public id that is not a uuid, or not this
+        store's, is simply absent."""
+        wanted: list[UUID] = []
+        for value in public_ids:
+            try:
+                wanted.append(UUID(str(value)))
+            except ValueError:
+                continue
+        if not wanted:
+            return {}
+        statement = (
+            select(core_product.c.id, core_product.c.uuid)
+            .where(*self._scope_clauses(context), core_product.c.uuid.in_(wanted))
+            .order_by(core_product.c.id)
+        )
+        result = await self._session.execute(statement)
+        return {str(row.uuid): int(row.id) for row in result}
 
     async def ids_for_external_products(
         self, external_ids: Sequence[str], context: RetailerContext
@@ -1093,6 +1150,10 @@ class ProductRepository:
                 func.count(_LONG_SIDE)
                 .filter(plausible & (_SHORT_SIDE * size.elongation_ratio <= _LONG_SIDE))
                 .label("planar_elongated"),
+                *_side_aggregates("floor_long", _LONG_SIDE, size),
+                *_side_aggregates("floor_short", _SHORT_SIDE, size),
+                *_side_aggregates("face_long", _LONG_FACE, size),
+                *_side_aggregates("face_short", _SHORT_FACE, size),
             )
             .where(
                 *self._scope_clauses(context),

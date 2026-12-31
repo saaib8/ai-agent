@@ -35,6 +35,7 @@ from pydantic_settings import (
 ENV_PREFIX = "ZORY_"
 
 AZURE_KEY_VARIABLE = "AZURE_OPENAI_API_KEY"
+ELEVENLABS_KEY_VARIABLE = "ELEVENLABS_API_KEY"
 AZURE_ENDPOINT_VARIABLE = "AZURE_OPENAI_ENDPOINT"
 
 
@@ -157,6 +158,21 @@ class HistorySummarySettings(BaseModel):
         return value
 
 
+class SignalSettings(BaseModel):
+    """When a chat is going in circles: how many of each in a row before every
+    agent is told so (docs/same-store-memory-plan.md, Part C)."""
+
+    turned_down_in_a_row: int = Field(default=4, ge=2, le=20)
+    """Products turned down with nothing liked or added between."""
+    searches_without_a_pick: int = Field(default=5, ge=2, le=30)
+    """Lists shown with nothing liked or added between."""
+    compared_again: int = Field(default=2, ge=1, le=10)
+    """The same products compared again - two repeats, so a third look at the
+    same pair."""
+    events_kept: int = Field(default=50, ge=1, le=500)
+    """Signals kept per shopper with their memory - the newest - for phase 2."""
+
+
 class SessionSettings(BaseModel):
     """Short-term runtime session lifetime and size.
 
@@ -186,6 +202,7 @@ class SessionSettings(BaseModel):
     timeouts on `RedisSettings`: those bound reaching Redis at all, this bounds
     a single session operation once connected."""
 
+    signals: SignalSettings = SignalSettings()
     shopper_cart_ttl_s: int = Field(default=604_800, ge=0, le=2_592_000)
     """How long a shopper's cart outlives their conversations (seven days by
     default), so a new chat - the widget's "New chat", or a conversation that
@@ -385,6 +402,17 @@ class StoreKnowledgeSettings(BaseModel):
 
     max_passage_chars: int = Field(default=1500, ge=100, le=4000)
 
+    covers_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
+    """How close a passage must be for the documents to count as covering a
+    topic, so the assistant may offer it unasked: above `min_score`, since
+    offering a policy the store never wrote is worse than not offering one it
+    did. Measured on four stores' documents: real policies score 0.42 to 0.55,
+    passages merely near a topic 0.35 at most."""
+
+    topics_ttl_s: int = Field(default=600, ge=0, le=86_400)
+    """How long a store's covered topics are kept before its documents are
+    asked again: a policy uploaded now is offered within this long."""
+
     @field_validator("namespace_template")
     @classmethod
     def _requires_store_id(cls, value: str) -> str:
@@ -431,6 +459,15 @@ class FurnitureFinderSettings(BaseModel):
     """The widget an anonymous local visitor signs in on (Product Discovery,
     `furniture-detection`). Used only when the environment is local."""
 
+    local_origin: str | None = Field(
+        default=None, pattern=r"^https?://[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$"
+    )
+    """The website a local visitor's calls name as `Origin`. The platform
+    refuses widget calls from a website it has not approved (strict origins),
+    and a missing one too - so with none, a local run's photos are refused.
+    One of its Zory-hosted pages (e.g. https://stage.zory.ai) is approved for
+    every store's widget. Used only with `local_widget_key`."""
+
     result_limit: int = Field(default=10, gt=0, le=50)
     """How many products one pick presents."""
 
@@ -468,6 +505,64 @@ class FurnitureFinderSettings(BaseModel):
         if self.candidate_limit < self.result_limit:
             raise ValueError("furniture_finder candidate_limit must be at least result_limit")
         return self
+
+
+class StoreOrdersSettings(BaseModel):
+    """A shopper's own orders after purchase, answered by the main platform.
+
+    Absent when orders are not configured: Faysal then has no order tools and
+    says so. Every call is made as the shopper - the widget session the gateway
+    forwards with the turn - and the platform reads the order live from the
+    store that session names, once the shopper has proved it is theirs. No
+    local stand-in: a turn with no forwarded session cannot look an order up
+    (CLAUDE.md 38).
+    """
+
+    zory_base_url: str = Field(min_length=1)
+    """The Zory API host, e.g. https://stageapi.zory.ai. No default: no
+    environment's host belongs in the codebase (CLAUDE.md 31)."""
+
+    timeout_s: float = Field(default=20.0, gt=0)
+    """The platform reads the store's own API on each call, so a lookup can
+    take a few seconds; the shopper is waiting."""
+
+
+class SpeechToTextSettings(BaseModel):
+    """Voice input: a recording becomes text the customer can check and send.
+
+    Absent when not configured: the microphone route refuses and nothing else
+    changes. ElevenLabs Scribe answers it. The key may also be given as
+    `ELEVENLABS_API_KEY`, the name ElevenLabs' own tooling uses.
+    """
+
+    api_key: SecretStr
+    base_url: str = Field(default="https://api.elevenlabs.io", min_length=1)
+    """ElevenLabs' API host. The same in every environment, like Salla's."""
+
+    model_id: str = Field(default="scribe_v3", min_length=1, max_length=64)
+    timeout_s: float = Field(default=60.0, gt=0, le=300)
+    max_upload_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
+    """A memory ceiling for one recording: over an hour of browser audio.
+    Recording itself has no time limit; the words come back whole at stop."""
+
+    numbers_format: Literal["digits", "words"] = "digits"
+    """"under 3000 riyals", not "under three thousand riyals": a budget the
+    agent reads as a number."""
+
+
+class FloorPlanSettings(BaseModel):
+    """Reading a floor plan sent in the chat. Absent when not configured: a
+    plan is then kept as an ordinary photo that is not a room.
+
+    A vision model on the language-model provider's key (`llm.api_key`), asked
+    only about a photo the room check said is not a room."""
+
+    model: str = Field(min_length=1)
+    """Reads small written sizes, so a capable vision model, not the room check's."""
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    """Set for a reasoning model, unset for one that rejects it."""
+    timeout_s: float = Field(default=60.0, gt=0)
+    """One reading. The customer is waiting on the message they sent it with."""
 
 
 class VisualizationSettings(BaseModel):
@@ -564,6 +659,33 @@ class VisualizationSettings(BaseModel):
         return self
 
 
+class TypeProfileSettings(BaseModel):
+    """Profiles of live product types no reviewed file names, written by a
+    model at runtime (`app/services/type_profiles.py`, CLAUDE.md 14.1).
+
+    Kept in Redis for `ttl_s`, renewed at every vocabulary check that still
+    finds the type live - so a type's profile stays the same while it is sold
+    and leaves on its own `ttl_s` after its last product goes. A type with no
+    profile gets one at a later check, at most `per_refresh` a check, never at
+    startup; until then it has only its own name and family."""
+
+    enabled: bool = True
+    model: str | None = Field(default=None, min_length=1)
+    """Absent: the platform's own model (`llm.model`)."""
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = "low"
+    timeout_s: float = Field(default=45.0, gt=0, le=180)
+    """One profile's model call; past it the type is tried again later."""
+    ttl_s: int = Field(default=30 * 24 * 3600, ge=3600)
+    """How long a profile outlives the last check that found its type live."""
+    per_refresh: int = Field(default=12, ge=0, le=100)
+    """New profiles written at most in one check; 0 writes none and only keeps
+    those already written."""
+    concurrency: int = Field(default=4, ge=1, le=16)
+    retry_after_s: int = Field(default=3600, ge=60)
+    """A type whose profile could not be written - or that another process is
+    writing - is not tried again before this."""
+
+
 class VocabularySettings(BaseModel):
     """The vocabulary, read from the database (CLAUDE.md 14.1).
 
@@ -577,6 +699,12 @@ class VocabularySettings(BaseModel):
     refresh_every_s: float = Field(default=300.0, gt=0)
     startup_wait_s: float = Field(default=120.0, gt=0)
     retry_every_s: float = Field(default=5.0, gt=0)
+    observed_types_max: int = Field(default=300, ge=0)
+    """Product types read from the products beyond the tables, at most - a
+    family and type the pipeline filed a product under because none of the
+    families could hold it (`ObservedRow`). The most stocked come first; 0 reads
+    none, and the vocabulary is the tables alone."""
+    type_profiles: TypeProfileSettings = TypeProfileSettings()
 
 
 class RoomFormSettings(BaseModel):
@@ -585,13 +713,16 @@ class RoomFormSettings(BaseModel):
 
     budget_amounts: tuple[int, ...] = Field(default=(5000, 10000, 15000, 20000), min_length=1)
     """The budget chips, in the store's currency."""
-    small_room_cm: int = Field(default=300, gt=0)
-    medium_room_cm: int = Field(default=400, gt=0)
-    large_room_cm: int = Field(default=500, gt=0)
-    """Each size chip as a square room's side: small about 3 x 3 m, medium
-    about 4 x 4 m, large 5 x 5 m or more."""
     max_looks: int = Field(default=6, ge=1, le=12)
     """How many of the store's looks are offered as chips."""
+
+
+class ProductFormSettings(BaseModel):
+    """Sara's product form (docs/product-form-plan.md). Its options, sizes and
+    budget come from the store's own data; only how many options a question
+    shows is set here."""
+
+    max_options: int = Field(default=10, ge=2, le=20)
 
 
 class CatalogSettings(BaseModel):
@@ -706,6 +837,10 @@ class RelaxationSettings(BaseModel):
         return self
 
 
+CHEAPER_BUDGET_STEPS = (Decimal("0.10"), Decimal("0.20"), Decimal("0.30"))
+"""The default for `customer_agent.cheaper_budget_steps`."""
+
+
 class CustomerAgentSettings(BaseModel):
     """Runtime behaviour of the customer-facing commerce capabilities.
 
@@ -713,6 +848,21 @@ class CustomerAgentSettings(BaseModel):
     mixed sofa searches, Arabic replies, store support. What the agents ask or
     show is theirs to decide (CLAUDE.md 10); no flag scripts it.
     """
+
+    cheaper_budget_steps: tuple[Decimal, ...] = CHEAPER_BUDGET_STEPS
+    """How far below a product's price the budgets Sara asks with lie, when the
+    customer calls it too expensive and names no figure: shares of the price,
+    each rounded down to a round figure and offered only when something like it
+    costs no more (`app/agents/tools/cheaper_budget.py`, simulator scenario 13)."""
+
+    @field_validator("cheaper_budget_steps")
+    @classmethod
+    def _check_cheaper_budget_steps(cls, steps: tuple[Decimal, ...]) -> tuple[Decimal, ...]:
+        if not steps or any(not 0 < step < 1 for step in steps):
+            raise ValueError("customer_agent cheaper_budget_steps must be shares between 0 and 1")
+        if list(steps) != sorted(set(steps)):
+            raise ValueError("customer_agent cheaper_budget_steps must be strictly increasing")
+        return steps
 
     comparison_max_products: int = Field(default=10, ge=2, le=20)
     """How many products one comparison may cover.
@@ -781,6 +931,17 @@ class CustomerAgentSettings(BaseModel):
     """How many products the liked list keeps. Past this the oldest like is
     let go: a like is a taste signal, not a commitment to keep."""
 
+    search_fetch: int = Field(default=9, ge=1, le=50)
+    """How many products a list shown a few at a time finds (every
+    agent's `search_products` and its pages, more like this, a kind's page after
+    a pick, a room piece's options): shown `search_shown_first` at a time,
+    Show more revealing the rest (docs/show-more-plan.md). Never filled up by
+    widening: relaxation's target is its own (`relaxation.target_candidates`)."""
+
+    search_shown_first: int = Field(default=3, ge=1, le=50)
+    """How many of a chat search's cards show first, and how many more each
+    Show more reveals. At most `search_fetch`."""
+
     presentation_limit: int | None = Field(default=None, ge=1)
     """How many products one turn shows, applied only after ranking.
 
@@ -792,6 +953,13 @@ class CustomerAgentSettings(BaseModel):
     Deliberately unrelated to `discovery.max_candidate_limit`. The pool this
     selects from is unbounded, so that ceiling bounds nothing here.
     """
+
+    @model_validator(mode="after")
+    def _search_shows_what_it_finds(self) -> CustomerAgentSettings:
+        """A chat search cannot show more first than it finds."""
+        if self.search_shown_first > self.search_fetch:
+            raise ValueError("customer_agent search_shown_first cannot exceed search_fetch")
+        return self
 
 
 class AgentRoleSettings(BaseModel):
@@ -917,9 +1085,10 @@ class ProductDataSettings(BaseModel):
     """How the store's product data reaches an agent: descriptions, reviews and
     a reduced price. One set for every store; each store's own data fills it."""
 
-    description_max_chars: int = Field(default=600, ge=100, le=4000)
+    description_max_chars: int = Field(default=1500, ge=100, le=4000)
     """A description is the store's long text, often shared boilerplate: cut at
-    a word to this many characters before an agent reads it."""
+    a word to this many characters before an agent reads it. Long enough for the
+    specifications most stores list after their opening marketing text."""
 
     reviews_max_shown: int = Field(default=3, ge=1, le=10)
     """Reviews with text an agent is given for one product: verified buyers
@@ -976,6 +1145,35 @@ class ObservabilitySettings(BaseModel):
     trace_header: str = "X-Request-ID"
 
 
+class LangSmithSettings(BaseModel):
+    """LangSmith tracing (docs/langsmith.md): each turn as a tree of steps in
+    LangSmith's web app. On only once a key is given; `enabled=false` turns it
+    off with the key kept.
+
+    What is sent is fixed in code (`app/observability/tracing.py`), whatever is
+    set here: each step's name, timing, model and tokens, an error's type, and
+    the turn's store, session, trace id, environment and prompt version - never
+    a word of the conversation, a prompt, a tool's arguments or results, or an
+    error's message (CLAUDE.md 22)."""
+
+    enabled: bool = True
+    api_key: SecretStr | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=100)
+    """The LangSmith project the traces go to. Unset, `zory-agent-<environment>`,
+    so each environment's turns are kept apart."""
+    endpoint: str = Field(default="https://api.smith.langchain.com", pattern=r"^https://")
+    """LangSmith's API in the region the account was made in. The EU's is
+    `https://eu.api.smith.langchain.com`."""
+    sampling_rate: float = Field(default=1.0, ge=0, le=1)
+    """The share of turns traced: 1 is every turn."""
+    flush_timeout_s: float = Field(default=5.0, gt=0, le=60)
+    """At shutdown, how long traces not yet sent are waited for."""
+
+    @property
+    def active(self) -> bool:
+        return self.enabled and self.api_key is not None
+
+
 class AwsSettings(BaseModel):
     """Where stage/prod secret material is read from."""
 
@@ -1018,6 +1216,41 @@ class SallaSettings(BaseModel):
     Off, what the widget sends is ignored and our cart stays our own record."""
 
 
+class ShopperPreferencesSettings(BaseModel):
+    """A verified shopper's preferences, kept by Zory and carried across
+    stores (`services/cross_store_preferences.py`, docs/cross-store-preferences.md).
+
+    On by default, needing no setting of its own: it uses the platform host the
+    finder uses. A new chat reads the shopper's preferences with their
+    forwarded widget token; what a turn changes waits in Redis and is saved for
+    many shoppers at once. Where the platform has no such routes yet, every call
+    is refused, logged, and the chat goes on with this store's own memory.
+    `enabled=false` switches it off.
+    """
+
+    enabled: bool = True
+    zory_base_url: str | None = Field(default=None, min_length=1)
+    """The Zory API host. None uses `furniture_finder.zory_base_url`: the
+    same platform, so one setting is enough."""
+    timeout_s: float = Field(default=3.0, gt=0, le=30)
+    """A new chat waits for its read at most this long; past it the chat goes
+    on with this store's own memory."""
+    flush_every_s: int = Field(default=300, ge=10, le=3600)
+    """How long a change waits in Redis at most before it is saved."""
+    flush_at_pending: int = Field(default=500, ge=1, le=500)
+    """Saved sooner once this many shoppers are waiting - and never more
+    than this many in one request (the platform takes at most 500)."""
+    check_every_s: float = Field(default=10.0, gt=0, le=300)
+    """How often the waiting count is looked at."""
+    pending_ttl_s: int = Field(default=7 * 24 * 3600, ge=3600)
+    """A change the platform never took is given up after this long."""
+    flush_timeout_s: float = Field(default=20.0, gt=0, le=120)
+    """One save of many shoppers waits for the platform at most this long."""
+    retry_read_after_s: int = Field(default=60, ge=0, le=3600)
+    """A read or forget the platform did not answer is asked again on a later
+    turn, at most this often - nothing is saved until it is answered."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix=ENV_PREFIX,
@@ -1051,16 +1284,27 @@ class Settings(BaseSettings):
     # Optional for the same reason: without it the finder routes refuse and
     # everything else is unaffected.
     furniture_finder: FurnitureFinderSettings | None = None
+    # Off by default: a verified shopper's preferences carried across stores.
+    shopper_preferences: ShopperPreferencesSettings = ShopperPreferencesSettings()
     # And again: without it the agent never looks in the store's documents.
     store_knowledge: StoreKnowledgeSettings | None = None
+    # And again: without it Faysal has no order tools and says orders are not
+    # available here.
+    store_orders: StoreOrdersSettings | None = None
     # And again: without it the Visualize route refuses and nothing else changes.
     visualization: VisualizationSettings | None = None
+    # And again: without it the microphone route refuses and nothing else changes.
+    speech_to_text: SpeechToTextSettings | None = None
+    # And again: without it a floor plan is kept as an ordinary photo.
+    floor_plan: FloorPlanSettings | None = None
     catalog: CatalogSettings = CatalogSettings()
     room_form: RoomFormSettings = RoomFormSettings()
+    product_form: ProductFormSettings = ProductFormSettings()
     vocabulary: VocabularySettings = VocabularySettings()
     products: ProductDataSettings = ProductDataSettings()
     salla: SallaSettings = SallaSettings()
     observability: ObservabilitySettings = ObservabilitySettings()
+    langsmith: LangSmithSettings = LangSmithSettings()
     health: HealthSettings = HealthSettings()
     aws: AwsSettings = AwsSettings()
 
@@ -1072,6 +1316,12 @@ class Settings(BaseSettings):
     )
     """Azure OpenAI, under the names Azure's own tooling uses. Both set: every
     model call goes to Azure (`_azure_openai`). Neither: OpenAI, as before."""
+
+    elevenlabs_api_key: SecretStr | None = Field(
+        default=None, validation_alias=ELEVENLABS_KEY_VARIABLE
+    )
+    """ElevenLabs' key under its own name. Set: voice input is on
+    (`_elevenlabs_speech_to_text`) unless `speech_to_text` names its own key."""
 
     @classmethod
     def settings_customise_sources(
@@ -1132,6 +1382,26 @@ class Settings(BaseSettings):
         llm["api_key"] = key
         llm["base_url"] = base
         return {**data, "llm": llm}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _elevenlabs_speech_to_text(cls, data: Any) -> Any:
+        """`ELEVENLABS_API_KEY` alone turns voice input on with its defaults.
+
+        Done before validation, like Azure's key, so `speech_to_text` need not
+        also name it. A key given inside `speech_to_text` wins.
+        """
+        if not isinstance(data, dict):
+            return data
+        values = {str(k).lower(): v for k, v in data.items()}
+        key = values.get(ELEVENLABS_KEY_VARIABLE.lower())
+        if not key:
+            return data
+        group = data.get("speech_to_text")
+        group = dict(group) if isinstance(group, dict) else {}
+        if group.get("api_key"):
+            return data
+        return {**data, "speech_to_text": {**group, "api_key": key}}
 
     @model_validator(mode="after")
     def _azure_openai_complete(self) -> Settings:
@@ -1226,6 +1496,11 @@ class Settings(BaseSettings):
                 self.furniture_finder.zory_base_url if self.furniture_finder else None
             ),
             "visualization_configured": self.visualization is not None,
+            "store_orders_configured": self.store_orders is not None,
+            "store_orders_upstream": (
+                self.store_orders.zory_base_url if self.store_orders else None
+            ),
+            "langsmith_tracing": self.langsmith.active,
         }
 
 

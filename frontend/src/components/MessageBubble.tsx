@@ -1,6 +1,8 @@
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   SearchAction,
@@ -13,7 +15,9 @@ import type { RejectedRef } from '../hooks/useChat'
 import type { ReplyChoice } from '../api/types'
 import { BriefBar } from './BriefBar'
 import { BriefCard } from './BriefCard'
+import { ProductFormCard } from './ProductFormCard'
 import { RoomFormCard } from './RoomFormCard'
+import { FitFormCard } from './FitFormCard'
 import { HelpIcon } from './icons'
 import { ComparisonTable } from './presentation/ComparisonTable'
 import { FocusCard } from './presentation/FocusCard'
@@ -31,7 +35,9 @@ import { PiecePicker } from './PiecePicker'
 import { QuickReplies } from './QuickReplies'
 import { RawJson } from './RawJson'
 import { SupportChannels } from './SupportChannels'
+import { OrderCard } from './presentation/OrderCard'
 import { cardWords } from '../lib/cardWords'
+import { filledFirst } from '../lib/chipOrder'
 import { agentLook } from '../lib/agents'
 
 export function UserBubble({
@@ -148,8 +154,6 @@ interface AssistantBubbleProps {
   onVisualizeInRoom?: (file: File | null) => void
   /** The room photo the session keeps, to show beside that button. */
   roomPhotoPreview?: string | null
-  /** Present on the current room package only: put its pieces in the cart. */
-  onAddRoomToCart?: () => void
   /** This turn's room package went into the cart since: draw it as a record. */
   roomInCart?: boolean
   /** Present while this turn's render can be drawn again from another view. */
@@ -163,6 +167,8 @@ interface AssistantBubbleProps {
   /** Answers tapped on a card of questions, sent as a search. */
   onBriefSubmit?: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit?: (answer: RoomFormAction, summary: string) => void
+  onProductFormSubmit?: (answer: ProductFormAction, summary: string) => void
+  onFitFormSubmit?: (answer: FitFormAction, summary: string) => void
   /** ✕ on one of the chips naming what the search on screen uses. */
   onDropChip?: (chip: BriefChip) => void
   /** This turn's list is still the one on screen: its chips and Narrow down stay. */
@@ -192,7 +198,6 @@ export function AssistantBubble({
   onVisualize,
   onVisualizeInRoom,
   roomPhotoPreview = null,
-  onAddRoomToCart,
   roomInCart,
   onRerender,
   onEditSelection,
@@ -200,6 +205,8 @@ export function AssistantBubble({
   latest,
   onBriefSubmit,
   onRoomFormSubmit,
+  onProductFormSubmit,
+  onFitFormSubmit,
   onDropChip,
   onCombination,
   showBrief,
@@ -214,7 +221,11 @@ export function AssistantBubble({
   // Only search results are the list a tick or "Not this one" counts into.
   // Picks shown back, or a single product, would act on the list behind them.
   const isResultList = presentation?.product_source === 'search'
-  const actsOnCards = isResultList || presentation?.product_source === 'liked'
+  // A single card drawn from the list on screen - the one an agent
+  // recommends - carries its place on that list, so its buttons act there.
+  const cardOfList =
+    presentation?.product_source === 'detail' && presentation.list_revision != null
+  const actsOnCards = isResultList || cardOfList || presentation?.product_source === 'liked'
   const focus = presentation?.focus ?? null
   // The grid of what goes with a pick is drawn as small kind cards; a kind
   // chip a card already stands for is not drawn a second time.
@@ -250,10 +261,10 @@ export function AssistantBubble({
     : offering
       ? []
       : mixed
-        ? [
+        ? filledFirst([
             ...(quickReplies ?? []).filter((r) => r.product_action),
             ...(quickReplies ?? []).filter((r) => !r.product_action),
-          ]
+          ])
         : (quickReplies ?? []).filter((r) => !r.product_action)
   const actionReplies = answersQuestion || mixed
     ? []
@@ -306,6 +317,8 @@ export function AssistantBubble({
           </div>
         )}
 
+        {presentation?.order && <OrderCard order={presentation.order} labels={data.labels} />}
+
         <SupportChannels support={presentation?.support} />
 
         {textReplies.length > 0 && onQuickReply && !kindCards && (
@@ -333,6 +346,26 @@ export function AssistantBubble({
           />
         )}
 
+        {presentation?.fit_form && onFitFormSubmit && (
+          <FitFormCard
+            form={presentation.fit_form}
+            labels={data.labels}
+            active={!!latest}
+            busy={!!busy}
+            onSubmit={onFitFormSubmit}
+          />
+        )}
+
+        {presentation?.product_form && onProductFormSubmit && (
+          <ProductFormCard
+            form={presentation.product_form}
+            labels={data.labels}
+            active={!!latest}
+            busy={!!busy}
+            onSubmit={onProductFormSubmit}
+          />
+        )}
+
         {focus && <FocusCard product={focus} labels={data.labels} />}
         {kindCards && (
           <KindCards
@@ -353,7 +386,6 @@ export function AssistantBubble({
             products={presentation!.products}
             pick={pick}
             refine={isResultList ? refine : undefined}
-            moreOptions={presentation!.more_options !== false}
             selection={actsOnCards ? selection : undefined}
             likes={actsOnCards ? likes : undefined}
             onMoreLikeThis={actsOnCards ? onMoreLikeThis : undefined}
@@ -361,6 +393,7 @@ export function AssistantBubble({
             compare={isResultList ? compare : undefined}
             busy={busy}
             labels={data.labels}
+            shownFirst={presentation!.shown_first}
           />
         )}
         {brief?.mode === 'narrow' && (latest || askedToNarrow) && briefCard}
@@ -402,7 +435,6 @@ export function AssistantBubble({
             onVisualize={onVisualize}
             onVisualizeInRoom={onVisualizeInRoom}
             roomPhotoPreview={roomPhotoPreview}
-            onAddAllToCart={onAddRoomToCart}
           />
         )}
         {render && (

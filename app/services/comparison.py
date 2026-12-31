@@ -181,7 +181,9 @@ class ProductComparisonService:
             lone = lone_floor_side(product.dimensions)
             if lone is not None:
                 return ComparisonCell(known=True, value=f"{lone} cm{ONE_SIDE}", one_side=True)
-        return _optional(None if value is None else f"{value} cm")
+        if value is None:
+            return _UNKNOWN
+        return ComparisonCell(known=True, value=f"{value} cm", size_cm=value)
 
 
 def _count_refusal(product_ids: Sequence[int], maximum: int) -> ComparisonUnavailable | None:

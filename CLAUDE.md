@@ -62,7 +62,6 @@ Explicitly out of scope for initial V1 unless requested later:
 - WhatsApp
 - Voice
 - Checkout/payment integration (the cart is in - section 36)
-- Post-purchase support
 - Visualization/image-generation pipeline
 - Furniture Finder / image similarity UX expansion
 - Full customer identity/profile system
@@ -307,8 +306,11 @@ The approved V1 commerce taxonomy defines the `commerce_category` ->
 authoritative vocabulary of product types for both product data and query
 understanding.
 
-Nothing - neither a classifier nor a conversational model - may introduce a new
-category or subcategory at runtime. See section 14.
+The conversational model never introduces a new category or subcategory. The
+product-data pipeline may: when none of the families can hold a product (a pen,
+a drill), it files the product under a family and type it proposes itself, and
+the vocabulary reads that pair from the products at runtime (section 14.1). See
+section 14.
 
 `seating_capacity` is numeric capacity only when explicitly known; a sofa with
 unknown capacity is `NULL`. Never guess it, and never infer it from appearance
@@ -414,6 +416,9 @@ At minimum, capability queries must include:
 
 - `store_id = current_context.store_id`
 - `is_active = true`
+- `price_amount > 0` - a price of 0 or none is one the store left empty, never a
+  free product: it is never shown, fitted to a budget or added to a cart (every
+  product query carries it, `ProductRepository._scope_clauses`; 2026-12-16)
 
 Cache catalog capability summaries in Redis when useful, with configurable TTL and safe invalidation/expiration behavior.
 
@@ -455,30 +460,58 @@ Reviewed domain data, loaded and validated at startup:
 `app/taxonomy/briefs_v1.yaml` is kept but no longer loaded; only its question
 kinds (`BriefQuestionKind`) are still imported.
 
+**A type none of these files names gets a profile written by a model**
+(`app/services/type_profiles.py`, instructions `app/prompts/type_profile/v1.py`):
+its Arabic name and its family's (used only while the tables give none), the
+types of its family it compares with, up to six types offered beside it with
+their chip words, the one room it belongs to, bought once, flat, and - for a
+seating type - one seat or several. The files are never edited: the profile is
+folded in beside them (`app/taxonomy/type_profiles.py`), only for that type - it
+may join a reviewed compare family, but a reviewed type never moves and never
+gains a companion, room or seat count - and every value is checked against the
+live vocabulary each time, what no longer holds left out and logged. Profiles
+live in Redis (`zory:vocabulary:type_profile:{instructions}:{family}:{type}`)
+with a rolling expiry (`vocabulary.type_profiles.ttl_s`, 30 days): every
+vocabulary check that finds the type live renews it, so a type keeps the same
+profile while it is sold and its profile leaves on its own after its last
+product goes. Missing ones are written at checks, never at startup - at most
+`per_refresh` a check, those still without Arabic first, one process each
+(`:claim`) - and carried in the vocabulary's tables, so a new profile is a new
+version. Redis that cannot be read keeps the profiles in use. New instructions
+(a new `VERSION`) write new profiles the same gradual way.
+
 ### 10.1 A whole room (Nora)
 
 Nora designs the room; code finds the products, does the sums and keeps the
 rules. A room is a path of its own: the customer sees the room package, never
 a list of search cards while it is built.
 
-- **The room form, then its follow-ups** (docs/room-form-plan.md). Which room
-  it is comes first when it is not clear (one question, the rooms the store can
-  furnish as chips). Then Nora calls `ask_room_form`: one small form beneath her
-  one-line reply - the budget (fixed amounts from `room_form.budget_amounts`, or
-  typed; **required**), the room's size (small / medium / large, or length and width
-  in two number boxes), its
+- **One room form, then the room** (docs/room-form-plan.md,
+  docs/room-one-form-plan.md, behaviour simulator scenarios 06 and 09). Which
+  room it is comes first when it is not clear (one question, the rooms the store
+  can furnish as chips). Then Nora calls `ask_room_form`: one small form beneath
+  her one-line reply - the budget for the whole room (fixed amounts from
+  `room_form.budget_amounts`, or typed; **required**), the room's dimensions
+  (length and width in two number boxes - one field, no size chips, since
+  2026-12-30), how many usually sit
+  there and what it is mostly for where the room asks them (`room_pieces_v1.yaml`
+  `form`: a living room both, a dining room its seats, others neither - Nora names
+  which of the rooms we know it is, `room`, so a majlis or غرفة الطعام asks the
+  same), its
   colours (the main piece's stocked colours, up to 3) and style (its stocked
-  styles, up to 2, or "You decide"), each with a box to type; one Design it
-  button, no "decide everything". Code builds it (`app/services/room_form.py`)
-  and leaves off what is known. Its answers come as one tap
-  (`ChatRequest.room_form_action`, read back against `AgentStateV1.room_form`):
-  a budget or size that reads exactly is saved before Nora runs
-  (`ChatRuntime.load_session`); colours, styles and words are hers - her palette
-  starts from their colours. Then the room's follow-ups as ordinary chat
-  questions with chips, one a reply, never one known: a living room how many sit
-  there, then what it is for; a dining room how many it seats; others none. Then
-  the room is built - never "shall I design it now?". Typed answers count the
-  same. **No room is built without a budget**: `design_room` refuses
+  styles, up to 2, or "You decide") - left off when a piece in their cart sets the
+  room's look (a design around their sofa) - each with a box to type, and last a
+  box for anything else; one Create room plan button, no "decide everything".
+  Code builds it (`app/services/room_form.py`) and leaves off what is known for
+  that room - a look answered or a head count given for one room is asked again
+  for the next, and a look set by a cart piece is never counted as answered. Its
+  answers come as one tap (`ChatRequest.room_form_action`, read back against
+  `AgentStateV1.room_form`): a budget, size, head count or purpose that reads
+  exactly is saved before Nora runs (`ChatRuntime.load_session`); colours,
+  styles and words are hers - her palette starts from their colours. Then the
+  room is built in that turn: nothing is asked after the form - never how many
+  sit there, what it is for, or "shall I design it now?"; what they left blank is
+  hers to decide. Typed answers count the same. **No room is built without a budget**: `design_room` refuses
   (`budget_needed`), and Nora asks it once. An amount said without a currency is
   in the store's (`store_currency`).
 - **What the store stocks** is in Nora's context while a room is planned
@@ -575,10 +608,20 @@ a list of search cards while it is built.
   check, no exclusion. `measure_fit` answers a customer's direct "will it fit?".
 - **Nothing internal reaches the customer** (every agent): no tool, step, search,
   plan, filter, data field or handover - only what a salesperson or designer would say.
-- **Presented as the best choice for their plan**: every piece with why it suits how
-  many sit there, the room's purpose, their colours, size and budget - never the work
-  behind it ("planned", "wasn't available", "instead"); only what they asked for and
-  could not have is said, leading with what was chosen and why it works.
+- **Presented as the best choice for their plan**, in one or two short sentences:
+  what it is built around and for, and that it is within their budget - the room
+  card lists every piece with its price and the total, so the reply lists none -
+  never the work behind it ("planned", "wasn't available", "instead"); only what
+  they asked for and could not have is said, leading with what was chosen and why
+  it works. **Beside it, code's chips** (`app/agents/screen.py`): Add remaining
+  products, or Add the room to my cart when none of it is in the cart
+  (`add_to_cart`, a fixed command to `add_room_to_cart`) - first and filled
+  (`highlight`, 10.4) - then Swap a product and Add finishing pieces
+  (`finishing_touches` - `room_could_add`'s kinds, offered even with the budget
+  used, beyond it said so); the reply asks nothing and writes none. A room
+  over its budget, or a reply that asks its own question beside it ("which piece
+  would you like to swap?"), keeps her question and its choices instead. A piece the cart already holds is
+  tagged "In your cart" (`GroundedBundleItem.in_cart`).
 - **Checked before shown**: a room `design_room` built is drawn only when Nora
   replies with `show: "room"`. Each piece comes back with its actual colour and
   styles, its listed size and `size_in_range`, its share planned and used, the
@@ -603,13 +646,13 @@ a list of search cards while it is built.
   colours. Budget left buys dearer pieces of the same look first, then
   accessories - statues and antiques, small vases, a console, a chandelier,
   pendants, wall lights, mirrors, plants; ceiling and wall lights and what sits
-  on a surface take no floor. A spare room stays spare and says so. Salman
-  offers finishing touches within `budget_left` first (10.3).
+  on a surface take no floor. A spare room stays spare and says so. Finishing
+  touches (the Add finishing pieces chip) come within `budget_left` first.
 - **The palette is the room's** (`room_project.palette`), apart from the
   customer's own preferences: a simple search never leans to a room's palette.
 - **Styling** - small decorative pieces, only kinds the store stocks (`room_could_add`),
-  never a fixed list - is offered after the room, on
-  top of its budget (Salman, 10.3), unless they said everything must fit
+  never a fixed list - is the room's Add finishing pieces chip, on
+  top of its budget when it is used, unless they said everything must fit
   within it, when it is part of the design. Lighting, rugs, wall art and
   statement decor are pieces of the room. Pieces they own are designed around.
 - **Built around their picks**: `from_pick` makes a pick that piece; with
@@ -621,8 +664,17 @@ a list of search cards while it is built.
   locked piece is kept by every later build. A change that would go over
   budget is held, never applied (`swap_budget_offer`): the reply says what the
   room would total (`room_total_if_accepted`) and asks; yes is
-  `accept_over_budget` (the budget rises to the new total), no is
-  `decline_over_budget` and cheaper options for that piece. A change to several
+  `accept_over_budget` - the product the offer holds, whatever list is on screen
+  by then - and the budget rises to the new total; no is `decline_over_budget`,
+  which shows the room as it was with its chips, in one short line that asks
+  nothing (Swap a product still finds cheaper ones). Applied or declined, that
+  piece's options no longer count as on screen (`open_room_options`). In a turn
+  where their own change was applied (a swap, their yes or no, a piece added or
+  removed), Nora's round of putting pieces right is refused
+  (`their_choice_stands`): the product they chose is the one in the room.
+  "Swap a product" is Nora's: she asks which piece (at most six chips, the rest
+  named inside the question) and its options are always shown as cards with
+  Use this (docs/room-swap-plan.md, 2026-12-30). A change to several
   pieces at once - two products in place of a pair, several finishing touches -
   is one `change_room`: what comes out and what goes in, costed once with every
   other piece pinned, and over budget held whole (`swap_budget_offer`
@@ -659,12 +711,42 @@ products meeting it (`for_what_they_chose`, `app/agents/decided_stock.py`): a 4-
 corner sofa's colours, not every corner sofa's; when nothing meets it, it says so
 (`nothing_meets_what_they_chose`) and she searches and says so at once, asking
 nothing about the look and offering only next steps that find real products (the
-closest, or another kind she has checked has some - never "keep it under 3,000"), with the kind's values standing in, with nothing searched - then asks **two or three** before showing
-anything, **one a reply**, one after another, in her own words: two when that is all
-the kind needs, three when more would change what she shows. She chooses the
-questions herself - there is no fixed list - and asks only about what the store's
-data holds for the kind: its colours, styles, main materials, seats, the kind itself
-and its size. A shape, theme or feature the data does not hold is not asked; said
+closest, or another kind she has checked has some - never "keep it under 3,000"), with the kind's values standing in, with nothing searched - then asks the kind's open questions before showing
+anything. **Two or more open are one form** (`ask_product_form`,
+docs/product-form-plan.md): every open question she chooses beneath her one-line
+reply, with no limit (agreed 2026-12-15) -
+the budget, added by code while it is unknown for the kind (one Up to box, the
+real prices of what its search shows said above it - a sofa's, a sectional's and
+a sofa set's, narrowed to what they decided: a 3-seater's when they asked for
+one), and the ones that matter most for the kind, which she
+chooses; one open is a chat question with chips; none shows at once. Code builds
+the form (`app/services/product_form.py`) from what the store stocks of the kind,
+narrowed to what was decided: options for its colours, styles, main materials,
+seats (with those of the kinds shown beside it) and type (the kinds that compare
+with it, one pick; several may be picked elsewhere, each with a box to type) - for
+a sofa, its type in place of the kinds, when Sara asks it (her choice since
+2026-12-29), one pick among those the store stocks (two at least, 2026-12-31):
+Straight sofa (`sofa`), Sectional sofa (`sectional-sofa`), Single seater sofa
+(`single-seater-sofa`) or Chaise lounge (`chaise-lounge`), never a set
+(`seating_v1.yaml` `shapes`), only the multi-seat ones once seats are decided ("a
+3-seater"), and with fewer than two the kinds question as before - the last three named as the vocabulary names them
+(كنبة زاوية, كنبة فردية, شيزلونج); left empty, any sofa; seats ticked beside a
+single seater or a chaise lounge do not apply (`seats_do_not_apply`) - and
+its size as From and To boxes within the store's range, on the floor side whose sizes vary
+most among its pieces - worded long, wide or deep from the kind's shape in the
+data, never from its name; last, an optional box for anything else in their own
+words ("Anything else you'd like me to keep in mind?", `ProductFormAction.note`,
+read like any message). A question the data cannot fill is left off. Size and
+main material are off the form since 2026-12-16 (`CHOSEN_QUESTIONS`): asked, if
+they matter, as a follow-up once products are shown. One
+button, nothing required: sent empty, it shows products. Its answers come as one
+tap (`ChatRequest.product_form_action`, read back against
+`AgentStateV1.product_form`) straight to Sara, naming the kind the form was for, who searches with them: the
+budget a limit as typed, seats a range, size only the boxes moved and approximate, colours, styles and materials wanted. A
+question left off the form is her follow-up once products are shown. She chooses
+the questions herself - there is no fixed list - and asks only about the budget
+and what the store's data holds for the kind: its colours, styles, main
+materials, seats, the kind itself and its size. A shape, theme or feature the data does not hold is not asked; said
 by the customer, it goes in `semantic_text` and she says which cards show it. Her
 answer options come only from what the store carries, named as the store lists them,
 and **code checks it**: a chip of Sara's naming a colour, style or material that the
@@ -681,10 +763,51 @@ Once those questions are answered she searches with everything they said and
 shows; "just show me", a decline or impatience shows at once - even when part of
 what they asked (a shape, a material) cannot be confirmed: the closest, saying which
 cards have it.
-Never the budget as an opener - budget comes once they are engaged (comparing,
-choosing, talking price). Once products are on screen the rhythm drops to **at
-most one follow-up a turn, or none**, the one that narrows the results already
-shown.
+Outside the form, never the budget as an opener - budget comes once they are
+engaged (comparing, choosing, talking price). **A product called too expensive**
+with no figure ("the 2nd one is a bit pricey") is answered with one question -
+what budget they would like to stay under - never a search or a word about how
+(behaviour simulator scenario 13, 2026-12-30): Sara's `ask_cheaper_budget` gives
+the budgets 10%, 20% and 30% below its price, rounded down to a round figure
+(`customer_agent.cheaper_budget_steps`), each only when the store has something
+like it - the search on screen with its price limit set aside, or its own kind -
+at that price or less (its sizes and a strict colour or style set aside too when
+nothing meets them exactly, since the follow-up search widens those, never the
+price; a room piece's options are Nora's); they are her only chips ("Up to 3,200
+SAR"), and with none
+she says the closest lower price, or that nothing like it costs less, and asks
+what else to change. The answer is that search with the budget as a firm limit,
+so the dear one cannot return; a figure said with it is searched at once.
+**A reply beside a new list of
+products asks nothing and closes on chips on the card it starts them with**
+(`RespondArgs.card_actions`, from the behaviour simulator, 2026-12-29, written by
+the agent): "Add 2nd to cart" (first and filled, 2026-12-31: the agent flags it
+`adds_to_cart` and code puts it first - one at most, 10.4), "Compare 1st and 2nd"
+(kinds that compare), "View 2nd details", "Check if 2nd fits" (always, with both
+floor sides listed - one side alone cannot be measured, 2026-12-30) and "Go to my
+cart" once the cart has something, in that order and those words - labels and
+values naming each card by its place on the list, as its card is numbered, never
+by its name (agreed 2026-12-29: a name part did not tell the cards apart), only
+cards showing first (never one behind Show more), in the reply's language ("Will
+the 2nd one fit in my room?"; the prompt gives the wording in English only, since
+Arabic examples made English replies carry Arabic chips), never what was just
+done. A reply showing
+one product's details closes on them too, as the simulator's does: "Add 2nd to
+cart", "Check if 2nd fits", "Compare 1st and 2nd", "Go to my cart". Refused
+(`card_actions_need_products`) on a turn that showed no list, details or comparison and measured no fit; never beside a
+question - when the list needs their answer (nothing met, a requirement set aside)
+it asks that instead. **No chip, of any reply, offers what was just done or turned
+down** - the same products just compared, a fit just checked or skipped, details
+just shown - and a compare chip needs another card on screen of a kind that
+compares with it, never one product alone (2026-12-29). Every other reply while products are on screen
+**closes on one follow-up whose answer is not yet known**
+(docs/follow-up-questions-plan.md) - never "which would you like to
+explore next?". Sara chooses it: one that helps them choose (a colour, the shape
+or kind, seats or size, style, main material, the budget once engaged) about what
+is not yet known for that kind, or one that gets to know them (which room, where
+it goes, the room's size, kept with `note_room`) - what narrows the cards on
+screen most, never one already answered or one a card button does, its answers
+only from the store's data or their own room.
 
 - **Their words, as the search.** `search_products` takes the whole search each
   time, in approved values only (14). Colours and styles are preferences unless
@@ -724,7 +847,8 @@ shown.
 - **Sizes stay with their kind** (13.5): sizes given for a kind come back on
   its next search that names none (`earlier_sizes_applied`); "any size is fine"
   is `earlier_sizes: false`. A search that is ours - what goes with a pick, more
-  like this - neither restores nor saves sizes.
+  like this - neither restores nor saves sizes. **Budgets stay with their kind**
+  the same way (`earlier_budget_applied`, `earlier_budget: false`; 13.5).
 - **A sofa search shows sets and sectionals beside sofas**
   (`customer_agent.mixed_types`, `seating_v1.yaml` `shown_with`), with every
   other constraint alike, unless they asked for the type alone
@@ -737,7 +861,45 @@ shown.
   A widened search, a lifted strict colour or style, or a request nothing met
   is said plainly, with what setting a requirement aside would find (13.5).
 - **Comparing** is between similar kinds (`compare_groups_v1.yaml`), up to
-  `comparison_max_products`; the server refuses a mixed set.
+  `comparison_max_products`; the server refuses a mixed set. The reply says what
+  sets them apart, asks nothing, and closes on `card_actions` numbered by the
+  comparison's columns, never the list's (agreed 2026-12-29, after the behaviour
+  simulator's scenario 04): an add for each product compared, the one it leans to
+  first and filled (`adds_to_cart`, 2026-12-31) - "Add 2nd to cart", "Add 1st to
+  cart" - then "Check if 2nd fits" for the one it leans to (a listed size only);
+  its words number them the same way.
+- **Shown three at a time** (docs/show-more-plan.md): every agent's
+  `search_products` (Sara's, Nora's, Salman's) and its pages, more like this, a
+  kind's page from the grid after a pick and a room piece's options find up to `customer_agent.search_fetch` (9) and the screen shows
+  `search_shown_first` (3) first, a Show more button revealing as many more on
+  the page only (`presentation.shown_first`, `labels.show_more`), gone once all
+  show. Nothing is drawn after them: the Show similar options and Show different
+  options buttons were removed (2026-12-29); the customer types "show me more"
+  (the next page) or "something different". Cards turned down with no reason
+  ("I don't like these options") - never a grid of kinds (10.3) - are asked
+  first, as the behaviour simulator's scenario 08 does (2026-12-30): more like
+  these, or something different -
+  chips "Show similar options" and "Show different options", which code makes
+  the two taps (`search_action` `more_options`, the next page, and
+  `different_options`, a fixed command to `what_could_change`). Asked for
+  something different, Sara calls `what_could_change` - what the store has of
+  the kind that the list lacks, a sofa's types where the store has two or more, and
+  the list's cheapest price. She asks once what they would like to change -
+  what went wrong - with chips that name what could change, never a value, the
+  simulator's words in its order: Type (a sofa's), Colour, Style, Budget,
+  Material, Any other detail - Colour, Style and Material only where the store
+  has others; Budget and Any other detail always. Each tap asks about that one
+  thing alone, never the whole form again: which type, colour, style or
+  material (the values the list lacks as chips), what budget (what these start
+  at said, with "Cheaper than these", searched at once below them), or what
+  else in their own words. She keeps the answer as a signal or taste, and searches with that one
+  thing changed; with nothing left to change she says so plainly and still shows
+  products. A card's place ("the seventh one"), "the beige one" and "the
+  cheapest" reach every card of the list, opened or not. Fewer found are shown as found - nothing is widened to fill it
+  (`relaxation.target_candidates` is its own). The agent picks out, and mentions, only cards among
+  those showing first; all of them are the list on screen. Every other list -
+  Salman's grid of kinds after an add, a photo search, the cart and the liked
+  list - shows all it finds.
 - **The card buttons**: Select adds to the cart (36); Like keeps it in the
   liked list (`max_likes`, a quiet taste signal, not a pick); More like this is
   the similarity search.
@@ -772,16 +934,18 @@ the colours and styles its card leans to, what to push down, and its longer
 side as a share of the pick's (`size_ratio`) - approved values only, those the
 store does not stock for the kind left out. The plan is kept for that pick
 (`cross_sell_plan`, replaced by the next) and she hands straight to Salman.
-`what_goes_with` builds the grid from it (`more_options: false`: one product
-per kind, so no "different options" under it; `kind_cards: true`: each card
+`what_goes_with` builds the grid from it (one product per kind; no grid has a
+"different options" button - `more_options` is always false; `kind_cards: true`: each card
 stands for its kind, drawn small - its image and the kind's name in customer
 words (`kind_names`), no price or buttons - and a tap is its kind chip, that
-kind's page; the only chips beside it are code's (`grid_chips`, worded from the
-labels `another_kind`, `design_named_room` and `design_room_around`): another of
-its kind where the reviewed seating data offers it, and a room around it when
-the piece grows one (`room_pieces_v1.yaml` `grows_a_room`), no goal is open and
-no room is under way - "Design the bedroom" when the piece's room is known
-(36), else "Design a room around it" - Salman writes none): her kinds, any stocked kind, first,
+kind's page; the only chips beside it are code's, the behaviour simulator's four
+in its order (`grid_chips`, agreed 2026-12-29): "Design my room around it" when
+the piece grows a room (`room_pieces_v1.yaml` `grows_a_room`), no goal is open
+and no room is under way - what it says names the room when a fact knows it
+("Design the bedroom around my bed", 36); "Visualize the sofa in my room" where
+pictures are set up (the piece just added); "Shop another product"; and "Go to
+my cart", filled as the simulator draws it (`highlight`) - Salman writes none. Another of its kind is no chip: asked for, it is
+`more_like_this`): her kinds, any stocked kind, first,
 the reviewed stocked kinds filling the rest so the grid is never smaller than
 the ordinary cross-sell; each card one search for its kind leaning to her plan
 (`RankingLean`: her colours and styles in place of the pick's styles, a size
@@ -808,6 +972,19 @@ such shopper who adds that piece on its own gets it without Nora's step, within
 the hop limit - the piece just added is `last_added_product_id`. Every card a plan ordered logs
 `cross_sell_plan_vs_shown` (colour in hers, size near hers), the match rate. The cards are
 never shown before Nora's plan and are not handed back for a second review.
+Nor does a reply hide them: a turn that built the grid shows it even when the
+reply asks to keep the screen (`show: "unchanged"`, `keeps_the_screen`; a turn
+once lost it that way, 2026-12-29).
+**More kinds, while a grid of kinds is on screen** (known issue 46,
+2026-12-30): "I don't like these", "show more" and "I already have these" -
+unless they name a kind or a product - are not Sara's "more like these, or
+something different?" nor a page (`more_results` refuses,
+`grid_of_kinds_on_screen`): Nora plans other kinds for that piece and Salman
+shows them; what they already have is a note about them. The grid keeps the kinds it showed (`active_search.kinds_shown`,
+`kinds_passed_over`, `kinds_for`), every agent's brief names it
+(`grid_of_kinds`), and while it is on screen every plan and grid beside that
+piece leaves them out (`kinds_already_offered`; a plan of only those is
+refused, `kinds_already_shown`).
 **An add is a fixed event, routed by code** (`app/agents/after_add.py`). A tap
 on Add to cart returns, from `POST /v1/picks`, the turn it opens
 (`PicksResponse.follow_up`: the customer's words in the conversation's language
@@ -821,7 +998,9 @@ the next piece; otherwise Nora plans (only `cross_sell_advice`, or the saved
 plan reused) and code passes the turn to Salman whatever she names. A goal Sara
 sees met mid-turn moves on to Nora the same way. A new case is one more rule,
 with its test. A typed "add the second one" is Sara's add and takes the same
-path once she has made it.
+path once she has made it, whether she passes the turn on or answers herself
+(`_typed_add`: a product new to the cart, nothing shown after it; more of one
+already in it stays hers).
 Otherwise `what_goes_with` without a kind lists the
 reviewed pairings the store stocks, most stocked first, no counts - and, for
 a piece that seats several (a sofa, sectional or sofa set), another of its own
@@ -834,13 +1013,15 @@ kind leaning to the piece's look. It is a reason it could suit, never "usually
 bought together" and never a verdict that it goes - whether it goes is Nora's.
 "These often go nicely with a piece like this" is a styling suggestion and is
 allowed; what others buy ("customers also bought") is a sales claim and is not.
-Right after an add, unasked, Salman offers the grid softly and briefly - at most
-two short sentences, a nod to their choice and one easy question, no card
-numbers, colours, styles or prices; cards are described one by one only on a
-kind's own page or when asked.
+Right after an add, unasked, Salman offers the grid softly in one short sentence
+("These would go nicely with your sofa.") and asks nothing - the cards and the
+chips are the next steps; no card numbers, colours, styles, prices or cart total;
+cards are described one by one only on a kind's own page or when asked.
 
-After a room is in the cart he offers its styling, on top of the room's budget,
-and `finish_room` asks in his own words which room is next. When a room-defining
+After a room is in the cart he says so in one short line and asks nothing - no
+products, prices or styling: code draws Go to my cart (filled, `highlight`) and
+Design another room (`room_done`, a fixed command to `finish_room`, which asks in his own words which
+room is next; docs/room-one-form-plan.md). When a room-defining
 pick - a sofa, a bed, a dining set, anything a sale could grow a room from (the
 agent's judgement; a lamp or a vase is not one) - is in the cart and no goal is
 still open, Salman offers the whole room **alongside what goes with it**, as one
@@ -860,18 +1041,43 @@ goals with progress counted in code; finished rooms; liked products; their taste
 saved sizes; what waits on their answer (seating options with their pieces and
 totals, an over-budget offer with the room's total if accepted, options for a
 room piece). Products are named by place, never by id; in Arabic each card's
-`name_ar` is the name on the customer's card. Sizes are a piece's longer and
-shorter floor side and its height (15.1). Earlier replies show who wrote them
-and the answers they offered (`[offered: ...]`).
+`name_ar` is the name on the customer's card. A product the cart holds says so
+wherever an agent reads it - a card, the product in focus, a comparison
+column, the liked list, a picture's pieces, and every tool's product facts
+(`in_cart`, how many; `in_their_cart`, `app/agents/facts.py`, 2026-12-30) - and
+no agent offers to add it again, by chip or in words: "Go to my cart" takes
+its add chip's place, and more of it only when they ask. A product read on its
+own (in focus, a fit, a closer look, a picture) carries its card number only
+when it is on the list on screen (`place_on_list`); without one its chips call
+it "this one", never a place that is another card's. Sizes are a piece's
+longer and shorter floor side and its height (15.1). Earlier replies show who
+wrote them and the answers they offered (`[offered: ...]`).
 
 The screen is built from what this turn's tools produced
 (`app/agents/screen.py`), never from the reply's words. The reply's `show`
 chooses among them - never something shown before the turn's last list, which
 is the list "the second one" means - and the last thing shown is the default.
+A reply that singles out one product while no tool showed anything this turn
+names it (`recommends`), and its card is shown beside the words - keeping its
+place on the list on screen, so its buttons act there (a card on its own,
+`product_details` too, carries its `presented_ordinal` and the list's
+`list_revision`).
 Chips (`choices`) must answer the question the reply asks, each an answer in
 itself - never a promise to answer ("I'll enter my budget"), so a figure they
 type, like the budget, has none; a reply that offers them without a question is
-sent back as broken arguments. The store's support
+sent back as broken arguments. Chips on the cards (`card_actions`, 10.2) are the
+one kind with no question, only beside a list shown that turn or a fit just
+measured (10.6). **One chip at most is drawn filled** (`ReplyChoice.highlight`,
+2026-12-31): the add to the cart - the agent's card chip it flags `adds_to_cart`
+(two flags are refused), or a designed room's Add the room to my cart - which code
+puts first; or, where there is no add, Go to my cart beside a grid of kinds or a
+picture, and after a room goes into the cart. A client draws `highlight` filled and the chips in the order sent, never
+choosing one by its words. Replies are plain text (markdown bold is taken out),
+and in Arabic a chip naming colours, styles or materials is worded by code with
+their Arabic names from the vocabulary (`worded_in_their_language`,
+`app/agents/chip_check.py`), never an English value in Arabic letters - its label
+and what a tap sends alike, so their message reads "أبيض", never "White"
+(2026-12-30). The store's support
 channels are drawn from its contacts when `contact_store` ran.
 
 ### 10.5 Goals: what they are working toward
@@ -918,6 +1124,30 @@ rug, a whole room.
 with no choices: never the doors, windows, the TV or the walls. The designer
 works with the size; walls the customer mentions on their own are still
 recorded (known issue 35).
+
+**A fit check is a form** (docs/fit-form-plan.md, behaviour simulator scenario
+01, 2026-12-29). "Will it fit?" about one product, with no room size on record,
+is Nora's `ask_fit_form`: one small form beneath her one-line reply - which room
+it is for (the rooms the store furnishes; left off when the room is known, or the
+kind belongs to one room only), the room's length and width (two number boxes,
+required for Check fit), a box for anything else - with Check fit and Skip for
+now. Code builds it (`app/services/fit_form.py`); a product with no listed size
+is refused (`no_listed_size`), and a room size on record is measured at once
+(`room_size_known`). The product is put in focus when the form is shown. Its
+answers come as one tap (`ChatRequest.fit_form_action`, read back against
+`AgentStateV1.fit_form`): the room and size are saved as `note_room` would before
+Nora runs (never giving up a room being designed or in the cart), and the turn
+goes straight to her, who measures with `measure_fit`. Skip for now shows the
+product's card again (`product_details`) with one short line, nothing about fit,
+and the chips a fitting answer closes on.
+No chip after either offers the fit check again. **A fit answer asks nothing**
+(not where it goes or what faces it - placement is her advice): `measure_fit` of
+one product shows its card, in focus (never over a room being designed), and the
+answer closes on `card_actions` for it - "Add this to cart", "Visualize it in my
+room" and "Show similar products" when it fits, "<Kind> that fit my room" first
+when it does not (2026-12-29). A product already in the cart that fits closes on
+"Go to my cart", "Visualize it in my room" and "Show what goes with it" -
+Salman's grid of what goes with it (2026-12-30).
 
 **Code measures; Nora judges** (`app/services/fit.py`):
 
@@ -1401,6 +1631,23 @@ met.
 Room measurements are a different fact - they belong to the room and always
 carry.
 
+**A budget belongs to its kind too** (docs/product-form-plan.md). 4,000 for a
+sofa says nothing about a rug: it is saved beside the kind's sizes (the same
+entry, `SavedMeasurements.price`, kept with its strength) after a search the
+customer asked Sara for (a limit Nora or Salman set is often the room's
+budget left, never saved as the shopper's), comes back on that kind's next
+search that names none (`earlier_budget_applied`, said once), and is shown to
+every agent (`budgets`, `applies_to: kind`). "Price doesn't matter" is
+`earlier_budget: false` on the search, `ask_about` and the form. It is this
+chat's only: a new chat asks it again and never searches with the old one
+(`shopper_record.sizes_only`). Their shopper record keeps the newest per kind
+(`ShopperMemory.budgets`, in this store only), shown to every agent as
+`known_from_before.budgets`: said back only when they ask what their budget
+was, and used only once they say it still holds. Each budget given is logged
+(`shopper_budget`) for analytics. Within the chat a kind with one is not asked its
+budget again (the form leaves it off, and `ask_about` narrows what it comes in
+to what that budget buys).
+
 The original request is preserved unchanged beside the final one, and every
 product records the attempt at which it first became eligible. That depth is
 provenance, not a score - **nothing in relaxation ranks anything**.
@@ -1464,7 +1711,15 @@ Requirements:
   saved after every good read); during a check, or a change that clashes with
   a reviewed file, the vocabulary in use stays. Only a first start with no
   database and no copy waits (`vocabulary.startup_wait_s`) and then fails. Only
-  the tables and the waiting list are read, never the products. Its
+  the tables and the waiting list are read - and, beyond them, the family and
+  type pairs live products carry that no table names (`ObservedRow`, at most
+  `vocabulary.observed_types_max`, most stocked first, 0 for none): kinds the
+  pipeline filed a product under because no family could hold it. Those are
+  live like any type, in English until they have a row; a placeholder
+  ("other"), a non-slug, or a type the tables file under another family is left
+  out. Names only - no product, price or count is read. The types no
+  reviewed file names also carry their model-written profiles (section 10),
+  read beside the tables. Its
   version is a fingerprint of what was read (`db-...`), so the caches keyed by
   it (the store's shelf) change exactly when the vocabulary does; a kept
   cross-sell plan is keyed by Nora's instructions alone, since the vocabulary
@@ -1885,7 +2140,9 @@ the agent's search left them out: "beige king beds" ranks the beige king beds
 first though the agent searched only "beds". It is kept with the search, so
 its pages rank the same way, and replaced by the next search. Searches that
 are ours - what goes with a pick, more like this, the room engine - never take
-it. It orders and never filters: eligibility, an explicit sort, relaxation
+it, and neither does a message about their home rather than the product ("I have
+two cats - show me table lamps"): the agent's `rank_by_their_words` false, or a
+note made of it that turn, leaves it out. It orders and never filters: eligibility, an explicit sort, relaxation
 depth and stated preferences all stand exactly as above.
 
 **Every failure degrades to deterministic order.** No index, no embedding, no
@@ -1912,10 +2169,10 @@ A supervisor and four agents, built on LangGraph (`app/agents/`).
 | Agent | Owns | Tools (`app/agents/tools/`) |
 |---|---|---|
 | Supervisor | who handles the turn | `transfer_to_<agent>`, `finish` - it never talks to the customer |
-| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
-| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room` |
-| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room` |
-| Faysal | the store itself | `store_policy`, `contact_store`, `product_details` |
+| Sara | finding, comparing, the cart, a group's seating one piece at a time | `ask_about`, `ask_product_form`, `search_products`, `more_results`, `what_could_change`, `ask_cheaper_budget`, `leave_out_product`, `more_like_this`, `product_details`, `compare_products`, `add_to_cart`, `remove_from_cart`, `like_product`, `show_cart`, `remember_taste`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal`, `visualize_product`, `visualize_room`, `find_in_photo` - the only owner of the cart's adds, of comparisons, of pictures and of photos |
+| Nora | how it looks and whether it works: design, matching, their room, fit and placement, whole rooms | `design_room`, `revise_room_piece`, `measure_fit`, `ask_fit_form`, `record_design_notes`, `cross_sell_advice` (pre-search kinds and direction) and a search `direction` (hers alone), `store_shelf`, `room_piece_options`, `swap_room_piece`, `remove_room_piece`, `set_room_piece`, `accept_over_budget`, `decline_over_budget`, `room_could_add`, `add_to_room`, `change_room`, `show_room`, `search_products`, `more_results`, `leave_out_product`, `product_details`, `remember_taste`, `update_goal`, `note_room`, `use_plan_room`, `look_at_floor_plan` (the floor plan, hers alone), `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
+| Salman | what goes with a finished choice, finishing a designed room and its styling, rooms into the cart, value | `what_goes_with` and `add_room_to_cart` (his alone), `store_shelf`, `finish_room`, `search_products`, `more_results`, `leave_out_product`, `more_like_this`, Nora's room-editing tools, `remember_taste`, `product_details`, `update_goal`, `note_room`, `use_room_from_before`, `forget_me`, `note_about_them`, `note_signal` |
+| Faysal | the store itself, and an order already placed | `store_policy`, `contact_store`, `look_up_order`, `my_orders`, `ordered_product_details`, `change_order`, `confirm_order_change`, `ask_store_about_order` (section 38), `product_details`, `forget_me`, `note_about_them`, `note_signal` |
 
 **One owner per job.** Only the owner has a job's tools, so no agent can
 answer another's question from its own judgement: a design or matching
@@ -1964,7 +2221,8 @@ agent whose hop was under way says what was done and what was not, before
   not. Rejecting everything, it replies with `show: "unchanged"` - the screen,
   the list "the second one" means and the search behind it stay as they were
   (`keep_screen`), while the rest of the turn's work (cart, likes, goals, room)
-  stands.
+  stands. A grid of kinds after a pick, and a room piece's options, are never
+  held back this way (10.1, 10.3).
 - **Facts from services.** Tools return verified facts; the screen is built
   from tool payloads (`app/agents/screen.py`), never from the reply's words.
 - **Figures are references, written in by code** (`app/agents/figures.py`).
@@ -1995,7 +2253,8 @@ agent whose hop was under way says what was done and what was not, before
   one reply-only call to say plainly what was done and what was not. Only when
   that reply fails too, when a reply's figures fail the check twice, or past the
   deadline, does the turn end on the fixed reply with the stored session
-  untouched.
+  untouched, spoken by the agent they were talking to. A turn that ran out of
+  time asks them to send it again, never to say it another way.
 - **Typed handoffs.** Agents never message each other: a hand-back carries a
   typed reason and, at most, the colleague's name. The next agent reads the
   record of what earlier agents' tools did this turn.
@@ -2026,8 +2285,8 @@ Tapping and typing run the same agents, tools and checks.
 A button that is a fixed command names the tool it runs (`Tap.runs`); when the
 allowlist gives that tool exactly one owner, the turn starts with that agent
 and no model guesses - the words a model wrote for the button cannot steer it.
-Today only a kind chip after a pick (`companion`, `what_goes_with`, Salman's)
-does. An add (`added_to_cart`) is routed by its own rules (10.3). Every other
+Today a kind chip after a pick (`companion`, `what_goes_with`, Salman's) and
+an older screen's Show different options (`what_could_change`, Sara's) do. An add (`added_to_cart`) is routed by its own rules (10.3). Every other
 hop, and every typed message, is routed as above.
 
 ---
@@ -2059,7 +2318,64 @@ Use Redis for short-term V1 state.
 
 No S3 chat archive in V1.
 
-No cross-session long-term memory in V1.
+No cross-session long-term memory in V1. **What a shopper told us in one
+store is carried into their next chat there**, as a trial of the shopper profile
+(docs/same-store-memory-plan.md): a record beside their cart
+(`zory:store:{store_id}:shopper:{shopper}:memory`, `ShopperMemory`), kept as long
+as the cart (`session.shopper_cart_ttl_s`) and renewed with it every turn. It
+holds the taste they said (colours, styles and main materials, liked or
+avoided), the sizes they gave per kind, the budget they gave per kind (said
+back when asked, never searched with - 13.5), and their rooms (size, walls, budget,
+head count, purpose, what they own, the palette it was designed in, its
+designed products, in the cart or finished). Each committed turn writes only
+what it changed (`app/services/shopper_record.py`), so an old chat reopened
+never puts back what they changed since. A new chat starts with their taste and
+sizes in its own state and the record as `from_before`, shown to every agent as
+`known_from_before`; a room becomes the chat's room only when they say it is the
+same one (`use_room_from_before`), and its budget only once they confirm it. A
+guest who signs in brings theirs (known issue 43): each colour, style, material,
+size kind, room, note and the name keeps when it was said (`said_at`), and
+the newer word wins, a thing with no time counting as the older; what either
+side said before the other's "forget everything" stays out, and a guest's
+forget forgets the account too, here and in their cross-store copy. The chat
+they bring joins what the account knows on its next load, reads their
+cross-store copy, and its next reply welcomes them back once
+(`known_from_before.just_signed_in`). "Forget
+everything about me" is `forget_me` (every agent): the record is deleted when
+the turn is saved, and this chat's taste, sizes, record and what they passed on
+or were shown go with it - their cart and liked items stay. What was said before
+it leaves what the agents read (each saved message keeps when it was saved,
+`ConversationMessage.at`; the summary when its oldest message was,
+`summary_from`): this chat keeps only the exchange that asked, and a chat open
+elsewhere, or one brought in at sign-in, drops what it said before the forget as
+it next loads (`history_summary.said_since`), so an agent never learns the
+forgotten again from old messages. The shopper's own screen keeps the whole
+chat; a message saved before times were kept counts as said before. What they tell us
+about their home and life - who lives there, the home, practical needs, other
+likes, the delivery city - is kept as short notes in their own words
+(`note_about_them`, every agent; no figures), with their first name: shown to
+every agent as `about_them`, carried like their taste, guiding and never
+filtering. A need it implies is the agent's to act on: `search_products`
+`materials_to_avoid` puts delicate fabrics last for a cat, glass for small
+children. How they feel in a chat - a price too high, something they dislike,
+unsure of style, a size worry, hesitating, in a hurry, wanting a person - is
+noted as a signal (`note_signal`, every agent), and what they do - turned down
+product after product, list after list with nothing liked or added, the same
+products compared again - is counted by code as each turn is saved
+(`app/services/chat_signals.py`, limits `session.signals`): past a limit the
+chat is going in circles, counted silently for phase 2 - no agent is told, and
+nothing they say or show changes. Every agent reacts to what the shopper said,
+in this chat only (`signals` in the brief); none carries into another chat. Each is kept with
+the shopper's memory as an event (`ShopperMemory.events`, the newest
+`session.signals.events_kept`; kind, product, a fixed word of what they disliked,
+time - never their own words) and logged (`chat_signal`), for phase 2's
+permanent storage and analytics; a guest who signs in brings theirs, and
+forgetting everything takes them too. Only searches the shopper asked for count
+toward going in circles - never a room piece's options or a grid of what goes
+with a pick. "For this one,
+ignore my usual taste" forgets nothing: `search_products` `without_their_taste`
+sets their taste aside for that search and its pages. Durable storage is
+phase 2.
 
 **The conversation's window and its rolling summary**
 (`app/services/history_summary.py`). The last `session.max_history_messages`
@@ -2281,6 +2597,15 @@ Do not log API keys, credentials, full secret-bearing config, or raw sensitive d
 
 Prefer structured logging over ad-hoc `print()` statements.
 
+**LangSmith traces each turn's steps, never its words** (docs/langsmith.md,
+`app/observability/tracing.py`): on once `langsmith.api_key` is set, it sends
+each step's name, timing, model, tokens, a tool's outcome code and an error's
+type, with the turn's store, session, request id and prompt version. No input,
+output, prompt, tool argument or error message is sent - hidden in the client
+in code, never by a setting - and `tests/unit/test_tracing.py` runs a real turn
+to prove it. A new step is traced with `step()`, its details as `note()`
+codes; nothing the customer said is ever a step's name or note.
+
 ---
 
 ## 23. Suggested Project Structure
@@ -2420,7 +2745,13 @@ is now - a designed room not yet in the cart as designed, otherwise the cart's
 products for one room, asking which room and which products when it cannot
 tell; drawn from a camera view, or into the photo they sent),
 asked for in words or by the package's picture buttons (`bundle_action`
-`visualize`, a fixed command).
+`visualize`, a fixed command). A picture of one product already in the cart
+never offers to add it again: code draws the chips beside it (`RenderShown.chips`,
+`app/agents/next_chips.py`, 2026-12-29) - "Design my room around it" (the grid's
+rule, 10.3), "Explore matching items" (what goes with it) and "Go to my cart"
+(filled, `highlight`, 10.4) -
+and Sara's line asks nothing. One not in the cart still offers to add it or
+explore more.
 
 **A photo comes with the message** (docs/photos-and-cart-pictures-plan.md):
 `ChatRequest.photo`, prepared by the gateway, room-checked once and kept for the
@@ -2431,7 +2762,25 @@ forwards their session on every chat turn), its matches the cards on screen;
 photo on its own: Sara asks find or see-my-cart only when it is a room and
 there is something to draw, else finds at once; with words, the words decide.
 Whether the finder may run is the gateway's `ChatRequest.furniture_finder`, the
-same five values as `visualization`. Who may draw is the backend gateway's answer on each request
+same five values as `visualization`.
+
+**A floor plan comes the same way** (`app/schemas/floor_plan.py`): a photo the
+room check calls not a room is read once more by a vision model
+(`floor_plan.model`; unset, a plan stays an ordinary photo) - is it a floor
+plan, and its rooms: each room's name on the plan, the two sizes written on it
+(only sizes written, never measured off the drawing; converted through the
+catalog's unit table, a misread size dropped) and the sides its doors and
+windows are on as drawn. A room photo is never read, so it costs nothing more.
+The rooms are kept on the session (`AgentStateV1.floor_plan`, in every brief as
+`floor_plan`) and the picture beside it (`...:floor_plan`, moved with the
+chat); a plan never replaces the chat's photo, and a photo sent after it is
+what "this" means (`sent_last`). The plan is Nora's: `use_plan_room` takes one
+of its rooms as the room on record exactly as `note_room` would - its name,
+size and the walls with a door or window - so the room form, the design, fit
+and pictures use its real size; she says the size she read once, so a misread
+is theirs to correct. `look_at_floor_plan` asks the plan what the brief does
+not hold (where a window is, a wall's written length), its sizes coming back as
+figures. A plan is never searched in or drawn into. Who may draw is the backend gateway's answer on each request
 (`ChatRequest.visualization`: `allowed`, `sign_up_required`, `limit_reached`,
 `not_included` or `store_unavailable` - its own codes mapped onto these, and an
 unknown value read as no picture, never a refused message); every picture
@@ -2798,8 +3147,8 @@ Customer
 
 **Select means add to cart.** The picks are the customer's cart: every way of
 selecting - a card's button, a typed "add the 7th one" or "I'll take it", a
-seating combination chosen, a room package's "Add all to cart", a typed "add
-these all to my cart" - adds to `selected_product_ids`, and how many of each
+seating combination chosen, a designed room's "Add the room to my cart" chip, a
+typed "add these all to my cart" - adds to `selected_product_ids`, and how many of each
 lives beside it in `cart_quantities` (only where more than one; a product that
 leaves the cart takes its quantity with it). One list, one reducer: no route
 keeps a cart of its own.
@@ -2822,8 +3171,11 @@ keeps a cart of its own.
   among the cards (`ProductReferenceSelector`). `add_room_to_cart` adds every piece being bought
   with its quantity - owned pieces stay out, and a product already in the cart
   keeps the larger quantity, so adding twice never doubles it.
-- **A whole room in the cart** is answered as a pick is (10.3): Salman offers
-  what would finish it (`room_could_add`), never what the room already holds.
+- **A whole room in the cart** is answered in one line (10.3): Go to my cart
+  (filled) and Design another room, drawn by code; finishing touches were offered beside the
+  room before it went in. A room the store took only part of is said plainly -
+  what went in, what it would not take - with the closest match offered, and the
+  reply's own choices.
 - **From then on the cart is the room** (`room_project.in_cart`). The room
   package is a record of how it was designed: drawn tagged "In your cart",
   with no Swap, Remove or Add all, and its edits - a swap, a removal, a
@@ -2897,7 +3249,10 @@ keeps a cart of its own.
   overwritten, and asked twice the chat is already moved. The guest's cart
   joins the account's after its own lines, a product in both keeping the larger
   quantity, so every account chat loads it; their likes follow the
-  account's, each once.
+  account's, each once. When the guest said "forget everything" after the
+  account's last forget, what the account passed on and was shown goes too.
+  Their memory joins the account's the newest-wins way (19), and the moved
+  chat joins it on its next load.
 - **Which room each product is for is known only from a fact, never from its
   kind** - a sofa may be for a bedroom (`ProductInteractionState.pick_rooms`,
   `app/services/room_cart.py`). A product gets a room when the customer says it
@@ -2919,6 +3274,8 @@ keeps a cart of its own.
   in the cart (`picked_ordinal`), with name, kind, quantity, line total and the
   room it was bought for, and the totals per currency - summed by the
   application, so sayable exactly as given (the number check admits them).
+  Every other product they read is marked `in_cart` when the cart holds it
+  (10.4), so none is offered to be added again.
 - **The store's own cart is the widget's to fill.** Only the storefront page can
   write a shopper's cart (on Salla, `salla.cart.addItem`), so each line names its
   product the way the store knows it (`product`: uuid, Salla id, url) and
@@ -2948,6 +3305,14 @@ Plan and decisions: `docs/product-data-plan.md`.
   never a source of figures (`FREE_TEXT_KEYS`), and a listed fact wins where
   the words disagree. Reviews are cleaned of contact details and links, verified buyers
   first, and **quoted exactly as written - never translated**.
+- **One figure is read from a description: the warranty length.** Most stores
+  leave `warranty_months` empty and write "Warranty: Two years" in the text, so
+  where the field is empty code reads the length standing beside the word
+  warranty (`app/services/listed_warranty.py`; English, else Arabic, never
+  "لضمان" - "to ensure") into `warranty_the_description_states`, a keyed fact
+  said as the store's listing, never as our promise. Two different lengths, or
+  one we cannot read exactly, give none - nothing is guessed. No other figure
+  in the text (a price, a size, a delivery time) ever is.
 - **A rating is said with its review count wherever the store gives one**
   ("4.5 from 2 reviews"), and as "rated 4.5" where it gives none - never with a
   count made up. `rating` and `review_count` are the store's totals, trusted as
@@ -2973,3 +3338,134 @@ Plan and decisions: `docs/product-data-plan.md`.
   `on_discount` and "the biggest discounts" the sort `biggest_discount`, the
   same check in SQL (`_discount_share`) - only when the customer asks; no agent
   asks about rating or discounts.
+
+---
+
+## 38. After purchase: a shopper's own order
+
+Order tracking, changes, returns, refunds, damage, warranty claims, spare
+parts, installation, care and ordering again are Faysal's (section 17), and
+the facts are the main platform's (Zory backend, `ecommerce_stores/core/orders*`),
+never ours: it reads the order live from the store the shopper's widget
+session names, once the shopper has proved it is theirs with its number and
+the email or phone it was placed with. Plan and decisions:
+`docs/post-purchase-plan.md`.
+
+- **Only a shopper, as themselves.** Every call is made with the
+  widget session the gateway forwards on the turn (`ToolContext.shopper`, the
+  `X-Zory-Widget-*` headers), so the platform reads the order as its owner.
+  No forwarded session (the console, a direct call) is `sign_in_required`;
+  no `store_orders` settings is `orders_not_available_here`. There is no
+  local stand-in shopper for orders.
+- **Who they are comes from the gateway** (`ChatRequest.shopper_identity`:
+  `anonymous`, `signed_in`, `phone_verified`). A signed-in or phone-verified
+  shopper is asked nothing first: `my_orders` has the platform search the store
+  by the contacts they proved - a member's email, a verified email, the phone
+  they verified, or the mobile Salla holds for them (kept at Continue with
+  Salla) - and list the orders they proved by number before; one order comes
+  shown at once, several are offered by number; a number given a digit off from
+  exactly one of them opens that one, said so - a change asks first. Several orders
+  come with each one's status and lines (`orders_in_short`), so "return the carpet" is the
+  one order that holds it, never "which order?". The order number is never
+  asked for - it proves nobody: with nothing proved, or nothing placed with
+  what is proved, a card draws beneath the reply (`presentation.order_access`)
+  offering to verify the email or the phone the order was placed with, only
+  the ways the store's platform finds orders by (the platform's `ways_in`: no
+  phone on BigCommerce, no card where orders cannot be read) - and, only for a
+  shopper who has proved nothing yet, to sign in to the store instead
+  (`sign_in_label`), never offered to one already signed in or phone-verified
+  (never ask a signed-in shopper to sign in). The widget opens its own sign-in
+  for that button, or calls the platform's `orders/email/*` or `orders/phone/*`
+  challenge and verify directly for the other two, so neither the sign-in, the
+  contact nor the code ever pass through the chat or the agent; a sign-in, an
+  email, a number or a code typed into the chat is answered by pointing at the
+  card. Every order shown is remembered for them (`orders/mine`), so the next
+  question about it needs no contact at all. Being verified lasts a week, as
+  long as the widget keeps their cart and preferences - a phone verified by
+  code, and an order proved by its contact - counted from the proof, not
+  from its use (`ORDER_SHOPPER_VERIFIED_DAYS` on the platform). An anonymous shopper with nothing
+  proved who asks for their orders is the platform's `identity_required`; typing the
+  number with the contact still works for anyone.
+- **A number alone is to read only.** Anyone who gives an order number - a
+  guest, or a shopper signed in with an account it was not placed with - is
+  shown that order at once, with nothing asked (`look_up_order` before
+  `my_orders`, never "which order"). One not proved to be theirs is `view_only`:
+  status, parcels, lines, refunds and total - never the address, nor a tracking number or link, since a carrier's page may say who it goes to.
+  Nothing can be changed or asked of the store about it: the platform refuses
+  both (`identity_required`), and before that the agent's tools answer
+  `sign_in_or_verify_first`, which draws the `order_access` card; once they sign
+  in or verify, the order is read again as theirs and the change goes on. Order
+  numbers run in sequence, so a store shows at most
+  `ORDER_GUEST_VIEWS_PER_STORE_PER_HOUR` (120, on the platform) this way; past it
+  they are asked to sign in or verify first.
+- **The order is proved before anything more than reading it.** `look_up_order`
+  takes the number and, where the shopper typed it, the contact; a wrong pair is the platform's
+  `order_not_found`, which never says which was wrong. What comes back is kept on the session
+  (`AgentStateV1.order_support`: the order as read, the contact for the
+  platform's next call - shown to no model - and which lines the store still
+  lists here) and shown in every brief as `order`; a client gets it as
+  `ChatPresentation.order`. Never the address, email or phone - except the
+  new address the shopper entered in this chat, drawn on their own card by code
+  (`new_address`) and shown to no agent (`new_address_on_the_card`) - and
+  where the order goes now (`delivery_address`), read live from the store's
+  platform and drawn the same way, only for a shopper signed in or verified with
+  the order's own email or phone: its number and a typed contact never show
+  where its buyer lives. Forgotten with
+  everything else on `forget_me`.
+- **A status nobody can place is none.** Where the store's platform gives no
+  order or payment status, or one of the store's own, the platform sends it
+  empty: the card draws none, no change that depends on it is offered, and the
+  agent says it is not available and offers the store.
+- **Facts are the platform's words.** Status words, carriers, tracking,
+  refunds and a delivery estimate only where the store or carrier gave one -
+  the agent never estimates. Order and tracking numbers are codes, not figures
+  (`_NOT_FIGURES`), said as the tool returned them.
+- **A change is confirmed once.** `change_order` (cancel, change_address,
+  edit, return - what the platform's `can` allows) is made at once for a
+  shopper who proved the order by a contact of their own - signed in, or
+  phone-verified, with the order's email or phone (`done`); anyone else is
+  sent a code to every email on the order, never one the shopper typed, held on
+  the session (`pending_change`, shown as `pending.order_change`) until
+  `confirm_order_change` makes the change. The code, a new address and where
+  the store should reply are entered in cards code draws (`order_code`,
+  `order_form`; the address form asks exactly the fields the order's platform
+  says it takes, `address_fields` - a region chosen from the store's own list,
+  or on Salla a whole Saudi National Address) and come back as `ChatRequest.order_action`, staged on the
+  session before any model runs (`code_entered`, `address_on_file`,
+  `reply_on_file`, shown to no model); a code, address or contact typed into
+  the chat is never used. Code decides what may start: the
+  platform's `can`, the lines named by their place on the order (never a
+  platform id), a return's reason, and the customer's yes
+  (`customer_confirmed`), which the agent asks for after saying what will
+  happen - except a new address, whose form opens as soon as they ask:
+  submitting it is their yes - and new quantities: how many of which line, once
+  they have said it, is their yes, never asked again. An exchange needs replacement variants nothing here can name: it is
+  the store's team (`contact_store`). A change the store was only asked
+  for (the platform's `requested`: a return, or an address Salla did not take)
+  is never told as made - `only_asked_the_store`, kept on the order as
+  `asked_of_store`; a change that was made is kept too
+  (`changes_made_in_this_chat`), so it is never denied later. After a change the order on record is
+  stale: it is looked up again before its status is stated. An order just shown,
+  with nothing asked by the reply, has what may be done with it as buttons code
+  draws (`order_action_chips`, at most six): only what the platform allows on it
+  and the requests its store takes. A tap is the customer's words, so a change
+  is still confirmed first.
+- **A request to the store's team** (`ask_store_about_order`: a delivery date,
+  damaged, missing, a warranty claim, replacement parts, installation) is sent
+  by the platform to the store's support WhatsApp or email with the order, the
+  lines and the shopper's words, only for the kinds the platform lists for
+  that order, and only on the customer's yes; the reply says exactly what the
+  platform's `tell_them` says, or gives `link_for_them` when the store's
+  channel did not take it. Photos of damage are not yet attached (the widget
+  would have to upload them as the shopper first).
+- **A policy is offered only where the store has written it.** Each time Faysal
+  works he is given `store_documents_cover`: the topics (delivery, returns,
+  refunds, cancellation, warranty, payment, assembly) this store's own
+  documents speak of (`StoreKnowledgeService.topics_covered`, kept
+  `store_knowledge.topics_ttl_s`). He offers no other; asked for one, he still
+  looks with `store_policy`.
+- **Warranty, assembly and care** of a line are answered as for any product:
+  `ordered_product_details` shows the line as the store lists it today, puts it
+  in focus (so "order it again" is Sara's add of the product in focus), and
+  `store_policy` gives the store's terms. A line the store no longer sells has
+  only its `warranty_until` from the order.

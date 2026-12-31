@@ -14,6 +14,7 @@ its own consistency.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from typing import Self
 
@@ -92,6 +93,10 @@ class ComparisonCell(BaseModel):
     one_side: bool = Field(default=False, exclude_if=lambda v: not v)
     """A floor size shown as the store listed it: the only one recorded, so
     whether it is the longer or the shorter side is not claimed."""
+    size_cm: Decimal | None = Field(default=None, exclude=True)
+    """A measurement's figure, so `display` words it in the reply's language
+    without re-reading the English `value`. Never sent: `value` and `display`
+    are what a client and the agents read."""
 
     @model_validator(mode="after")
     def _known_means_a_value(self) -> Self:

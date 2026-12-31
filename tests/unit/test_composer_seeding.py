@@ -82,20 +82,14 @@ def _m7(
     *, preferences: tuple[SemanticPreference, ...] = (), text: str | None = None
 ) -> ResolvedSearch:
     return ResolvedSearch(
-        request=ProductSearchRequest(
-            commerce_category="seating", commerce_subcategory="sofa"
-        ),
+        request=ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa"),
         semantic_preferences=preferences,
         semantic_text=text,
     )
 
 
 def _canonical(result: ComposedSearch, family: AttributeFamily) -> list[str | None]:
-    return [
-        p.canonical_value
-        for p in result.candidate.semantic_preferences
-        if p.family is family
-    ]
+    return [p.canonical_value for p in result.candidate.semantic_preferences if p.family is family]
 
 
 # ══ J. four-level precedence ════════════════════════════════════════════════
@@ -117,7 +111,7 @@ def test_the_explicit_request_wins_over_every_default(
 def test_a_current_turn_proposal_beats_persisted_defaults(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"I usually prefer Modern. Show me sofas." - both in one turn."""
+    """ "I usually prefer Modern. Show me sofas." - both in one turn."""
     result = composer.seed_new_task(
         _m7(),
         proposal=_proposal(customer_preferences=_add(_pref(STYLE, "Modern"))),
@@ -240,9 +234,7 @@ def test_seeding_is_a_copy_not_a_transfer(
     cleared = composer.refine(
         seeded.candidate,
         SearchRefinementDelta(
-            attributes=(
-                AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),
-            )
+            attributes=(AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),)
         ),
     )
 
@@ -254,14 +246,12 @@ def test_seeding_is_a_copy_not_a_transfer(
 def test_a_cleared_axis_stays_clear_through_later_refinements(
     composer: SearchRefinementComposer,
 ) -> None:
-    """"Any style is fine", then "under 3000" - Modern does not return."""
+    """ "Any style is fine", then "under 3000" - Modern does not return."""
     seeded = composer.seed_new_task(_m7(), customer_defaults=(_pref(STYLE, "Modern"),))
     cleared = composer.refine(
         seeded.candidate,
         SearchRefinementDelta(
-            attributes=(
-                AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),
-            )
+            attributes=(AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),)
         ),
     )
     assert isinstance(cleared, ComposedSearch)
@@ -319,8 +309,7 @@ def _sofa_state(**kwargs: Any) -> ActiveSearchState:
             subcategory=LOCKED,
             price_max=LOCKED,
             dimensions=tuple(
-                DimensionConstraintSemantics(role=d.role, strength=LOCKED)
-                for d in dimensions
+                DimensionConstraintSemantics(role=d.role, strength=LOCKED) for d in dimensions
             ),
             planar_dimension=PlanarDimensionSemantics(strength=LOCKED) if planar else None,
         ),
@@ -449,9 +438,7 @@ def test_a_taxonomy_change_can_carry_a_delta(
         commerce_category="seating",
         commerce_subcategory="sectional-sofa",
         delta=SearchRefinementDelta(
-            attributes=(
-                AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),
-            )
+            attributes=(AttributeRefinement(op=AttributeRefinementOp.CLEAR, family=STYLE),)
         ),
     )
 

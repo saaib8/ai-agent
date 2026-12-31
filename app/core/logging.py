@@ -52,6 +52,7 @@ _PAYLOAD_LOGGING_LIBRARIES: tuple[str, ...] = (
     "openai",
     "httpx",
     "httpcore",
+    "langsmith",
 )
 """Clients that log entire HTTP bodies at DEBUG.
 

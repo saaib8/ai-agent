@@ -31,15 +31,27 @@ from app.schemas.card_labels import CardLabels
 from app.schemas.cart import MAX_STORE_CART_LINES, CartView, StoreCartLine
 from app.schemas.chat_photo import MAX_CHAT_PHOTO_CHARS
 from app.schemas.comparison import ProductComparisonResult
+from app.schemas.fit_form import FitForm, FitFormAction
+from app.schemas.furniture_finder import PhotoPieces
 from app.schemas.grounding import GroundedProduct
 from app.schemas.language import ReplyLanguage
+from app.schemas.orders import (
+    OrderAccessPresentation,
+    OrderAction,
+    OrderCodePresentation,
+    OrderFormPresentation,
+    OrderPresentation,
+    ShopperIdentity,
+)
 from app.schemas.picks import LikedView, PickView
 from app.schemas.product_action import ProductActionRequest
 from app.schemas.product_brief import BriefChip, ProductBrief
+from app.schemas.product_form import ProductForm, ProductFormAction
 from app.schemas.reply_choice import ReplyChoice
 from app.schemas.room_form import RoomForm, RoomFormAction
 from app.schemas.search_action import SearchActionRequest
 from app.schemas.support import SupportActionRequest, SupportPresentation
+from app.schemas.turn_facts import TurnFacts
 from app.schemas.visualization import RoomRenderPresentation, VisualizationAccess
 
 MAX_MESSAGE_CHARS = 2000
@@ -57,9 +69,9 @@ caller can act on rather than an error discovered deeper in.
 class ChatRequest(BaseModel):
     """One customer message, and where it belongs.
 
-    No authentication fields: V1 has no identity, and adding a slot for one
-    before it exists would invite callers to send something nothing verifies
-    (CLAUDE.md 25).
+    No authentication fields: the shopper's identity is the gateway's, forwarded
+    as headers it verified; `shopper_identity` only says what it found
+    (CLAUDE.md 25, 38).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -113,10 +125,26 @@ class ChatRequest(BaseModel):
     """
 
     room_form_action: RoomFormAction | None = None
+    order_action: OrderAction | None = None
+    """What the widget's order cards send back - the code emailed for a change,
+    a new address, where the store should reply, or the card dismissed - never
+    as chat text, so none of it reaches the transcript or a model
+    (CLAUDE.md 38, widget contract 6.4)."""
     """The answers to the room form, sent with one tap on Design it - the
     budget, the room's size and its look, each a key the form offered or the
     shopper's own words (docs/room-form-plan.md). The budget and size are
     saved before any agent runs; the turn then goes to Nora."""
+
+    product_form_action: ProductFormAction | None = None
+    """The answers to Sara's product form, sent with one tap on its button -
+    each question's options tapped, its boxes or the shopper's own words, read
+    back against the form the session remembers (docs/product-form-plan.md).
+    The turn goes straight to Sara, who searches with them."""
+
+    fit_form_action: FitFormAction | None = None
+    """The answers to Nora's fit form - Check fit with the room and its length
+    and width, or Skip for now (docs/fit-form-plan.md). The room and its size
+    are saved before any agent runs; the turn then goes to Nora, who measures."""
 
     visualization: VisualizationAccess = None
     """Whether this shopper may have a room drawn, as the backend's gateway
@@ -134,6 +162,15 @@ class ChatRequest(BaseModel):
     it out from the finder's own check - the same five values as
     `visualization`, read the same way, overwriting what the widget sent
     (docs/photos-and-cart-pictures-plan.md D7)."""
+
+    shopper_identity: ShopperIdentity | None = None
+    """Who the shopper is, as the gateway read it from their widget session:
+    `anonymous` (a browser id with nothing proved), `signed_in` (a store
+    account, a Continue-with-Salla sign-in or a verified email) or
+    `phone_verified` (an anonymous shopper who proved a phone for their
+    orders). Faysal offers sign-in or a phone check before an order lookup only
+    to an anonymous shopper (CLAUDE.md 38). None where the request came without
+    a gateway (the console): orders cannot be looked up then anyway."""
 
     locale: ReplyLanguage | None = None
     """The storefront's language, when it has one. It answers only a turn
@@ -155,6 +192,11 @@ class ChatRequest(BaseModel):
 
     Omitted (None) means the client did not read it: our cart stays as it is.
     An empty list means the store's cart is empty: ours is emptied too."""
+
+    include_facts: bool = False
+    """Return what this turn did (`ChatResponse.facts`) for the analytics built
+    from saved chats. The backend's gateway sets it only behind its own setting
+    and takes the facts off before the reply reaches the shopper's widget."""
 
     expected_session_revision: int | None = Field(default=None, ge=0)
     """The session revision the client's screen was rendered from.
@@ -205,6 +247,9 @@ class ChatRequest(BaseModel):
                 self.product_action,
                 self.support_action,
                 self.room_form_action,
+                self.order_action,
+                self.product_form_action,
+                self.fit_form_action,
             )
             if action is not None
         ]
@@ -263,10 +308,15 @@ class ChatPresentation(BaseModel):
     """
 
     product_source: Literal["search", "selection", "liked", "detail", "room_options"] | None = None
-    more_options: bool = True
-    """Whether a client offers "different options" (`search_action` more_options)
-    under these products. False on the grid of what goes with a pick - one
-    product per kind, where the kind chips show more of any one kind."""
+    more_options: Literal[False] = False
+    """Always false, the old "different options" button: kept so a widget that
+    still reads it draws none. Show similar options and Show different options
+    are gone too (2026-12-29): a chat search ends on Show more and the cards'
+    chips (docs/follow-up-questions-plan.md)."""
+    shown_first: int | None = Field(default=None, ge=1)
+    """A product search in the chat: draw this many of `products` first, and a
+    Show more button revealing as many more each tap, gone once all show
+    (`labels.show_more`). None: draw them all (docs/show-more-plan.md)."""
     kind_cards: bool = False
     """True on that grid: each product stands for its kind. A client draws it
     small - its image and its kind's name, no price or buttons - and a tap sends
@@ -368,6 +418,22 @@ class ChatPresentation(BaseModel):
     this reply is a record of how it was designed, no longer edited
     (CLAUDE.md 36)."""
 
+    order: OrderPresentation | None = None
+    """The shopper's own order after purchase, once they proved it is theirs:
+    its status, parcels, refunds and lines, as the platform read it from the
+    store (CLAUDE.md 38). Drawn as an order card; a client without one shows the
+    reply alone, which already says what matters."""
+
+    order_access: OrderAccessPresentation | None = None
+    order_code: OrderCodePresentation | None = None
+    """The card for the code emailed for a change, while the change waits on it."""
+    order_form: OrderFormPresentation | None = None
+    """A form for a new address or where the store should reply, when a change
+    or a request needs it."""
+    """For an anonymous shopper who wants their orders: a card with the two ways
+    in, the store's sign-in and a phone verified by code - both the widget's own
+    calls, never the chat's (CLAUDE.md 38, widget contract 6.3)."""
+
     support: SupportPresentation | None = None
     """The store's own support channels beneath the reply - WhatsApp, email -
     on a turn about the store, built from the contacts its owner set. Never
@@ -377,6 +443,21 @@ class ChatPresentation(BaseModel):
     """The room form beneath Nora's reply: the budget, the room's size and its
     look, each with chips and a box to type, and one Design it button. Built by
     code from the store's data in the reply's language (docs/room-form-plan.md)."""
+
+    product_form: ProductForm | None = None
+    """Sara's product form beneath her reply: up to three questions about the
+    kind - the budget, and options or size boxes from what the store stocks -
+    and one button. Built by code in the reply's language
+    (docs/product-form-plan.md)."""
+
+    fit_form: FitForm | None = None
+    """Nora's fit form beneath her reply: which room (only while unknown), the
+    room's length and width, a note, Check fit and Skip for now. Built by code
+    in the reply's language (docs/fit-form-plan.md)."""
+
+    photo_pieces: PhotoPieces | None = None
+    """The photo they sent with what the finder outlined in it, on a turn that
+    looked in it - drawn above the cards; tapping a piece finds products like it."""
 
     def is_empty(self) -> bool:
         """Whether there is anything to draw.
@@ -398,6 +479,13 @@ class ChatPresentation(BaseModel):
             and self.brief is None
             and self.support is None
             and self.room_form is None
+            and self.product_form is None
+            and self.fit_form is None
+            and self.photo_pieces is None
+            and self.order is None
+            and self.order_access is None
+            and self.order_code is None
+            and self.order_form is None
         )
 
 
@@ -463,3 +551,9 @@ class ChatResponse(BaseModel):
     """The words a client draws around the products - card buttons, the picks
     tray, the compare bar, catalogue tiles - in the reply's language, so a
     widget never keeps its own English copy (`app/services/card_labels.py`)."""
+
+    facts: TurnFacts | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What this turn did - who worked, which tools ran and what they reported,
+    each step's time - built by code, only when the request asked for it
+    (`ChatRequest.include_facts`). Absent otherwise, so a reply without the
+    flag is exactly what it was before (`app/services/turn_facts.py`)."""

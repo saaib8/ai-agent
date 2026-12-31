@@ -129,33 +129,137 @@ async def catalog(writable_engine: AsyncEngine) -> None:
                 _product(22, STORE_A, length="200", width="90", height="80", unit=None),
                 _product(23, STORE_A, length="200", width="90", height="80", unit="cubits"),
                 # Other supported families.
-                _product(30, STORE_A, category="tables", subcategory="tv-table",
-                         length="180", width="45", height="50", capacity=None),
-                _product(31, STORE_A, category="tables", subcategory="tv-table",
-                         length="220", width="45", height="50", capacity=None),
-                _product(32, STORE_A, category="tables", subcategory="console",
-                         length="130", width="38", height="80", capacity=None),
-                _product(33, STORE_A, category="bedroom", subcategory="wardrobe",
-                         length="270", width="60", height="220", capacity=None),
-                _product(34, STORE_A, category="tables", subcategory="center-table",
-                         length="120", width="70", height="45", capacity=None),
-                _product(35, STORE_A, category="tables", subcategory="service-table",
-                         length="45", width="45", height="55", capacity=None),
-                _product(36, STORE_A, category="storage", subcategory="shelve",
-                         length="90", width="38", height="180", capacity=None),
-                _product(37, STORE_A, category="office", subcategory="office-table",
-                         length="160", width="71", height="83", capacity=None),
-                _product(38, STORE_A, category="dining", subcategory="dining-table",
-                         length="200", width="100", height="75", capacity=None),
+                _product(
+                    30,
+                    STORE_A,
+                    category="tables",
+                    subcategory="tv-table",
+                    length="180",
+                    width="45",
+                    height="50",
+                    capacity=None,
+                ),
+                _product(
+                    31,
+                    STORE_A,
+                    category="tables",
+                    subcategory="tv-table",
+                    length="220",
+                    width="45",
+                    height="50",
+                    capacity=None,
+                ),
+                _product(
+                    32,
+                    STORE_A,
+                    category="tables",
+                    subcategory="console",
+                    length="130",
+                    width="38",
+                    height="80",
+                    capacity=None,
+                ),
+                _product(
+                    33,
+                    STORE_A,
+                    category="bedroom",
+                    subcategory="wardrobe",
+                    length="270",
+                    width="60",
+                    height="220",
+                    capacity=None,
+                ),
+                _product(
+                    34,
+                    STORE_A,
+                    category="tables",
+                    subcategory="center-table",
+                    length="120",
+                    width="70",
+                    height="45",
+                    capacity=None,
+                ),
+                _product(
+                    35,
+                    STORE_A,
+                    category="tables",
+                    subcategory="service-table",
+                    length="45",
+                    width="45",
+                    height="55",
+                    capacity=None,
+                ),
+                _product(
+                    36,
+                    STORE_A,
+                    category="storage",
+                    subcategory="shelve",
+                    length="90",
+                    width="38",
+                    height="180",
+                    capacity=None,
+                ),
+                _product(
+                    37,
+                    STORE_A,
+                    category="office",
+                    subcategory="office-table",
+                    length="160",
+                    width="71",
+                    height="83",
+                    capacity=None,
+                ),
+                _product(
+                    38,
+                    STORE_A,
+                    category="dining",
+                    subcategory="dining-table",
+                    length="200",
+                    width="100",
+                    height="75",
+                    capacity=None,
+                ),
                 # Carpets: the same rug stored in both orientations.
-                _product(40, STORE_A, category="decor", subcategory="carpet",
-                         length="200", width="300", height=None, capacity=None),
-                _product(41, STORE_A, category="decor", subcategory="carpet",
-                         length="300", width="200", height=None, capacity=None),
-                _product(42, STORE_A, category="decor", subcategory="carpet",
-                         length="200", width="250", height=None, capacity=None),
-                _product(43, STORE_A, category="decor", subcategory="carpet",
-                         length=None, width="300", height=None, capacity=None),
+                _product(
+                    40,
+                    STORE_A,
+                    category="decor",
+                    subcategory="carpet",
+                    length="200",
+                    width="300",
+                    height=None,
+                    capacity=None,
+                ),
+                _product(
+                    41,
+                    STORE_A,
+                    category="decor",
+                    subcategory="carpet",
+                    length="300",
+                    width="200",
+                    height=None,
+                    capacity=None,
+                ),
+                _product(
+                    42,
+                    STORE_A,
+                    category="decor",
+                    subcategory="carpet",
+                    length="200",
+                    width="250",
+                    height=None,
+                    capacity=None,
+                ),
+                _product(
+                    43,
+                    STORE_A,
+                    category="decor",
+                    subcategory="carpet",
+                    length=None,
+                    width="300",
+                    height=None,
+                    capacity=None,
+                ),
                 # Another retailer holding an identical sofa.
                 _product(50, STORE_B, length="200", width="90", height="80"),
             ],
@@ -199,9 +303,7 @@ def _request(
 
 
 def _c(role: DimensionRole, kind: DimensionConstraintKind, **values: str) -> DimensionConstraint:
-    return DimensionConstraint(
-        role=role, kind=kind, **{k: Decimal(v) for k, v in values.items()}
-    )
+    return DimensionConstraint(role=role, kind=kind, **{k: Decimal(v) for k, v in values.items()})
 
 
 # ── the axis proofs ─────────────────────────────────────────────────────────
@@ -211,9 +313,7 @@ async def test_sofa_overall_width_reads_the_length_column(
     database: Database, catalog: None
 ) -> None:
     """Width <= 240 keeps the 200 and 240 sofas and drops the 280."""
-    result = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="240"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="240")))
 
     assert 1 in _ids(result) and 2 in _ids(result)
     assert 3 not in _ids(result)
@@ -223,20 +323,14 @@ async def test_sofa_overall_width_does_not_read_the_width_column(
     database: Database, catalog: None
 ) -> None:
     """Every sofa's `width` is under 240, so reading it would return all three."""
-    result = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="240"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="240")))
 
     assert 3 not in _ids(result), "a 280 cm sofa matched a 240 cm width limit"
 
 
-async def test_sofa_depth_reads_the_width_column(
-    database: Database, catalog: None
-) -> None:
+async def test_sofa_depth_reads_the_width_column(database: Database, catalog: None) -> None:
     """Depth <= 95 keeps only the 90 cm sofa."""
-    result = await _search(
-        database, _request(_c(DimensionRole.DEPTH, MAX, max_cm="95"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.DEPTH, MAX, max_cm="95")))
 
     assert 1 in _ids(result)
     assert 2 not in _ids(result) and 3 not in _ids(result)
@@ -246,19 +340,13 @@ async def test_sofa_depth_does_not_read_the_length_column(
     database: Database, catalog: None
 ) -> None:
     """No sofa's `length` is under 95, so reading it would return nothing."""
-    result = await _search(
-        database, _request(_c(DimensionRole.DEPTH, MAX, max_cm="95"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.DEPTH, MAX, max_cm="95")))
 
     assert _ids(result), "depth read the wrong axis and matched nothing"
 
 
-async def test_sofa_height_reads_the_height_column(
-    database: Database, catalog: None
-) -> None:
-    result = await _search(
-        database, _request(_c(DimensionRole.HEIGHT, MAX, max_cm="82"))
-    )
+async def test_sofa_height_reads_the_height_column(database: Database, catalog: None) -> None:
+    result = await _search(database, _request(_c(DimensionRole.HEIGHT, MAX, max_cm="82")))
 
     assert 1 in _ids(result)
     assert 2 not in _ids(result)
@@ -359,9 +447,7 @@ async def test_a_missing_or_unknown_unit_never_satisfies_a_constraint(
     database: Database, catalog: None, unusable_id: int
 ) -> None:
     """Without a usable unit, 200 could be anything. It is not assumed to be cm."""
-    result = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300")))
 
     assert unusable_id not in _ids(result)
 
@@ -372,18 +458,20 @@ async def test_a_missing_or_unknown_unit_never_satisfies_a_constraint(
 @pytest.mark.parametrize(
     ("product_id", "max_cm", "should_match"),
     [
-        (10, "220", True), (10, "219", False),    # 2.2 m  = 220 cm
-        (11, "210", True), (11, "209", False),    # 2100 mm = 210 cm
-        (12, "218.44", True), (12, "218", False),  # 86 in  = 218.44 cm
-        (13, "213.36", True), (13, "213", False),  # 7 ft   = 213.36 cm
+        (10, "220", True),
+        (10, "219", False),  # 2.2 m  = 220 cm
+        (11, "210", True),
+        (11, "209", False),  # 2100 mm = 210 cm
+        (12, "218.44", True),
+        (12, "218", False),  # 86 in  = 218.44 cm
+        (13, "213.36", True),
+        (13, "213", False),  # 7 ft   = 213.36 cm
     ],
 )
 async def test_stored_units_convert_in_sql(
     database: Database, catalog: None, product_id: int, max_cm: str, should_match: bool
 ) -> None:
-    result = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm=max_cm))
-    )
+    result = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm=max_cm)))
 
     assert (product_id in _ids(result)) is should_match
 
@@ -392,9 +480,7 @@ async def test_stored_units_convert_in_sql(
 
 
 async def test_min_operator(database: Database, catalog: None) -> None:
-    result = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MIN, min_cm="240"))
-    )
+    result = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MIN, min_cm="240")))
 
     assert 2 in _ids(result) and 3 in _ids(result)
     assert 1 not in _ids(result)
@@ -422,9 +508,7 @@ async def test_target_seeds_with_exact_equality(database: Database, catalog: Non
     assert 3 not in _ids(result)
 
 
-async def test_several_dimensions_are_all_required(
-    database: Database, catalog: None
-) -> None:
+async def test_several_dimensions_are_all_required(database: Database, catalog: None) -> None:
     result = await _search(
         database,
         _request(
@@ -462,9 +546,7 @@ async def test_dimensions_combine_with_price_capacity_colour_and_style(
 async def test_dimension_filtering_respects_retailer_scope(
     database: Database, catalog: None
 ) -> None:
-    from_a = await _search(
-        database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300"))
-    )
+    from_a = await _search(database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300")))
     from_b = await _search(
         database, _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300")), CONTEXT_B
     )
@@ -473,9 +555,7 @@ async def test_dimension_filtering_respects_retailer_scope(
     assert _ids(from_b) == [50]
 
 
-async def test_filtering_happens_before_the_limit(
-    database: Database, catalog: None
-) -> None:
+async def test_filtering_happens_before_the_limit(database: Database, catalog: None) -> None:
     """A limit of 1 must return the narrowest eligible product, not an
     arbitrary row that the dimension filter would then have removed."""
     result = await _search(
@@ -496,9 +576,7 @@ async def test_price_sorting_still_holds_with_dimension_filters(
 ) -> None:
     result = await _search(
         database,
-        _request(
-            _c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300"), sort=ProductSort.PRICE_DESC
-        ),
+        _request(_c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="300"), sort=ProductSort.PRICE_DESC),
     )
 
     prices = [c.price_amount for c in result.candidates]
@@ -527,17 +605,13 @@ async def test_a_rug_matches_in_either_orientation(
     assert sorted(_ids(result)) == [40, 41]
 
 
-async def test_a_rug_of_a_different_size_does_not_match(
-    database: Database, catalog: None
-) -> None:
+async def test_a_rug_of_a_different_size_does_not_match(database: Database, catalog: None) -> None:
     result = await _search(database, _rug("200", "300"))
 
     assert 42 not in _ids(result)
 
 
-async def test_a_rug_missing_a_side_does_not_match(
-    database: Database, catalog: None
-) -> None:
+async def test_a_rug_missing_a_side_does_not_match(database: Database, catalog: None) -> None:
     result = await _search(database, _rug("200", "300"))
 
     assert 43 not in _ids(result)
@@ -549,22 +623,16 @@ async def test_a_rug_missing_a_side_does_not_match(
 async def _relaxed(database: Database, resolved: ResolvedSearch) -> Any:
     async with database.session() as session:
         policy = RelaxationSettings()
-        service = ControlledRelaxationService(
-            _service(session), RelaxationPlanner(policy), policy
-        )
+        service = ControlledRelaxationService(_service(session), RelaxationPlanner(policy), policy)
         return await service.search(resolved, CONTEXT_A)
 
 
-async def test_a_dimension_survives_every_price_widening(
-    database: Database, catalog: None
-) -> None:
+async def test_a_dimension_survives_every_price_widening(database: Database, catalog: None) -> None:
     constraint = _c(DimensionRole.OVERALL_WIDTH, MAX, max_cm="240")
     result = await _relaxed(
         database,
         ResolvedSearch(
-            request=_request(
-                constraint, price=PriceConstraint.at_most(Decimal("500"), SAR)
-            ),
+            request=_request(constraint, price=PriceConstraint.at_most(Decimal("500"), SAR)),
             semantics=ConstraintSemantics(
                 price_max=ConstraintStrength.APPROXIMATE,
                 dimensions=(
@@ -581,17 +649,13 @@ async def test_a_dimension_survives_every_price_widening(
     assert all(a.request.dimensions == (constraint,) for a in result.attempts)
 
 
-async def test_a_locked_target_is_never_widened(
-    database: Database, catalog: None
-) -> None:
+async def test_a_locked_target_is_never_widened(database: Database, catalog: None) -> None:
     """A locked TARGET executes as equality at every attempt, unchanged."""
     constraint = _c(DimensionRole.OVERALL_WIDTH, TARGET, target_cm="240")
     result = await _relaxed(
         database,
         ResolvedSearch(
-            request=_request(
-                constraint, seating_capacity=SeatingCapacityConstraint.exactly(3)
-            ),
+            request=_request(constraint, seating_capacity=SeatingCapacityConstraint.exactly(3)),
             semantics=ConstraintSemantics(
                 seating_min=ConstraintStrength.PREFERRED,
                 seating_max=ConstraintStrength.PREFERRED,
@@ -636,9 +700,10 @@ async def test_a_soft_target_executes_as_a_symmetric_band(
     widened = [a for a in result.attempts if a.depth > 0]
     assert [a.request.dimensions[0].kind for a in widened] == [RANGE, RANGE]
     # 240 ±5% then ±10%, both centred on the original figure.
-    assert [
-        (a.request.dimensions[0].min_cm, a.request.dimensions[0].max_cm) for a in widened
-    ] == [(Decimal("228"), Decimal("252")), (Decimal("216"), Decimal("264"))]
+    assert [(a.request.dimensions[0].min_cm, a.request.dimensions[0].max_cm) for a in widened] == [
+        (Decimal("228"), Decimal("252")),
+        (Decimal("216"), Decimal("264")),
+    ]
     assert all(a.request.dimensions[0].target_cm is None for a in widened)
 
     changes = [c for a in widened for c in a.changes]
@@ -646,9 +711,7 @@ async def test_a_soft_target_executes_as_a_symmetric_band(
     assert all(c.original_target_cm == Decimal("240") for c in changes)
 
 
-async def test_relaxation_never_adds_a_dimension(
-    database: Database, catalog: None
-) -> None:
+async def test_relaxation_never_adds_a_dimension(database: Database, catalog: None) -> None:
     result = await _relaxed(
         database,
         ResolvedSearch(

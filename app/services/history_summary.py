@@ -22,6 +22,7 @@ import asyncio
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -110,16 +111,29 @@ def next_history(
     exchange: tuple[ConversationMessage, ...],
     settings: SessionSettings,
     fold: Fold | None,
+    *,
+    forgotten: bool = False,
+    now: datetime | None = None,
 ) -> ConversationContext:
-    """The conversation to store after a turn: its exchange added, the folded
-    messages replaced by their summary, and the bound kept.
+    """The conversation to store after a turn: its exchange added, stamped with
+    the time it is saved, the folded messages replaced by their summary, and
+    the bound kept.
 
     With summaries on, nothing is dropped unsummarised before the hard cap; with
-    them off, the window is the bound, as before.
+    them off, the window is the bound, as before. `forgotten` - they asked this
+    turn to forget everything - keeps only this exchange: nothing said before
+    it, and no summary made of it.
     """
+    at = now or datetime.now(UTC)
+    exchange = tuple(m if m.at is not None else m.model_copy(update={"at": at}) for m in exchange)
+    if forgotten:
+        conversation, fold = ConversationContext(), None
     messages = (*conversation.messages, *exchange)
     summary = conversation.earlier_summary
+    summary_from = conversation.summary_from
     if fold is not None:
+        if summary is None:
+            summary_from = messages[0].at if fold.folded else None
         messages = messages[fold.folded :]
         summary = fold.summary
     limit = (
@@ -130,7 +144,34 @@ def next_history(
     kept = trim_history(messages, limit)
     if len(kept) < len(messages) and settings.summary.enabled:
         logger.warning("history_dropped_unsummarised", dropped=len(messages) - len(kept))
-    return ConversationContext(messages=kept, earlier_summary=summary)
+    return ConversationContext(
+        messages=kept,
+        earlier_summary=summary,
+        summary_from=summary_from if summary is not None else None,
+    )
+
+
+def said_since(conversation: ConversationContext, cutoff: datetime | None) -> ConversationContext:
+    """`conversation` without what was said before `cutoff` - a forget from
+    another chat, or the account's, reaching this one: every message said
+    before it or with no time, and the summary unless all it holds came after.
+    None is a forget with no time, and takes everything. What the agents read
+    is all that changes: the shopper's own screen keeps its copy."""
+    if cutoff is None:
+        return (
+            ConversationContext()
+            if conversation.messages or conversation.earlier_summary
+            else conversation
+        )
+    messages = tuple(m for m in conversation.messages if m.at is not None and m.at >= cutoff)
+    summary_kept = conversation.summary_from is not None and conversation.summary_from >= cutoff
+    if len(messages) == len(conversation.messages) and (
+        summary_kept or conversation.earlier_summary is None
+    ):
+        return conversation
+    if summary_kept:
+        return conversation.model_copy(update={"messages": messages})
+    return ConversationContext(messages=messages)
 
 
 INSTRUCTIONS = """\

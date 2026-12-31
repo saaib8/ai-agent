@@ -54,6 +54,9 @@ export const ENGLISH: CardLabels = {
   offer_not_now: 'Not now',
   add: 'Add',
   view: 'View',
+  show_more: 'Show more',
+  show_similar: 'Show similar options',
+  show_different: 'Show different options',
   room_limit: 'A room can show up to {max} products',
   room_package: 'Room package',
   your_seating: 'Your seating',
@@ -155,6 +158,9 @@ export const ENGLISH: CardLabels = {
   say_remove_piece: 'Remove the {name} from the room',
   add_to_room: 'Add to room',
   say_add_to_room: 'Add this {name} to my room',
+  use_this_piece: 'Use this {name}',
+  choose_replacement:
+    'Choose a replacement {name} - tap “Use this” on the one you like, and I\'ll rebuild the room around it.',
   room_in_cart: 'In your cart',
   say_use_option: 'Use option {number} for the {name}',
   say_visualize_room: 'Visualize my room — {view} view',
@@ -241,13 +247,10 @@ export const ENGLISH: CardLabels = {
   room_form_intro: 'A few quick things so I can design it around you.',
   room_form_budget: 'Your budget',
   room_form_budget_box: 'or type your amount',
-  room_form_size: 'Room size',
+  room_form_size: 'Room dimensions',
   room_form_length: 'Length',
   room_form_width: 'Width',
   room_form_metres: 'm',
-  room_form_size_small: 'Small · about {size}',
-  room_form_size_medium: 'Medium · about {size}',
-  room_form_size_large: 'Large · {size} or more',
   room_form_colours: 'Colours',
   room_form_style: 'Style',
   room_form_look_box: 'or describe the look',
@@ -257,6 +260,42 @@ export const ENGLISH: CardLabels = {
   room_form_budget_needed: 'Choose or type a budget',
   room_form_sent: 'Here are my answers',
   room_form_no_preference: 'No preference on size or look',
+  fit_form_title: 'Check if {name} fits',
+  fit_form_room: 'Which room is it for?',
+  fit_form_size: "Your room's size",
+  fit_form_note: 'Anything about the room? (Optional)',
+  fit_form_note_box: 'A door, a window, where it goes',
+  fit_form_submit: 'Check fit',
+  fit_form_skip: 'Skip for now',
+  fit_form_size_needed: "Enter the room's length and width",
+  fit_form_sent: 'Check if it fits',
+  fit_form_skipped: 'Skip the fit check for now',
+  product_form_budget: 'Budget',
+  product_form_budget_hint: 'In this store: {from} to {to} {unit}',
+  product_form_up_to: 'Up to',
+  product_form_size: 'Size',
+  product_form_size_hint: 'In this store: {from} to {to} cm {side}',
+  product_form_side_wide: 'wide',
+  product_form_side_long: 'long',
+  product_form_side_deep: 'deep',
+  product_form_from: 'From',
+  product_form_to: 'to',
+  product_form_cm: 'cm',
+  product_form_colours: 'Colour',
+  product_form_colours_box: 'Or describe the colour you want',
+  product_form_styles: 'Style',
+  product_form_styles_box: 'Or describe the style you want',
+  product_form_materials: 'Material',
+  product_form_materials_box: "Or tell me how you'll use it, and I'll help you choose",
+  product_form_seats: 'Seats',
+  product_form_seats_box: 'Or tell me the seats you want',
+  product_form_kind: 'Type',
+  product_form_kind_box: 'Or tell me the kind you want',
+  product_form_pick_any: 'pick any',
+  product_form_note: "Anything else you'd like me to keep in mind? (Optional)",
+  product_form_note_box: 'Tell me about your space or anything you love',
+  product_form_submit: 'Show me {kind} options',
+  product_form_sent: "Here's what I'm looking for",
 }
 
 export interface CardWords {
@@ -304,6 +343,9 @@ export interface CardWords {
   tile: {
     add: string
     view: string
+    showMore: string
+    showSimilar: string
+    showDifferent: string
     roomLimit: (max: number) => string
   }
   room: {
@@ -323,6 +365,10 @@ export interface CardWords {
     remove: string
     removePiece: (kind: string) => string
     addToRoom: string
+    /** "Use this {name}" on a room piece's options, {name} the card's kind. */
+    useThisPiece: (kind: string) => string
+    /** The line above a room piece's options, {name} the piece's kind. */
+    chooseReplacement: (kind: string) => string
     inCart: string
     each: (price: string) => string
     newSpend: string
@@ -545,6 +591,9 @@ export function cardWords(labels: CardLabels | null | undefined): CardWords {
     tile: {
       add: l.add,
       view: l.view,
+      showMore: l.show_more,
+      showSimilar: l.show_similar,
+      showDifferent: l.show_different,
       roomLimit: (max) => fill(l.room_limit, { max }),
     },
     room: {
@@ -568,6 +617,8 @@ export function cardWords(labels: CardLabels | null | undefined): CardWords {
       remove: l.remove,
       removePiece: (kind) => fill(l.remove_piece, { name: kind }),
       addToRoom: l.add_to_room,
+      useThisPiece: (kind) => fill(l.use_this_piece, { name: kind }),
+      chooseReplacement: (kind) => fill(l.choose_replacement, { name: kind }),
       inCart: l.room_in_cart,
       each: (price) => fill(l.each, { price }),
       newSpend: l.new_spend,

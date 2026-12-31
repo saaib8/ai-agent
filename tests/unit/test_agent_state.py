@@ -45,9 +45,7 @@ SAR = "SAR"
 
 
 def _request(**kwargs: object) -> ProductSearchRequest:
-    return ProductSearchRequest(
-        commerce_category="seating", commerce_subcategory="sofa", **kwargs
-    )
+    return ProductSearchRequest(commerce_category="seating", commerce_subcategory="sofa", **kwargs)
 
 
 def _search(**kwargs: object) -> ActiveSearchState:
@@ -67,7 +65,6 @@ def _preference(value: str = "warm neutral") -> SemanticPreference:
 # ── the root ────────────────────────────────────────────────────────────────
 
 
-
 def _line(
     line_id: int,
     *,
@@ -85,7 +82,6 @@ def _line(
         status=status,
         need_id=need_id,
     )
-
 
 
 def test_a_default_state_is_valid_and_empty() -> None:
@@ -175,9 +171,7 @@ def test_the_validator_is_the_shared_one() -> None:
     import ast
     from pathlib import Path
 
-    tree = ast.parse(
-        (Path(__file__).parents[2] / "app/schemas/agent_state.py").read_text()
-    )
+    tree = ast.parse((Path(__file__).parents[2] / "app/schemas/agent_state.py").read_text())
     sources = {
         node.module
         for node in ast.walk(tree)
@@ -243,18 +237,14 @@ def test_presented_order_is_preserved() -> None:
     assert state.presented_product_ids[1] == 165645, "'the second one'"
 
 
-@pytest.mark.parametrize(
-    "field", ["presented_product_ids", "selected_product_ids"]
-)
+@pytest.mark.parametrize("field", ["presented_product_ids", "selected_product_ids"])
 def test_duplicate_product_ids_are_rejected(field: str) -> None:
     with pytest.raises(ValidationError):
         ProductInteractionState(**{field: (1, 2, 1)})
 
 
 def test_a_focus_on_a_presented_product_is_accepted() -> None:
-    state = ProductInteractionState(
-        presented_product_ids=(1, 2, 3), focused_product_id=2
-    )
+    state = ProductInteractionState(presented_product_ids=(1, 2, 3), focused_product_id=2)
 
     assert state.focused_product_id == 2
 
@@ -308,9 +298,7 @@ def test_a_presented_revision_must_match_the_active_search() -> None:
 
 def test_a_presented_revision_without_an_active_search_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        AgentStateV1(
-            product_interaction=ProductInteractionState(presented_search_revision=1)
-        )
+        AgentStateV1(product_interaction=ProductInteractionState(presented_search_revision=1))
 
 
 def test_no_presented_results_means_no_presented_revision() -> None:
@@ -481,17 +469,16 @@ def test_room_type_is_plain_context() -> None:
 # ── derived commerce ────────────────────────────────────────────────────────
 
 
-
-
-
-
 # ── boundary guards ─────────────────────────────────────────────────────────
 
 
 def _state_field_names() -> set[str]:
     models = (
-        AgentStateV1, CustomerPreferenceState, ActiveSearchState,
-        ProductInteractionState, RoomProjectState,
+        AgentStateV1,
+        CustomerPreferenceState,
+        ActiveSearchState,
+        ProductInteractionState,
+        RoomProjectState,
     )
     return {name for model in models for name in model.model_fields}
 
@@ -506,9 +493,7 @@ def _imported_names() -> set[str]:
     import ast
     from pathlib import Path
 
-    tree = ast.parse(
-        (Path(__file__).parents[2] / "app/schemas/agent_state.py").read_text()
-    )
+    tree = ast.parse((Path(__file__).parents[2] / "app/schemas/agent_state.py").read_text())
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom | ast.Import):

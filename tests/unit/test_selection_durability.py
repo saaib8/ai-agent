@@ -23,8 +23,6 @@ from __future__ import annotations
 # ── 2. the reply reports what was recorded, not what was said ───────────────
 
 
-
-
 # ── 3. their choices can be put back on screen ──────────────────────────────
 
 
@@ -35,8 +33,6 @@ from __future__ import annotations
 # model had a count of two and a screen full of sofas, and no nouns of its own
 # (M19 2). The same turn then offered more sofas, because the specialist was
 # told about the table and nothing else (M19 1).
-
-
 
 
 def test_the_kinds_are_customer_words() -> None:

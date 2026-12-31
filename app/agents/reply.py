@@ -11,6 +11,7 @@ only when nothing is left.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -35,6 +36,12 @@ FALLBACK_REPLY = {
     "en": "Sorry, I didn't quite catch that - could you say it another way?",
     "ar": "عذرًا، لم أفهم ذلك تمامًا - هل يمكنك قولها بطريقة أخرى؟",
 }
+
+OUT_OF_TIME_REPLY = {
+    "en": "Sorry, that took too long on our side. Please send it again.",
+    "ar": "عذرًا، استغرق ذلك وقتًا أطول من اللازم من جهتنا. يرجى إرسالها مرة أخرى.",
+}
+"""For a turn that ran out of time: the customer's words were fine."""
 
 
 def figures_in(value: Any, *, written: bool = False) -> Iterable[Decimal]:
@@ -91,7 +98,7 @@ def unsupported_figure(
     )
     if checked is not None:
         return checked
-    for choice in reply.choices:
+    for choice in (*reply.choices, *reply.card_actions):
         violation = check_numeric_policy(
             message=choice.label, follow_up_question=choice.value, allowance=allowance
         )
@@ -125,18 +132,24 @@ def repaired(
     if question is not None and not clean(question):
         question = None
     choices = tuple(c for c in reply.choices if clean(c.label) and clean(c.value))
+    actions = tuple(c for c in reply.card_actions if clean(c.label) and clean(c.value))
     try:
         return RespondArgs(
             message=kept,
             follow_up_question=question,
             choices=choices,
+            card_actions=actions,
             language=reply.language,
             show=reply.show,
         )
     except ValidationError:
         # The question that the choices answered went: they go with it.
         return RespondArgs(
-            message=kept, follow_up_question=question, language=reply.language, show=reply.show
+            message=kept,
+            follow_up_question=question,
+            card_actions=actions,
+            language=reply.language,
+            show=reply.show,
         )
 
 
@@ -162,20 +175,30 @@ def _allowance(
     )
 
 
-def fallback(language: str | None) -> RespondArgs:
-    return RespondArgs(message=FALLBACK_REPLY.get(language or "en", FALLBACK_REPLY["en"]))
+def fallback(language: str | None, *, out_of_time: bool = False) -> RespondArgs:
+    words = OUT_OF_TIME_REPLY if out_of_time else FALLBACK_REPLY
+    return RespondArgs(message=words.get(language or "en", words["en"]))
 
 
 def customer_response(reply: RespondArgs) -> CustomerResponse:
     """The reply as the client receives it. Chips that answer no question are
     dropped rather than shown as a dead end, and a reply with a follow-up asks
     it once: the client shows the follow-up apart, so a question the message
-    also asks - the same one in other words - is left out of the message. Only
-    when the follow-up is itself a question: worded as a request ("Choose a
-    colour"), the message's question is the one the choices answer, so it stays."""
-    message = reply.message
-    if asks_a_question(reply.follow_up_question):
-        message = keep_sentences(message, lambda s: not asks_a_question(s)) or message
+    also asks - the same one in other words - is left out of the message. A
+    message that is nothing but that question keeps it, and the follow-up is
+    dropped instead: the question is asked once, never above itself, and never
+    beside an empty bubble. Only when the follow-up is itself a question: worded
+    as a request ("Choose a colour"), the message's question is the one the
+    choices answer, so it stays."""
+    message = _plain(reply.message)
+    question = _plain(reply.follow_up_question) if reply.follow_up_question else None
+    if asks_a_question(question):
+        rest = keep_sentences(message, lambda s: not asks_a_question(s))
+        if rest:
+            message = rest
+        else:
+            question = None
+    reply = reply.model_copy(update={"follow_up_question": question})
     try:
         return CustomerResponse(
             message=message,
@@ -185,3 +208,11 @@ def customer_response(reply: RespondArgs) -> CustomerResponse:
     except ValidationError:
         return CustomerResponse(message=message, follow_up_question=reply.follow_up_question)
 
+
+_EMPHASIS = re.compile(r"\*\*(.+?)\*\*|__(.+?)__", re.DOTALL)
+
+
+def _plain(text: str) -> str:
+    """The reply as plain words: the chat shows text, so markdown bold
+    ("**the third**") would reach the customer as asterisks."""
+    return _EMPHASIS.sub(lambda m: m.group(1) or m.group(2), text).replace("**", "")

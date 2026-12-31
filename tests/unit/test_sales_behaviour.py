@@ -223,7 +223,3 @@ def test_the_prompt_forbids_the_claim_rather_than_making_it() -> None:
 
 
 # ── the response model gained nothing it could misuse ───────────────────────
-
-
-
-

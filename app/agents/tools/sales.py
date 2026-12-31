@@ -13,12 +13,12 @@ from typing import Any
 from pydantic import Field
 
 from app.agents.context import ToolContext
-from app.agents.facts import product_facts
+from app.agents.facts import in_their_cart, product_facts
+from app.agents.next_chips import room_to_design
 from app.agents.operations.cart import as_room_in_cart, room_pieces_to_buy
 from app.agents.payloads import GridChip, SearchShown
 from app.agents.services import AgentServices
 from app.agents.tools.base import ToolOutcome, ZoryTool
-from app.agents.tools.design import room_could_add
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.tools.shopping import (
     NoArgs,
@@ -37,8 +37,6 @@ from app.schemas.agent_state import (
     AgentStateV1,
     CrossSellKindPlan,
     CrossSellPlan,
-    GoalKind,
-    GoalStatus,
 )
 from app.schemas.discovery import MAX_EXCLUDED_PRODUCT_IDS
 from app.schemas.grounding import GroundedProduct, SearchExecutionGrounding, SearchOutcome
@@ -46,16 +44,16 @@ from app.schemas.product import CommerceClassification, ProductCandidate
 from app.schemas.query import RankingLean, ResolvedSearch
 from app.schemas.relaxation import StopReason
 from app.schemas.retailer import RetailerCatalogCapabilities, RetailerContext
-from app.services.agent_state import commit_search_results, pick_group, room_of_pick
-from app.services.cross_sell import live_plan, log_plan_vs_shown, longer_side, plan_lean
-from app.services.design_checks import not_the_anchors_kind
-from app.services.room_cart import (
-    current_room_products,
-    finished,
-    is_this_room,
-    room_in_cart,
-    room_words,
+from app.services.agent_state import commit_search_results, pick_group
+from app.services.cross_sell import (
+    kinds_already_offered,
+    live_plan,
+    log_plan_vs_shown,
+    longer_side,
+    plan_lean,
 )
+from app.services.design_checks import not_the_anchors_kind
+from app.services.room_cart import finished
 from app.taxonomy.complements import Companion
 from app.taxonomy.words import customer_words
 
@@ -100,6 +98,9 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
         except IntegrationUnavailableError:
             return ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")
         plan = _plan_for(work.staged, anchor)
+        # A grid asked for again beside the same piece: the kinds it already
+        # offered were turned down, so this one brings others (known issue 46).
+        offered = kinds_already_offered(work.staged, anchor.product_id)
         if args.show_kind is None:
             # Every kind the store stocks may go with it; the reviewed pairings
             # are marked, the most stocked first - never a count, which would
@@ -115,6 +116,7 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                     (count, kind)
                     for kind in _unique(reviewed)
                     if not_the_anchors_kind(kind.commerce_subcategory, anchor_kinds)
+                    and kind.commerce_subcategory not in offered
                     and (
                         count := capabilities.product_count(
                             kind.commerce_category, kind.commerce_subcategory
@@ -128,12 +130,20 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
             # the anchor's own kind (another_of_its_kind) is listed for seating,
             # which is a similar-product chip, not a grid card.
             companions = [kind for _, kind in stocked]
-            facts: dict[str, Any] = {"goes_with": product_facts(anchor, None)}
+            facts: dict[str, Any] = {
+                "goes_with": product_facts(
+                    anchor, None, in_cart=in_their_cart(work.staged).get(anchor.product_id)
+                )
+            }
             if not kinds:
                 # No reviewed pairing the store stocks: the stocked kinds
                 # themselves, so the choice never ends empty-handed - which
                 # suit it is the agent's call.
-                kinds = _stocked_kinds(services, capabilities, anchor_kinds)
+                kinds = [
+                    entry
+                    for entry in _stocked_kinds(services, capabilities, anchor_kinds)
+                    if entry["kind"] not in offered
+                ]
                 companions = [
                     companion
                     for entry in kinds
@@ -160,6 +170,7 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                     if (companion := _stocked_kind(services, capabilities, name)) is not None
                     and companion.commerce_subcategory not in anchor_kinds
                     and companion.commerce_subcategory not in cart_kinds
+                    and companion.commerce_subcategory not in offered
                 ]
                 companions = _unique([*planned, *baseline])[: max(len(baseline), len(planned))]
                 facts["design_plan_applied"] = True
@@ -186,7 +197,10 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                 context.retailer,
                 cart=cart,
                 plan=plan,
+                passed_over=offered,
             )
+            if offered:
+                facts["left_out_already_shown"] = list(offered)
             kinds = [*_another_of_its_kind(services, capabilities, anchor.commerce), *kinds]
             if grid is None:
                 return ToolOutcome(
@@ -217,7 +231,6 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
                 state=committed,
                 payload=SearchShown(
                     grounding=grounding,
-                    more_options=False,
                     kind_cards=True,
                     kind_names={c.commerce_subcategory: (c.label, c.label_ar) for c in companions},
                     grid_chips=chips,
@@ -238,12 +251,14 @@ def goes_with_tool(schemas: ToolSchemas) -> ZoryTool[GoesWithArgs]:
             _without(cart, services.companion_search.build(anchor, kind)), anchor, kind_plan
         )
         run = await services.search.new(
-            resolved, work.staged, context.retailer, alongside=False, asked=False
+            resolved, work.staged, context.retailer, alongside=False, asked=False, in_threes=True
         )
         if run.grounding is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="catalog_unavailable")
         shown: dict[str, Any] = {
-            "goes_with": product_facts(anchor, None),
+            "goes_with": product_facts(
+                anchor, None, in_cart=in_their_cart(work.staged).get(anchor.product_id)
+            ),
             "shown_kind": kind.label,
         }
         if (leaned := _leaned_to(resolved.lean)) is not None:
@@ -292,6 +307,7 @@ async def _cross_sell_grid(
     *,
     cart: tuple[int, ...] = (),
     plan: CrossSellPlan | None = None,
+    passed_over: tuple[str, ...] = (),
 ) -> tuple[SearchExecutionGrounding, AgentStateV1, list[dict[str, Any]]] | None:
     """One product per complementary kind, assembled into a single grid.
 
@@ -381,7 +397,14 @@ async def _cross_sell_grid(
     if committed.active_search is not None:
         committed = committed.model_copy(
             update={
-                "active_search": committed.active_search.model_copy(update={"one_per_kind": True})
+                "active_search": committed.active_search.model_copy(
+                    update={
+                        "one_per_kind": True,
+                        "kinds_for": anchor.product_id,
+                        "kinds_shown": tuple(c.commerce_subcategory for c, _, _, _ in picks),
+                        "kinds_passed_over": passed_over,
+                    }
+                )
             }
         )
     suggestions = [
@@ -500,136 +523,32 @@ def _grid_chips(
     state: AgentStateV1,
     in_cart: Sequence[ProductCandidate] = (),
 ) -> tuple[GridChip, ...]:
-    """The only chips beside a grid of kinds, decided by code (CLAUDE.md 10.3):
-    another of the piece's own kind where the reviewed seating data offers it,
-    the room to design, and the cart as a picture."""
+    """The only chips beside a grid of kinds, decided by code (CLAUDE.md 10.3),
+    in the behaviour simulator's order (2026-12-29): the room to design around
+    the piece where it can start one, the piece in their room where pictures
+    are set up, then always another product and their cart."""
     kind = anchor.commerce.subcategory
     if kind is None:
         return ()
     name, name_ar = customer_words(kind), services.taxonomy.arabic(kind)
-    chips: list[GridChip] = []
-    if _another_of_its_kind(services, capabilities, anchor.commerce):
-        chips.append(GridChip(offers="another_of_its_kind", name=name, name_ar=name_ar))
-    room = _room_to_design(services, anchor, head, state, in_cart, capabilities)
-    return (*chips, *room, *_visualize_chip(services, anchor, state))
-
-
-def _room_to_design(
-    services: AgentServices,
-    anchor: ProductCandidate,
-    head: ProductCandidate,
-    state: AgentStateV1,
-    in_cart: Sequence[ProductCandidate],
-    capabilities: RetailerCatalogCapabilities | None = None,
-) -> tuple[GridChip, ...]:
-    """The room a design would be of, offered beside the grid.
-
-    It starts from a piece that grows a room or belongs to one
-    (`room_pieces_v1.yaml` `grows_a_room`, `one_room`): the piece added, the
-    piece it was chosen beside, else such a piece in the cart that no finished
-    room holds. The room is named only from a fact - a bed is a bedroom's, a
-    sofa the customer placed is that room's; a sofa nobody placed names none
-    ("Design a room around it"); pieces of different or unknown rooms together
-    (a bed and a sofa) name none either ("Design a room") and the designer asks
-    which. Hidden while a goal is still being chosen, when the room is the
-    one already designed or in the cart - designing it again would replace
-    their design - and when the store stocks none of one of the room's
-    must-haves (`must_have`: an office with no desks). A room only noted (its
-    size) hides nothing.
-    """
-    rooms = services.room_pieces
-    if rooms is None:
-        return ()
-    if any(g.status is GoalStatus.OPEN and g.kind is not GoalKind.ROOM for g in state.goals):
-        return ()
-    designed = state.room_project
-    designed_here = designed is not None and bool(designed.bundle_items or designed.in_cart)
-    # Pieces whose room is settled - a finished room's, the designed room's -
-    # never make a new room ambiguous.
-    settled = {pid for done in state.finished_rooms for pid in done.product_ids}
-    if designed is not None and designed_here:
-        settled |= {line.product_id for line in designed.bundle_items}
-        settled |= current_room_products(state)
-
-    def starts(piece: ProductCandidate) -> bool:
-        kind = piece.commerce.subcategory
-        return kind in rooms.grows_a_room or rooms.one_room(kind) is not None
-
-    # A piece that grows a room (the bed) leads one that only belongs to one
-    # (the mattress chosen beside it).
-    picked = sorted(
-        (p for p in dict.fromkeys((anchor, head)) if starts(p)),
-        key=lambda p: p.commerce.subcategory not in rooms.grows_a_room,
+    room = room_to_design(services, anchor, head, state, in_cart, capabilities)
+    return (
+        *room,
+        *_visualize_chip(services, anchor),
+        GridChip(offers="shop_another", name=name, name_ar=name_ar),
+        GridChip(offers="cart", name=name, name_ar=name_ar),
     )
-    if not picked:
-        picked = [p for p in reversed(in_cart) if p.product_id not in settled and starts(p)][:1]
-    if not picked:
-        return ()
-    starter = picked[0]
-    starters = {
-        p.product_id: p
-        for p in (*picked, *in_cart)
-        if (p.product_id not in settled or p in picked) and starts(p)
-    }
-    found = {pid: _room_of(services, state, p) for pid, p in starters.items()}
-    room = found.get(starter.product_id)
-    others = {r for pid, r in found.items() if pid != starter.product_id}
-    kind = starter.commerce.subcategory or ""
-    name, name_ar = customer_words(kind), services.taxonomy.arabic(kind)
-    if others - {room}:
-        # Pieces for another room, or of no known room, beside this one's:
-        # which room is asked first.
-        return (GridChip(offers="a_room", name=name, name_ar=name_ar),)
-    same_room = designed is not None and (
-        room is None or is_this_room(room, designed.room_type, designed.room_kind)
-    )
-    if designed_here and same_room:
-        # The room on record is designed: an unplaced piece may well be for
-        # it, and the same room again would replace it.
-        return ()
-    if capabilities is not None and rooms.missing(
-        room, lambda k: _stocked(services, capabilities, k)
-    ):
-        return ()
-    return (GridChip(offers="whole_room", name=name, name_ar=name_ar, room=room),)
 
 
-def _stocked(services: AgentServices, capabilities: RetailerCatalogCapabilities, kind: str) -> bool:
-    family = services.taxonomy.category_of(kind)
-    return family is not None and bool(capabilities.product_count(family, kind))
-
-
-def _room_of(services: AgentServices, state: AgentStateV1, piece: ProductCandidate) -> str | None:
-    """A cart piece's room, known only from a fact (CLAUDE.md 36): the room it
-    was placed in, the designed room in the cart it belongs to, a finished
-    room, or the one room its kind belongs to."""
-    rooms = services.room_pieces
-    placed = room_of_pick(state, piece.product_id)
-    if placed:
-        return placed
-    in_cart_room = room_in_cart(state)
-    if in_cart_room is not None and piece.product_id in current_room_products(state):
-        return room_words(in_cart_room)
-    return rooms.one_room(piece.commerce.subcategory) if rooms is not None else None
-
-
-def _visualize_chip(
-    services: AgentServices, anchor: ProductCandidate, state: AgentStateV1
-) -> tuple[GridChip, ...]:
-    """The cart as a picture, beside the grid: the piece's room when a fact
-    says it, else the cart, whose room Sara then asks
-    (docs/photos-and-cart-pictures-plan.md D1). None where pictures are off."""
+def _visualize_chip(services: AgentServices, anchor: ProductCandidate) -> tuple[GridChip, ...]:
+    """The piece just added in their room, beside the grid. None where pictures
+    are off."""
     kind = anchor.commerce.subcategory
     if getattr(services, "visualizer", None) is None or kind is None:
         return ()
-    rooms = services.room_pieces
-    room = room_of_pick(state, anchor.product_id) or (rooms.one_room(kind) if rooms else None)
     return (
         GridChip(
-            offers="visualize",
-            name=customer_words(kind),
-            name_ar=services.taxonomy.arabic(kind),
-            room=room,
+            offers="visualize", name=customer_words(kind), name_ar=services.taxonomy.arabic(kind)
         ),
     )
 
@@ -706,19 +625,27 @@ def room_to_cart_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         took = change.added or change.already
         state = as_room_in_cart(work.staged, change.state) if took else change.state
         names = {p.product_id: p.name_english for p in products}
-        facts = {
+        facts: dict[str, object] = {
             "added": [names.get(p) for p in change.added],
             "refused_by_store": refusal_facts(change.refused, names),
             "cart_full": change.full,
         }
-        if took:
-            styling = await room_could_add(context, state)
-            if not isinstance(styling, ToolOutcome):
-                facts["room_could_add"] = styling
-                facts["next"] = (
-                    "offer the room's styling from room_could_add - on top of its budget "
-                    "when nothing is left - then finishing the room"
-                )
+        if took and change.refused:
+            # A cut is never silent, for a whole room too (CLAUDE.md 36): what
+            # went in, what the store would not take, and the closest match.
+            facts["next"] = (
+                "say plainly which pieces are in their cart and which the store could not "
+                "take (refused_by_store - how many went in where fewer did), then offer the "
+                "closest match for what is missing as a question with choices"
+            )
+        elif took:
+            # The room is finished as designed: say it is in the cart and ask
+            # nothing - code draws Go to my cart and Design another room
+            # (docs/room-one-form-plan.md).
+            facts["next"] = (
+                "say in one short line that the room is in their cart, and ask nothing: "
+                "no products, prices or styling - the chips are drawn for you"
+            )
         code = "cart_full" if change.full else None
         return ToolOutcome(code=code, facts=facts, state=state)
 
@@ -737,8 +664,16 @@ def finish_room_tool(schemas: ToolSchemas) -> ZoryTool[NoArgs]:
         if done is None:
             return ToolOutcome(status=ToolStatus.REFUSED, code="no_room_in_cart")
         rooms = (*work.staged.finished_rooms, done)[-MAX_FINISHED_ROOMS:]
+        form = work.staged.room_form
         state = work.staged.model_copy(
-            update={"room_project": None, "finished_rooms": rooms, "swap_budget_offer": None}
+            update={
+                "room_project": None,
+                "finished_rooms": rooms,
+                "swap_budget_offer": None,
+                # The next room's form asks its own look, even a second
+                # living room's (docs/room-one-form-plan.md).
+                "room_form": form.model_copy(update={"looks_answered": False}) if form else None,
+            }
         )
         # Which room comes next is theirs to say, asked in the agent's words -
         # any room, not a list the registry knows.

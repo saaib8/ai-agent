@@ -48,6 +48,17 @@ must_have:
   home office: [[office-table], [office-chair]]
   dining room: [[dining-table, dining-set]]
 
+# What the room form asks beyond the budget, the size and the look
+# (docs/room-one-form-plan.md): how many usually sit there - each chip with the
+# head count it records, the top of its range - and whether it asks what the
+# room is mostly for. A room not listed asks neither.
+form:
+  living room:
+    seats: {"1-2": 2, "3-4": 4, "5-6": 6, "7+": 7}
+    purpose: true
+  dining room:
+    seats: {"2": 2, "4": 4, "6": 6, "8": 8, "10+": 10}
+
 rooms:
   living_room:
     asks_seats: true

@@ -6,20 +6,36 @@ can say what the delivery policy is, never what the agent should do.
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from pydantic import Field
 
 from app.agents.context import ToolContext
 from app.agents.payloads import KnowledgeShown, SupportShown
+from app.agents.services import AgentServices
 from app.agents.tools.base import ToolArgs, ToolOutcome, ZoryTool
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError
 from app.schemas.agent_persona import AgentPersona
+from app.schemas.retailer import RetailerContext
 from app.schemas.store_knowledge import MAX_STORE_QUESTION_CHARS
 
 FAYSAL = frozenset({AgentPersona.FAYSAL})
+
+
+async def store_documents_cover(
+    services: AgentServices, retailer: RetailerContext
+) -> dict[str, Any]:
+    """The policies Faysal may offer unasked: those this store's documents
+    speak of. None when they cannot be read now - an offer he may not be able
+    to keep is not made."""
+    covered: tuple[str, ...] = ()
+    if services.store_knowledge is not None:
+        with contextlib.suppress(IntegrationUnavailableError):
+            covered = await services.store_knowledge.topics_covered(retailer)
+    return {"store_documents_cover": list(covered)}
 
 
 class PolicyArgs(ToolArgs):

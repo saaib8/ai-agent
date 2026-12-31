@@ -181,6 +181,55 @@ class ZoryTokenRejectedError(FinderAccessRefusedError):
     """
 
 
+class OrdersUnavailableError(IntegrationUnavailableError):
+    """The main platform could not answer about a shopper's order: unreachable,
+    or an answer this service cannot read. The store's own systems may still
+    be fine; the shopper is asked to try again shortly."""
+
+    code = "orders_unavailable"
+    public_message = "Orders can't be looked up right now. Please try again shortly."
+
+
+class OrderRefusedError(ZoryError):
+    """The main platform answered an order call with a refusal of its own.
+
+    `refusal` is the platform's code (`order_not_found`, `change_not_allowed`,
+    `code_incorrect`, ...), what the agent branches on; `detail` and
+    `detail_arabic` are the platform's words for the shopper. Never a defect
+    of ours and never surfaced as an HTTP error: the tool that asked turns it
+    into a refusal the agent words (CLAUDE.md 38).
+    """
+
+    code = "order_refused"
+    http_status = HTTPStatus.CONFLICT
+    public_message = "The store could not do that for this order."
+
+    def __init__(
+        self,
+        *,
+        refusal: str,
+        detail: str | None = None,
+        detail_arabic: str | None = None,
+        status: int | None = None,
+        ways_in: tuple[str, ...] | None = None,
+        stock: tuple[tuple[str, int, int], ...] = (),
+        store_sign_in: bool = True,
+    ) -> None:
+        self.refusal = refusal
+        self.detail = detail
+        self.detail_arabic = detail_arabic
+        self.ways_in = ways_in
+        """With `identity_required`: how this store lets a guest prove who
+        they are ("sign_in", "phone") - None when the platform did not say."""
+        self.stock = stock
+        self.store_sign_in = store_sign_in
+        """False where the store's platform gives no sign-in the widget can
+        trust (Zid, Magento): the card offers none."""
+        """With `not_enough_stock`: each line short of stock, as the platform's
+        `(variant_id, in_order, more_available)`."""
+        super().__init__(refusal=refusal, status=status)
+
+
 class VisualizationNotAllowedError(ZoryError):
     """This shopper may not have a room drawn: the backend's gateway said so
     for this request, or sent no answer where one is required
@@ -271,6 +320,16 @@ class AgentTurnIncompleteError(LLMResponseInvalidError):
     """
 
     code = "agent_turn_incomplete"
+
+
+class AgentTurnOutOfTimeError(AgentTurnIncompleteError):
+    """The agents ran out of time: the model was slow, or could not be reached.
+
+    Nothing was wrong with the customer's words, so they are never asked to say
+    it another way - only to send it again.
+    """
+
+    code = "agent_turn_out_of_time"
 
 
 # ── Taxonomy errors ─────────────────────────────────────────────────────────
@@ -527,3 +586,20 @@ class SupportHandoverOffError(ZoryError):
     code = "support_handover_off"
     http_status = HTTPStatus.NOT_FOUND
     public_message = "Sending a request to the store's support is not available here."
+
+
+# ── Voice input ─────────────────────────────────────────────────────────────
+
+
+class SpeechToTextUnavailableError(IntegrationUnavailableError):
+    """The recording could not be turned into text right now."""
+
+    code = "speech_to_text_unavailable"
+    public_message = "We couldn't hear that right now. Please try again, or type your message."
+
+
+class AudioRejectedError(InvalidRequestError):
+    """An upload that is not a usable recording: empty, too large, not audio."""
+
+    code = "audio_rejected"
+    public_message = "That recording could not be used. Please try again."

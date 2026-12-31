@@ -50,11 +50,15 @@ _NOT_FIGURES = frozenset(
         "matching_in_store",
         "exact_matches",
         "sku",
+        "number",
+        "order_number",
+        "tracking_number",
     }
 )
 """Fields that are not figures to say: an object's own number, how many
-products the store holds (never said, CLAUDE.md 10.2), and a product's SKU - a
-code, which "001234" must stay, never a figure written as 1,234."""
+products the store holds (never said, CLAUDE.md 10.2), and a product's SKU, an
+order number or a tracking number - codes, which "001234" must stay, never a
+figure written as 1,234. A code is said as the tool's words hold it."""
 FREE_TEXT_KEYS = frozenset({"store_description", "said", "written_on", "note"})
 """The store's description and customers' reviews, the date a review was written
 and the note fencing them: words to quote, never a source of figures. A
@@ -180,7 +184,10 @@ def _identity(item: Any) -> str | None:
         if isinstance(value, int) and not isinstance(value, bool):
             return f"{name}{value}"
         if name == "applies_to" and isinstance(value, str) and value:
-            return _slug(value)
+            # A kind's budget is named by its kind: budgets.sofa.at_most.
+            kind = item.get("kind")
+            named = kind if value == "kind" and isinstance(kind, str) and kind else value
+            return _slug(named)
     return None
 
 
@@ -214,12 +221,14 @@ def render_reply(
         render(reply.follow_up_question, table) if reply.follow_up_question else (None, ())
     )
     broken = [*unknown, *missing]
-    choices = []
-    for choice in reply.choices:
-        label, a = render(choice.label, table)
-        value, b = render(choice.value, table)
-        broken.extend((*a, *b))
-        choices.append({"label": label, "value": value})
+    chips: dict[str, list[dict[str, object]]] = {"choices": [], "card_actions": []}
+    for field, written in (("choices", reply.choices), ("card_actions", reply.card_actions)):
+        for choice in written:
+            label, a = render(choice.label, table)
+            value, b = render(choice.value, table)
+            broken.extend((*a, *b))
+            # Every other field of the chip stands - the add-to-cart flag.
+            chips[field].append({**choice.model_dump(), "label": label, "value": value})
     rules = [f"{{{key}}} names no figure: use a key from figures" for key in dict.fromkeys(broken)]
     try:
         written_reply = RespondArgs.model_validate(
@@ -227,7 +236,7 @@ def render_reply(
                 **reply.model_dump(),
                 "message": message,
                 "follow_up_question": question,
-                "choices": choices,
+                **chips,
             }
         )
     except ValidationError as exc:

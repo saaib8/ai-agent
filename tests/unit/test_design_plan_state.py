@@ -436,10 +436,6 @@ def test_a_preserved_line_must_already_exist() -> None:
 # ── boundaries ══════════════════════════════════════════════════════════════
 
 
-
-
-
-
 def test_the_optimizer_knows_nothing_of_durable_ids() -> None:
     """M12D stays stateless: its need_index is an execution-local position."""
     from app.schemas.bundle import BundleLine, UnmetNeed

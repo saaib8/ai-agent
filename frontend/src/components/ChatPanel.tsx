@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type {
   BriefAnswerAction,
+  ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   CartView,
@@ -15,6 +17,8 @@ import type {
   RenderView,
   RoomRenderPresentation,
   SearchAction,
+  SpeechTextResponse,
+  PhotoPieces,
 } from '../api/types'
 import type { Activity, Turn } from '../hooks/useChat'
 import { CompareBar } from './CompareBar'
@@ -28,7 +32,7 @@ import type { CartLineRef } from './PicksTray'
 import type { CheckedCard } from '../lib/compare'
 import { cardWords, latestLabels } from '../lib/cardWords'
 import { TypingIndicator } from './TypingIndicator'
-import type { AgentProgress } from '../api/client'
+import type { AgentProgress, Fetched } from '../api/client'
 import { agentLook } from '../lib/agents'
 
 interface ChatPanelProps {
@@ -61,7 +65,6 @@ interface ChatPanelProps {
   onAddToRoom: (ordinal: number, piece: string) => void
   /** "Use this" on a room piece's options: the swap into the room, never the cart. */
   onUseRoomOption: (piece: number, ordinal: number) => void
-  onShowMoreOptions: () => void
   onExcludeProduct: (product: GroundedProduct) => void
   onVisualize: (view: RenderView, viewLabel: string) => void
   /** Place the room package in the customer's own room: a new photo, or
@@ -71,9 +74,9 @@ interface ChatPanelProps {
   onRerenderInRoom: (roomPhotoId: string) => void
   /** The room photo the session keeps, as a picture to show. */
   roomPhotoPreview: string | null
-  /** Put the current room package's pieces in the cart. */
-  onAddRoomToCart: () => void
   onOpenCatalog: () => void
+  /** Voice input for the composer; no microphone without it. */
+  onVoice?: (audio: Blob, filename: string) => Promise<Fetched<SpeechTextResponse>>
   /** Draw a catalogue selection again, from another view. */
   onRerenderSelection: (selection: CatalogSelection, view: RenderView, viewLabel: string) => void
   /** Reopen the catalogue with a selection's pieces and room. */
@@ -122,6 +125,8 @@ interface ChatPanelProps {
   /** Answers tapped on a card of questions. */
   onBriefSubmit: (answer: BriefAnswerAction | null, summary: string) => void
   onRoomFormSubmit: (answer: RoomFormAction, summary: string) => void
+  onFitFormSubmit: (answer: FitFormAction, summary: string) => void
+  onProductFormSubmit: (answer: ProductFormAction, summary: string) => void
   onDropChip: (chip: BriefChip) => void
   onCombination: (op: 'choose' | 'dismiss' | 'more', position: number | null) => void
 }
@@ -153,14 +158,13 @@ export function ChatPanel({
   onPickAlternative,
   onAddToRoom,
   onUseRoomOption,
-  onShowMoreOptions,
   onExcludeProduct,
   onVisualize,
   onVisualizeInRoom,
   onRerenderInRoom,
   roomPhotoPreview,
-  onAddRoomToCart,
   onOpenCatalog,
+  onVoice,
   onRerenderSelection,
   onEditSelection,
   picks,
@@ -189,6 +193,8 @@ export function ChatPanel({
   onChoice,
   onBriefSubmit,
   onRoomFormSubmit,
+  onFitFormSubmit,
+  onProductFormSubmit,
   onDropChip,
   onCombination,
 }: ChatPanelProps) {
@@ -208,6 +214,37 @@ export function ChatPanel({
   // The picker only lives on the most recent assistant turn: older product
   // grids are history and must not sprout "Use this" buttons.
   const lastAssistantId = [...turns].reverse().find((t) => t.kind === 'assistant')?.id
+
+  // The finder looked in the photo sent in the chat: that photo, with what it
+  // outlined, goes above the reply. It is the customer's own copy - the latest
+  // one sent before this reply; the outlines are in the size the finder saw.
+  const outlinedPhoto = (turnId: string, pieces: PhotoPieces | null | undefined, index: number) => {
+    if (!pieces) return null
+    const sent = turns
+      .slice(0, index)
+      .reverse()
+      .find((t) => t.kind === 'user' && t.imageUrl)
+    const url = sent?.kind === 'user' ? sent.imageUrl : undefined
+    if (!url) return null
+    return (
+      <PhotoTurn
+        url={url}
+        photo={{
+          status: 'ready',
+          data: {
+            image_id: pieces.image_id,
+            width: pieces.width,
+            height: pieces.height,
+            objects: pieces.objects,
+            unmatched_count: 0,
+          },
+          picked: pieces.looked_for ? [pieces.looked_for] : [],
+        }}
+        disabled={sending}
+        onPick={(imageId, object) => onPickObject(turnId, imageId, object)}
+      />
+    )
+  }
   // A piece's options stay pickable while it is swapped, even after a
   // comparison of them: the latest reply that showed cards.
   const swapOptionsId = [...turns]
@@ -437,64 +474,68 @@ export function ChatPanel({
                 )
               if (turn.kind === 'assistant')
                 return (
-                  <AssistantBubble
-                    key={turn.id}
-                    data={turn.data}
-                    busy={busy}
-                    revealedLen={turn.id === revealTurnId ? revealedLen : undefined}
-                    revealing={turn.id === revealTurnId && revealing}
-                    onSwapStart={onSwapStart}
-                    onRemovePiece={onRemovePiece}
-                    pick={
-                      swapRole
-                        ? turn.id === swapOptionsId
-                          ? { role: swapRole, onPick: onPickAlternative }
-                          : undefined
-                        : turn.id === lastAssistantId && turn.data.presentation?.room_addition
-                          ? addToRoomPick(turn.data.presentation.room_addition)
-                          : turn.id === lastAssistantId &&
-                              turn.data.presentation?.product_source === 'room_options' &&
-                              turn.data.presentation.options_for_piece
-                            ? {
-                                role: 'room piece',
-                                onPick: (ordinal: number) =>
-                                  onUseRoomOption(
-                                    turn.data.presentation!.options_for_piece!,
-                                    ordinal,
-                                  ),
-                              }
+                  <Fragment key={turn.id}>
+                    {outlinedPhoto(turn.id, turn.data.presentation?.photo_pieces, index)}
+                    <AssistantBubble
+                      key={turn.id}
+                      data={turn.data}
+                      busy={busy}
+                      revealedLen={turn.id === revealTurnId ? revealedLen : undefined}
+                      revealing={turn.id === revealTurnId && revealing}
+                      onSwapStart={onSwapStart}
+                      onRemovePiece={onRemovePiece}
+                      pick={
+                        swapRole
+                          ? turn.id === swapOptionsId
+                            ? { role: swapRole, onPick: onPickAlternative }
                             : undefined
-                    }
-                    refine={
-                      turn.id === lastAssistantId
-                        ? { onShowMore: onShowMoreOptions, onExclude: onExcludeProduct }
-                        : undefined
-                    }
-                    selection={selectionFor(turn.data.presentation?.list_revision)}
-                    compare={compareFor(turn.data.presentation?.list_revision)}
-                    likes={likesFor(turn.data.presentation?.list_revision)}
-                    onMoreLikeThis={moreLikeThisFor(turn.data.presentation?.list_revision)}
-                    onVisualizeProduct={visualizeProductFor(turn.data.presentation?.list_revision)}
-                    {...(turn.data.presentation?.product_source === 'liked'
-                      ? likedCards(turn.data.presentation.products)
-                      : {})}
-                    onBriefSubmit={onBriefSubmit}
-                    onRoomFormSubmit={onRoomFormSubmit}
-                    onDropChip={onDropChip}
-                    onCombination={turn.id === lastAssistantId ? onCombination : undefined}
-                    showBrief={turn.id === briefTurnId}
-                    quickReplies={turn.id === lastAssistantId ? quickReplies : undefined}
-                    onQuickReply={onChoice}
-                    latest={turn.id === lastAssistantId}
-                    onAddRoomToCart={turn.id === currentRoomId ? onAddRoomToCart : undefined}
-                    roomInCart={roomIsRecord(index)}
-                    {...visualizeProps(
-                      turn.data.presentation?.room ?? null,
-                      turn.data.presentation?.render ?? null,
-                      turn.id,
-                      turn.selection,
-                    )}
-                  />
+                          : turn.id === lastAssistantId && turn.data.presentation?.room_addition
+                            ? addToRoomPick(turn.data.presentation.room_addition)
+                            : turn.id === lastAssistantId &&
+                                turn.data.presentation?.product_source === 'room_options' &&
+                                turn.data.presentation.options_for_piece
+                              ? {
+                                  role: 'room piece',
+                                  onPick: (ordinal: number) =>
+                                    onUseRoomOption(
+                                      turn.data.presentation!.options_for_piece!,
+                                      ordinal,
+                                    ),
+                                }
+                              : undefined
+                      }
+                      refine={
+                        turn.id === lastAssistantId
+                          ? { onExclude: onExcludeProduct }
+                          : undefined
+                      }
+                      selection={selectionFor(turn.data.presentation?.list_revision)}
+                      compare={compareFor(turn.data.presentation?.list_revision)}
+                      likes={likesFor(turn.data.presentation?.list_revision)}
+                      onMoreLikeThis={moreLikeThisFor(turn.data.presentation?.list_revision)}
+                      onVisualizeProduct={visualizeProductFor(turn.data.presentation?.list_revision)}
+                      {...(turn.data.presentation?.product_source === 'liked'
+                        ? likedCards(turn.data.presentation.products)
+                        : {})}
+                      onBriefSubmit={onBriefSubmit}
+                      onRoomFormSubmit={onRoomFormSubmit}
+                      onFitFormSubmit={onFitFormSubmit}
+                      onProductFormSubmit={onProductFormSubmit}
+                      onDropChip={onDropChip}
+                      onCombination={turn.id === lastAssistantId ? onCombination : undefined}
+                      showBrief={turn.id === briefTurnId}
+                      quickReplies={turn.id === lastAssistantId ? quickReplies : undefined}
+                      onQuickReply={onChoice}
+                      latest={turn.id === lastAssistantId}
+                      roomInCart={roomIsRecord(index)}
+                      {...visualizeProps(
+                        turn.data.presentation?.room ?? null,
+                        turn.data.presentation?.render ?? null,
+                        turn.id,
+                        turn.selection,
+                      )}
+                    />
+                  </Fragment>
                 )
               if (turn.kind === 'photo')
                 return (
@@ -562,6 +603,7 @@ export function ChatPanel({
         photoUrl={photoUrl}
         onClearPhoto={onClearPhoto}
         onOpenCatalog={onOpenCatalog}
+        onVoice={onVoice}
         disabled={busy}
         sending={sending || revealing}
       />

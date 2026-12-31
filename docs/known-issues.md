@@ -2578,3 +2578,131 @@ one chat in four. Fully consistent would need code to tell Sara which questions
 are still open, rather than wording.
 
 **Reported:** by the user (2026-11-15).
+
+## 42. "Forget what you know" is offered as a one-tap choice
+
+**Seen:** in the console (store 21, 2026-12-01, branch `feat/same-store-memory`).
+After "what do you know about me?", Sara offered **"Forget what you know"**
+beside "View my cart" and "Keep shopping" - in a chat where nothing was
+remembered any more (an earlier chat had already forgotten it all). Tapping it
+runs `forget_me`, which deletes the shopper's whole memory in this store with
+no confirmation.
+
+**Cause:** no instruction - "what do you know about me?" invites a "forget"
+option, and nothing tells the agents that forgetting is never offered.
+
+**Fix, if wanted:** one rule in the agents' instructions: forgetting is never
+offered as a choice; it happens only when the shopper asks in their own words.
+
+**Status:** Open - logged, not fixed (the user is happy with step 1 as built).
+
+**Reported:** by the user (2026-12-01).
+
+## 44. After an add to cart, the grid of kinds sometimes never shows
+
+(43 is the guest sign-in issue CLAUDE.md and docs/same-store-memory-plan.md
+refer to.)
+
+**Seen:** in the console (store 21, 2026-12-29, prompt `agents/v2.174`). After
+adding the black corner sofa, there were no kind tiles and none of the usual
+chips. Salman wrote "A gold or black floor lamp could complement its style.
+Would you like to browse floor lamps for the sofa?" with his own chips "Yes,
+show floor lamps" and "Not now".
+
+**Cause** (trace `00e47aa5c348442589a83f08fc8984a7`):
+
+- The turn was slow before the grid began. Nora's first `cross_sell_advice`
+  named a colour outside the approved list in `avoid_colours` and was sent
+  back, so she planned twice. Her model steps took 4-10 s each.
+- `what_goes_with` searches the grid's kinds one after another. Rugs, centre
+  tables and floor lamps took under a second each. Wall art in store 21 has
+  5,367 products: reading that pool took 2.7 s on an earlier add, but this
+  time it gave no answer for about 17 s.
+- The work deadline stopped the turn mid-tool. The grid is all or nothing, so
+  the three kinds already found were lost too. Salman's reply-only call then
+  wrote its own question and chips.
+
+Why the wall-art read stalled this time is not known. A busy database is the
+likeliest cause.
+
+**Fix, if wanted:**
+
+- Search the grid's kinds side by side.
+- Give each kind its own short time limit, and show the grid without a kind
+  that is too slow. Here that would have shown rugs, centre tables and floor
+  lamps, with the code-built chips.
+
+**Status:** Open - logged, not fixed (the user said "not now").
+
+**Reported:** by the user (2026-12-29).
+
+## 45. A sofa matching both the colour and the style can lose its place to one matching only one
+
+**Seen:** live on store 21 (2026-12-30, prompt `agents/v2.186`).
+
+- "Show me grey scandinavian sofas": only card 1 of the nine was grey and
+  Scandinavian. Cards 2-9 matched one of the two: grey sofa sets in Modern
+  styles, and Scandinavian corner sofas in light grey. The store has 9 grey
+  Scandinavian corner sofas, and none of them made the page (session
+  `web-2673ef087223`).
+- "I'd like a beige classy sofa": only cards 1, 3 and 6 were beige and
+  classy, while the store has 19 (10 corner sofas, 3 sofas, 6 sets). Cards 3
+  and 6 came after beige sofas in other styles (session `web-3b7f64cbaa0b`).
+
+**Cause:** the order's first sort asks one yes-or-no question - does the
+product's stored colour, style or main material match what they asked for
+(`_colour_or_style_match`, `app/services/semantic_ranking.py`)? A sofa matching
+both and a sofa matching one both get "yes" and land in one group. Inside it,
+the Pinecone similarity decides, and to an embedding "grey" and "light grey"
+are close neighbours, so the light grey ones can win. The types also take
+turns inside the group, which gave the grey Modern sofa sets cards 2, 5 and 8.
+
+**Fix, if wanted:** count how many of the named things a product matches -
+colour, style and main material, each once - and put those matching more
+first. Similarity still orders inside each group, and nothing is hidden.
+
+**Status:** Open - logged, to fix later (the user said "lets fix it later").
+
+**Reported:** by the user (2026-12-30), checked live the same day.
+
+## 46. "I don't like these" after the grid of what goes with a pick asks "more like these, or something different?"
+
+**Seen:** in the console (2026-12-30, prompt `agents/v2.188`). After an add,
+Salman's grid showed four kinds - Center Tables, Rugs, Table Lamps, Wall Art.
+The customer said "I dont like these". Sara answered "No problem." and asked
+"Would you like more like these, or something different?" with Show similar
+options and Show different options.
+
+**Expected:** another grid of other kinds that go with the piece just added -
+for example side tables, floor lamps, vases and cushions in place of the four
+shown - from Salman, as the first grid was.
+
+**Cause:**
+
+- Sara's rule for cards turned down with no reason (behaviour simulator
+  scenario 08, `app/prompts/agents/v2.py`) covers any cards on screen, the grid
+  of kinds included, and the supervisor sends "I don't like these" to her. That
+  question fits a list of products of one kind, not a grid of kinds.
+- `what_goes_with` (`app/agents/tools/sales.py`) cannot show other kinds: it
+  always builds the grid from Nora's plan and the most stocked reviewed kinds,
+  so asked again it would show the same four.
+
+**Fix, if wanted:**
+
+- A grid of kinds turned down is Salman's: the supervisor and Sara hand it to
+  him.
+- `what_goes_with` leaves out the kinds this grid showed (kept on the session
+  beside the grid), and Nora plans the next kinds for the same piece without
+  them, so the new grid leans to the piece's look as the first did.
+
+**Status:** Fixed (2026-12-30, prompt `agents/v2.189`) as above: the grid keeps
+the kinds it showed (`active_search.kinds_shown`, `kinds_passed_over`), the
+brief names it (`grid_of_kinds`), Sara hands a turned-down grid to Nora, who
+plans other kinds (`cross_sell_advice`, refused `kinds_already_shown` when it
+names only those), and Salman's `what_goes_with` leaves them out
+(`left_out_already_shown`). Extended the same day (`agents/v2.190`, the user
+asked): "show more" and "I already have these" beside the grid bring other kinds
+too, unless they name a kind or a product (`more_results` refuses
+`grid_of_kinds_on_screen`). Tests: `tests/unit/agents/test_grid_turned_down.py`.
+
+**Reported:** by the user (2026-12-30).

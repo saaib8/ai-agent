@@ -68,11 +68,7 @@ def _seed(outcome: Any) -> SimilarSearchSeed:
 
 
 def _preferences(seed: SimilarSearchSeed, family: AttributeFamily) -> list[str | None]:
-    return [
-        p.canonical_value
-        for p in seed.resolved.semantic_preferences
-        if p.family is family
-    ]
+    return [p.canonical_value for p in seed.resolved.semantic_preferences if p.family is family]
 
 
 # ── the seed ════════════════════════════════════════════════════════════════
@@ -128,8 +124,7 @@ def test_every_preference_is_recorded_as_a_leaning(
     seed = _seed(builder.build(_candidate()))
 
     assert all(
-        p.strength is ConstraintStrength.PREFERRED
-        for p in seed.resolved.semantic_preferences
+        p.strength is ConstraintStrength.PREFERRED for p in seed.resolved.semantic_preferences
     )
 
 
@@ -171,9 +166,7 @@ def test_no_vector_similarity_is_used() -> None:
     import ast
     from pathlib import Path
 
-    tree = ast.parse(
-        (Path(__file__).parents[2] / "app/services/similar_search.py").read_text()
-    )
+    tree = ast.parse((Path(__file__).parents[2] / "app/services/similar_search.py").read_text())
     identifiers: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -246,7 +239,7 @@ def test_a_category_without_a_subcategory_still_seeds(
 def test_an_unapproved_colour_is_skipped_not_replaced(
     builder: SimilarSearchBuilder,
 ) -> None:
-    """"Close enough" is how a search starts answering another question."""
+    """ "Close enough" is how a search starts answering another question."""
     seed = _seed(builder.build(_candidate(color="Chartreuse")))
 
     assert _preferences(seed, AttributeFamily.COLOR) == []
@@ -343,9 +336,7 @@ def test_every_grounded_field_is_copied_not_derived() -> None:
     import ast
     from pathlib import Path
 
-    tree = ast.parse(
-        (Path(__file__).parents[2] / "app/services/grounding_builder.py").read_text()
-    )
+    tree = ast.parse((Path(__file__).parents[2] / "app/services/grounding_builder.py").read_text())
     construction = next(
         node
         for node in ast.walk(tree)

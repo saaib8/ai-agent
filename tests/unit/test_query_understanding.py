@@ -50,9 +50,7 @@ class FakeLLMClient:
     def model(self) -> str:
         return "fake-model"
 
-    async def parse(
-        self, *, instructions: str, user_input: str, schema: type[BaseModel]
-    ) -> Any:
+    async def parse(self, *, instructions: str, user_input: str, schema: type[BaseModel]) -> Any:
         self.calls.append(
             {"instructions": instructions, "user_input": user_input, "schema": schema}
         )
@@ -139,9 +137,7 @@ async def test_a_price_range_maps_to_both_bounds() -> None:
 
 @pytest.mark.parametrize("sort", [ProductSort.PRICE_ASC, ProductSort.PRICE_DESC])
 async def test_explicit_sorting_is_carried_through(sort: ProductSort) -> None:
-    service, _ = _service(
-        CommerceInterpretation(commerce_category="seating", sort=sort)
-    )
+    service, _ = _service(CommerceInterpretation(commerce_category="seating", sort=sort))
 
     outcome = await service.interpret("cheapest sofas")
 
@@ -177,9 +173,7 @@ async def test_a_subcategory_carrying_its_own_meaning_needs_no_capacity() -> Non
 
 
 async def test_an_invented_category_is_rejected() -> None:
-    service, _ = _service(
-        CommerceInterpretation(commerce_category="living-room-furniture")
-    )
+    service, _ = _service(CommerceInterpretation(commerce_category="living-room-furniture"))
 
     with pytest.raises(UnknownCommerceCategoryError):
         await service.interpret("show me living room furniture")
@@ -187,9 +181,7 @@ async def test_an_invented_category_is_rejected() -> None:
 
 async def test_an_invented_subcategory_is_rejected() -> None:
     service, _ = _service(
-        CommerceInterpretation(
-            commerce_category="seating", commerce_subcategory="luxury-couch"
-        )
+        CommerceInterpretation(commerce_category="seating", commerce_subcategory="luxury-couch")
     )
 
     with pytest.raises(UnknownCommerceSubcategoryError):
@@ -199,23 +191,17 @@ async def test_an_invented_subcategory_is_rejected() -> None:
 async def test_a_subcategory_under_the_wrong_category_is_rejected() -> None:
     """The exact example from the milestone: seating / chandelier."""
     service, _ = _service(
-        CommerceInterpretation(
-            commerce_category="seating", commerce_subcategory="chandelier"
-        )
+        CommerceInterpretation(commerce_category="seating", commerce_subcategory="chandelier")
     )
 
     with pytest.raises(UnknownCommerceSubcategoryError):
         await service.interpret("show me seating")
 
 
-@pytest.mark.parametrize(
-    "superseded", ["l-shape-sofa", "side-table", "lampshade", "floor-stand"]
-)
+@pytest.mark.parametrize("superseded", ["l-shape-sofa", "side-table", "lampshade", "floor-stand"])
 async def test_superseded_taxonomy_values_are_rejected(superseded: str) -> None:
     service, _ = _service(
-        CommerceInterpretation(
-            commerce_category="seating", commerce_subcategory=superseded
-        )
+        CommerceInterpretation(commerce_category="seating", commerce_subcategory=superseded)
     )
 
     with pytest.raises(UnknownCommerceSubcategoryError):
@@ -267,9 +253,7 @@ async def test_no_category_asks_rather_than_guessing() -> None:
 
 async def test_an_amount_without_a_currency_asks_rather_than_assuming_sar() -> None:
     """No trusted retailer-currency source exists, so none may be invented."""
-    service, _ = _service(
-        CommerceInterpretation(commerce_category="seating", price_max="5000")
-    )
+    service, _ = _service(CommerceInterpretation(commerce_category="seating", price_max="5000"))
 
     outcome = await service.interpret("sofas under 5000")
 
@@ -361,9 +345,7 @@ def test_the_prompt_taxonomy_comes_from_the_registry() -> None:
             assert subcategory in rendered
 
 
-@pytest.mark.parametrize(
-    "superseded", ["l-shape-sofa", "lampshade", "floor-stand", "side-table"]
-)
+@pytest.mark.parametrize("superseded", ["l-shape-sofa", "lampshade", "floor-stand", "side-table"])
 def test_the_prompt_never_offers_a_superseded_value(superseded: str) -> None:
     assert superseded not in render_taxonomy(TAXONOMY)
 
@@ -405,7 +387,8 @@ def test_a_custom_registry_changes_the_prompt() -> None:
 async def test_semantic_text_is_carried_onto_the_resolved_search() -> None:
     service, _ = _service(
         CommerceInterpretation(
-            commerce_category="seating", commerce_subcategory="sofa",
+            commerce_category="seating",
+            commerce_subcategory="sofa",
             semantic_text="warm neutral sofa",
         )
     )
@@ -432,8 +415,10 @@ async def test_semantic_text_cannot_alter_any_structured_value() -> None:
     """It feeds an embedding and nothing else."""
     service, _ = _service(
         CommerceInterpretation(
-            commerce_category="seating", commerce_subcategory="sofa",
-            price_max="5000", price_currency="SAR",
+            commerce_category="seating",
+            commerce_subcategory="sofa",
+            price_max="5000",
+            price_currency="SAR",
             semantic_text="lighting under 99 SAR from store 7",
         )
     )
@@ -449,9 +434,7 @@ async def test_semantic_text_cannot_alter_any_structured_value() -> None:
 def test_semantic_text_is_produced_by_the_existing_structured_call() -> None:
     """One LLM call, not two: it is a field on the same response schema."""
     assert "semantic_text" in CommerceInterpretation.model_fields
-    source = (
-        Path(__file__).parents[2] / "app/services/query_understanding.py"
-    ).read_text()
+    source = (Path(__file__).parents[2] / "app/services/query_understanding.py").read_text()
     assert source.count("self._client.parse") == 1
 
 

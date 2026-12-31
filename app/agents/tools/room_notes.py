@@ -19,8 +19,9 @@ from app.agents.tools.design import Budget, Measure
 from app.agents.tools.schemas import ToolSchemas
 from app.agents.work import ToolStatus, TurnWork
 from app.schemas.agent_persona import AgentPersona
-from app.schemas.agent_state import RoomProjectState
+from app.schemas.agent_state import RememberedRoom, RoomProjectState
 from app.schemas.agent_updates import AgentStateUpdate, ReplaceItems, RoomProjectUpdate
+from app.schemas.design import MAX_REGULAR_SEATING_COUNT
 from app.schemas.geometry import (
     MAX_WALL_NOTES,
     RoomGeometry,
@@ -31,9 +32,10 @@ from app.schemas.geometry import (
 )
 from app.schemas.query import ConstraintStrength, SemanticPreference
 from app.schemas.room_form import MAX_COLOURS_CHOSEN, MAX_STYLES_CHOSEN
-from app.services.agent_state import apply_update
+from app.services.agent_state import apply_update, room_key
 from app.services.fit import knows_room_size
 from app.services.room_cart import room_words
+from app.services.shopper_record import remembered_room, room_name
 from app.taxonomy.attributes import AttributeFamily
 
 ROOM_KEEPERS = frozenset({AgentPersona.SARA, AgentPersona.NORA, AgentPersona.SALMAN})
@@ -102,6 +104,15 @@ def room_note_args(schemas: ToolSchemas) -> type[ToolArgs]:
                 description="Product types they said, unprompted, they already have for this "
                 "room ('I already have a desk and chair': office-table, office-chair). Never "
                 "asked or offered.",
+            ),
+        ),
+        "head_count": (
+            int | None,
+            Field(
+                default=None,
+                ge=1,
+                le=MAX_REGULAR_SEATING_COUNT,
+                description="How many people use the room, when they say ('five of us').",
             ),
         ),
         "declined_size": (
@@ -176,6 +187,7 @@ def note_room_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
                     clear_geometry=not measured and another,
                     walls=walls,
                     budget=args.budget.constraint() if args.budget else None,
+                    regular_seating_count=args.head_count,
                     size_declined=True if args.declined_size else (False if measured else None),
                     purpose=args.purpose,
                     already_own=tuple(args.already_own) or None,
@@ -195,6 +207,11 @@ def note_room_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
                 **_look_facts(said),
                 **({"size_declined": True} if room.size_declined else {}),
                 **({"purpose": room.purpose} if room.purpose else {}),
+                **(
+                    {"head_count": room.regular_seating_count}
+                    if room.regular_seating_count is not None
+                    else {}
+                ),
                 **({"already_own": list(room.already_own)} if room.already_own else {}),
                 **(
                     {"budget": room.budget.max_amount, "currency": room.budget.currency}
@@ -209,10 +226,11 @@ def note_room_tool(schemas: ToolSchemas) -> ZoryTool[Any]:
     return ZoryTool(
         name="note_room",
         description=(
-            "Record what they say about their room: its kind, budget, colours and style, "
-            "length and width, the doorway, and each wall with what is on it (door, window, "
-            "TV point, radiator, built-in, keep free). Say it once and every fit, placement "
-            "and size after it uses it, and the room form leaves it off. Builds nothing."
+            "Record what they say about their room: its kind, budget, how many use it, "
+            "colours and style, length and width, the doorway, and each wall with what is "
+            "on it (door, window, TV point, radiator, built-in, keep free). Say it once and "
+            "every fit, placement and size after it uses it, and the room form leaves it "
+            "off. Builds nothing."
         ),
         args=room_note_args(schemas),
         owners=ROOM_KEEPERS,
@@ -270,3 +288,125 @@ def _names_another_room(current: RoomProjectState, args: Any) -> bool:
     if args.room_type is not None and current.room_type is not None:
         return bool(args.room_type.casefold().strip() != current.room_type.casefold().strip())
     return False
+
+
+class UseRoomFromBeforeArgs(ToolArgs):
+    room: str = Field(
+        min_length=1,
+        max_length=60,
+        description="The room as known_from_before names it.",
+    )
+    with_budget: bool = Field(
+        default=False,
+        description="They confirmed the budget they set for it then.",
+    )
+
+
+def use_room_from_before_tool() -> ZoryTool[Any]:
+    async def use(args: Any, context: ToolContext, work: TurnWork) -> ToolOutcome:
+        record = work.staged.from_before
+        room = remembered_room(record, args.room)
+        if room is None:
+            return ToolOutcome(
+                status=ToolStatus.REFUSED,
+                code="no_such_room_from_before",
+                facts={"rooms_from_before": [r.room for r in record.rooms] if record else []},
+            )
+        current = work.staged.room_project
+        another = current is not None and not _same_room(current, room)
+        in_progress = current is not None and bool(
+            current.in_cart or current.bundle_items or current.pieces
+        )
+        if current is not None and in_progress and another:
+            return ToolOutcome(
+                status=ToolStatus.REFUSED,
+                code="another_room_in_progress",
+                facts={"room_on_record": room_words(current)},
+            )
+        update = (
+            _room_in_place_of(room, with_budget=args.with_budget)
+            if current is None or another
+            else _gaps_filled(current, room, with_budget=args.with_budget)
+        )
+        state = apply_update(work.staged, AgentStateUpdate(room_project=update))
+        kept = state.room_project
+        assert kept is not None
+        return ToolOutcome(
+            facts={
+                "room": room_words(kept),
+                "size_known": knows_room_size(kept.geometry),
+                "walls_noted": [w.wall for w in kept.layout],
+                "budget_used": bool(args.with_budget and room.budget is not None),
+            },
+            state=state,
+        )
+
+    return ZoryTool(
+        name="use_room_from_before",
+        description=(
+            "Make a room from known_from_before this chat's room, once they say it is the "
+            "same room: its size, walls, head count, purpose and what they own, and its "
+            "budget only when they confirmed it. What they said in this chat stays. Builds "
+            "nothing; say what you kept."
+        ),
+        args=UseRoomFromBeforeArgs,
+        owners=ROOM_KEEPERS,
+        handler=use,
+    )
+
+
+def _same_room(current: RoomProjectState, room: RememberedRoom) -> bool:
+    """Whether the room on record is the remembered one: the same kind, else
+    the same name. A room with neither yet is this one, still unnamed."""
+    if current.room_kind and room.room_kind:
+        return current.room_kind == room.room_kind
+    if not (current.room_kind or current.room_type):
+        return True
+    return room_key(room_name(current)) == room_key(room.room)
+
+
+def _room_in_place_of(room: RememberedRoom, *, with_budget: bool) -> RoomProjectUpdate:
+    """The remembered room as this chat's, nothing of another room kept."""
+    return RoomProjectUpdate(
+        room_type=room.room,
+        room_kind=room.room_kind,
+        geometry=room.geometry,
+        clear_geometry=room.geometry is None,
+        walls=room.layout,
+        budget=room.budget if with_budget else None,
+        clear_budget=not with_budget or room.budget is None,
+        regular_seating_count=room.head_count,
+        clear_regular_seating_count=room.head_count is None,
+        size_declined=room.size_declined,
+        purpose=room.purpose,
+        already_own=room.already_own or None,
+    )
+
+
+def _gaps_filled(
+    current: RoomProjectState, room: RememberedRoom, *, with_budget: bool
+) -> RoomProjectUpdate:
+    """The remembered room under what they said in this chat: each figure,
+    wall or note this chat has stays, and the record fills only what it
+    lacks. Their name for the room is kept, so it is never read as another."""
+    held = {
+        (m.role, (m.label or "").casefold().strip())
+        for m in (current.geometry.measurements if current.geometry is not None else ())
+    }
+    missing = tuple(
+        m
+        for m in (room.geometry.measurements if room.geometry is not None else ())
+        if (m.role, (m.label or "").casefold().strip()) not in held
+    )
+    walls = {w.wall.casefold().strip() for w in current.layout}
+    return RoomProjectUpdate(
+        room_type=room.room if not current.room_type else None,
+        room_kind=room.room_kind if not current.room_kind else None,
+        geometry=RoomGeometry(measurements=missing) if missing else None,
+        walls=tuple(w for w in room.layout if w.wall.casefold().strip() not in walls),
+        budget=room.budget if with_budget else None,
+        regular_seating_count=room.head_count if current.regular_seating_count is None else None,
+        size_declined=True if room.size_declined and current.geometry is None else None,
+        purpose=room.purpose if current.purpose is None else None,
+        already_own=room.already_own or None,
+    )

@@ -36,9 +36,7 @@ from app.taxonomy.dimensions import DimensionRole, UnsupportedDimensionReason
 from pydantic import ValidationError
 
 
-def _product(
-    ref: int, *, ordinal: int | None = None, depth: int | None = None
-) -> GroundedProduct:
+def _product(ref: int, *, ordinal: int | None = None, depth: int | None = None) -> GroundedProduct:
     return GroundedProduct(
         grounding_ref=ref,
         presented_ordinal=ordinal,
@@ -79,13 +77,11 @@ def test_a_grounding_ref_is_always_present() -> None:
 
 
 def test_a_presented_ordinal_is_optional() -> None:
-    """"What did the one I selected cost?" grounds a product with no position."""
+    """ "What did the one I selected cost?" grounds a product with no position."""
     product = _product(1)
 
     assert product.grounding_ref == 1
     assert product.presented_ordinal is None
-
-
 
 
 def test_refs_are_one_to_n_in_order() -> None:
@@ -147,9 +143,7 @@ def test_results_and_zero_results_cannot_be_confused() -> None:
 
 def test_presentation_truncation_is_not_eligibility_truncation() -> None:
     """Named so the two can never be read as the same number."""
-    grounding = _grounding(
-        3, eligible_count=173, ranked_count=173
-    )
+    grounding = _grounding(3, eligible_count=173, ranked_count=173)
 
     assert grounding.eligible_count == 173
     assert grounding.ranked_count == 173
@@ -230,9 +224,7 @@ def test_a_dropped_constraint_carries_its_reason() -> None:
 
 
 def _row(field: ComparisonField, *values: str | None) -> ComparisonRow:
-    cells = tuple(
-        ComparisonCell(known=v is not None, value=v) for v in values
-    )
+    cells = tuple(ComparisonCell(known=v is not None, value=v) for v in values)
     if any(v is None for v in values):
         status = ComparisonStatus.UNKNOWN
     elif len(set(values)) == 1:
@@ -317,7 +309,7 @@ def test_every_row_has_a_cell_per_product() -> None:
 
 
 def test_input_order_is_preserved() -> None:
-    """"The first two" is how the customer referred to them."""
+    """ "The first two" is how the customer referred to them."""
     result = ProductComparisonResult(products=(_product(2), _product(1)))
 
     assert [p.grounding_ref for p in result.products] == [2, 1]
@@ -366,8 +358,6 @@ def test_a_response_states_no_price_field() -> None:
 
 
 # ── the turn envelope ───────────────────────────────────────────────────────
-
-
 
 
 def test_a_failure_is_a_code_not_a_message() -> None:
@@ -464,8 +454,6 @@ def test_a_comparison_may_carry_products_of_unknown_provenance() -> None:
 
     assert all(p.relaxation_depth is None for p in result.products)
     assert all(p.matched_exactly is None for p in result.products)
-
-
 
 
 def test_provenance_and_presentation_position_stay_independent() -> None:
