@@ -40,9 +40,6 @@ interface RoomBundleProps {
   /** Buttons drawn beneath the package - a seating option's choose and
    *  turn-down. */
   actions?: ReactNode
-  /** Present on the current room package only: put every piece being bought
-   *  in the cart, with its quantity. */
-  onAddAllToCart?: () => void
 }
 
 /** What the pieces being bought come to, as the server worded it for the
@@ -100,7 +97,6 @@ export function RoomBundle({
   hideStatus = false,
   actions,
   labels,
-  onAddAllToCart,
 }: RoomBundleProps) {
   const words = cardWords(labels).room
   const t = room.totals
@@ -110,16 +106,10 @@ export function RoomBundle({
   // them; English figures only from a server that sent none.
   const grand = t.display?.new_spend ?? money(t.new_spend_total, t.currency)
   const budgetLabel = t.display?.budget ?? money(t.budget_max_amount, t.budget_currency)
-  // "Add all to cart" adds the pieces being bought; a room that could not be
-  // built, or holds only pieces they own, has nothing to add.
   // In their cart, the package is a record of how the room was designed: it
-  // is no longer edited, and its pieces are already in.
+  // is no longer edited, and its pieces are already in. Adding it is the
+  // reply's chip (docs/room-one-form-plan.md), never a button on the card.
   const record = !!room.in_cart
-  const canAddAll =
-    !record &&
-    !!onAddAllToCart &&
-    room.status !== 'infeasible' &&
-    room.items.some((item) => item.acquisition === 'to_buy')
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
@@ -157,10 +147,16 @@ export function RoomBundle({
                       {kindText}
                     </span>
                   )}
-                  {item.locked && (
+                  {item.in_cart && !record ? (
                     <span className="rounded-full bg-clay-soft px-2 py-0.5 text-[11px] font-medium text-clay">
-                      {words.locked}
+                      {words.inCart}
                     </span>
+                  ) : (
+                    item.locked && (
+                      <span className="rounded-full bg-clay-soft px-2 py-0.5 text-[11px] font-medium text-clay">
+                        {words.locked}
+                      </span>
+                    )
                   )}
                   {item.acquisition === 'already_owned' && (
                     <span className="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{words.alreadyOwned}</span>
@@ -235,18 +231,8 @@ export function RoomBundle({
         )}
       </div>
 
-      {(actions || canAddAll) && (
+      {actions && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line bg-canvas/60 px-4 py-3">
-          {canAddAll && (
-            <button
-              onClick={onAddAllToCart}
-              disabled={busy}
-              className="rounded-full bg-ink px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:opacity-50"
-              dir="auto"
-            >
-              {words.addAllToCart(newSpendText(t))}
-            </button>
-          )}
           {actions}
         </div>
       )}

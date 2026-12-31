@@ -1,6 +1,11 @@
 # Room form: the room's questions asked together
 
-Status: built 2026-11-19 (prompt agents/v2.117).
+Status: built 2026-11-19 (prompt agents/v2.117). The living and dining room
+follow-ups (decision 2) were replaced on 2026-12-30: how many sit there and what
+the room is for are on the form, and nothing is asked after it
+(docs/room-one-form-plan.md, agents/v2.185). The size chips (decision 2's
+Small / Medium / Large) went the same day: the size is one field, the room's
+length and width.
 
 ## The problem
 
@@ -153,7 +158,8 @@ Held in three places; only the last is a guarantee.
 1. ~~Budget options~~ - decided: fixed amounts (not ranges, not from the
    store's prices), with a box beside them to type an amount.
 2. ~~Living room follow-up as one form or two questions~~ - decided: two
-   separate questions, people first, then purpose.
+   separate questions, people first, then purpose. **Replaced 2026-12-30**: both
+   are on the one form (docs/room-one-form-plan.md).
 3. ~~Bedroom "for one or two?"~~ - decided: not asked; that question was
    removed and stays removed. The bedroom has no follow-up.
 4. **Request field name**: a new top-level `room_form_action`, or a new kind

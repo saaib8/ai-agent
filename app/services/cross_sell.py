@@ -109,6 +109,22 @@ def live_plan(state: AgentStateV1) -> CrossSellPlan | None:
     return plan
 
 
+def kinds_already_offered(state: AgentStateV1, product_id: int) -> tuple[str, ...]:
+    """The kinds already offered beside a piece while its grid of kinds is on
+    screen - the grid's and those of the grids before it. A new plan or grid
+    for that piece leaves them out: they were turned down (known issue 46).
+    Empty when no grid for that piece is on screen."""
+    search = state.active_search
+    if (
+        search is None
+        or not search.one_per_kind
+        or search.kinds_for != product_id
+        or not state.product_interaction.presented_product_ids
+    ):
+        return ()
+    return tuple(dict.fromkeys((*search.kinds_passed_over, *search.kinds_shown)))
+
+
 def longer_side(dimensions: NormalisedDimensions) -> Decimal | None:
     return max(
         (v for v in (dimensions.length_cm, dimensions.width_cm) if v is not None), default=None

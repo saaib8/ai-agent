@@ -213,6 +213,8 @@ export interface CardLabels {
   say_remove_piece: string
   add_to_room: string
   say_add_to_room: string
+  use_this_piece: string
+  choose_replacement: string
   room_in_cart: string
   say_use_option: string
   say_visualize_room: string
@@ -304,9 +306,6 @@ export interface CardLabels {
   room_form_length: string
   room_form_width: string
   room_form_metres: string
-  room_form_size_small: string
-  room_form_size_medium: string
-  room_form_size_large: string
   room_form_colours: string
   room_form_style: string
   room_form_look_box: string
@@ -316,6 +315,16 @@ export interface CardLabels {
   room_form_budget_needed: string
   room_form_sent: string
   room_form_no_preference: string
+  fit_form_title: string
+  fit_form_room: string
+  fit_form_size: string
+  fit_form_note: string
+  fit_form_note_box: string
+  fit_form_submit: string
+  fit_form_skip: string
+  fit_form_size_needed: string
+  fit_form_sent: string
+  fit_form_skipped: string
   /** The order card (widget contract 6.2). */
   order?: string
   order_shipment?: string
@@ -440,6 +449,9 @@ export interface GroundedBundleItem {
   quantity: number
   acquisition: BundleAcquisition
   locked: boolean
+  /** Their cart already holds this piece - tagged "In your cart" on a room
+   *  still being designed (docs/room-one-form-plan.md). */
+  in_cart?: boolean
   unit_price: string
   price_unit: string
   /** null when the line adds nothing to new spend (an already-owned piece). */
@@ -479,10 +491,6 @@ export interface ChatPresentation {
   more_options?: boolean
   /** A chat search: draw this many of `products` first, Show more revealing as many more each tap. */
   shown_first?: number | null
-  /** Once every card shows: "Show similar options" (`search_action` more_options). */
-  similar_options?: boolean
-  /** Once every card shows: "Show different options" (`search_action` different_options). */
-  different_options?: boolean
   /** True: each product stands for its kind - draw it small (image and kind name); a tap sends `companion` for that kind. */
   kind_cards?: boolean
   /** With kind_cards: each card's kind in the customer's words and the reply's language, by commerce.subcategory. */
@@ -499,6 +507,8 @@ export interface ChatPresentation {
   brief?: ProductBrief | null
   /** The room form beneath Nora's reply: budget, size, colours and style. */
   room_form?: RoomForm | null
+  /** Nora's fit form beneath her reply (docs/fit-form-plan.md). */
+  fit_form?: FitForm | null
   /** Sara's product form beneath her reply (docs/product-form-plan.md). */
   product_form?: ProductForm | null
   /** The photo sent in the chat with what the finder outlined in it, on a
@@ -1278,7 +1288,7 @@ export interface RoomFormChoice {
 }
 
 export interface RoomFormQuestion {
-  kind: 'budget' | 'size' | 'colours' | 'style'
+  kind: 'budget' | 'size' | 'seats' | 'purpose' | 'colours' | 'style'
   label: string
   choices: RoomFormChoice[]
   max_choices: number
@@ -1300,12 +1310,15 @@ export interface RoomFormDimensions {
 export interface RoomForm {
   number: number
   questions: RoomFormQuestion[]
+  /** The last box: anything else, in their own words (optional). */
+  note_label: string
+  note_placeholder: string
   submit_label: string
   budget_needed: string
   budget_missing?: boolean
 }
 
-/** The answers, sent with one tap on Design it. */
+/** The answers, sent with one tap on Create room plan. */
 export interface RoomFormAction {
   form: number
   budget?: string | null
@@ -1316,6 +1329,37 @@ export interface RoomFormAction {
   colours?: string[]
   styles?: string[]
   look_text?: string | null
+  /** The seats and purpose chips' keys (docs/room-one-form-plan.md). */
+  seats?: string | null
+  purpose?: string | null
+  /** Anything else they typed in the last box. */
+  note?: string | null
+}
+
+/** Nora's fit form (docs/fit-form-plan.md): which room (only while unknown),
+ *  the room's length and width, a note - Check fit or Skip for now. */
+export interface FitForm {
+  number: number
+  title: string
+  room_label?: string | null
+  room_choices: RoomFormChoice[]
+  size_label: string
+  dimensions: RoomFormDimensions
+  note_label: string
+  note_placeholder: string
+  submit_label: string
+  skip_label: string
+  size_needed: string
+}
+
+/** The answers, sent with one tap on Check fit - or Skip for now. */
+export interface FitFormAction {
+  form: number
+  skip?: boolean
+  room?: string | null
+  length_m?: number | null
+  width_m?: number | null
+  note?: string | null
 }
 
 /** Sara's product form (docs/product-form-plan.md). */

@@ -105,6 +105,11 @@ class GroundedBundleItem(BaseModel):
     display: BundleItemDisplay | None = Field(default=None, exclude_if=lambda v: v is None)
     """The card's text in the reply's language, attached as the reply is sent."""
 
+    in_cart: bool = Field(default=False, exclude_if=lambda v: not v)
+    """Their cart already holds this piece - the sofa the room is designed
+    around - tagged "In your cart" on a room still being designed
+    (docs/room-one-form-plan.md)."""
+
     @model_validator(mode="after")
     def _only_a_purchase_has_a_line_total(self) -> Self:
         if self.acquisition is BundleAcquisition.TO_BUY:

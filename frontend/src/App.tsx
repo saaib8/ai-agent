@@ -3,6 +3,7 @@ import type {
   BriefAnswerAction,
   ProductFormAction,
   RoomFormAction,
+  FitFormAction,
   BriefChip,
   BundleAction,
   SearchAction,
@@ -443,6 +444,15 @@ export default function App() {
     [chat, config.config],
   )
 
+  const handleFitFormSubmit = useCallback(
+    (answer: FitFormAction, summary: string) => {
+      if (chat.sending || chat.picking) return
+      setSwap(null)
+      void chat.send(summary, config.config, { fitForm: answer })
+    },
+    [chat, config.config],
+  )
+
   const handleProductFormSubmit = useCallback(
     (answer: ProductFormAction, summary: string) => {
       if (chat.sending || chat.picking) return
@@ -475,14 +485,6 @@ export default function App() {
     },
     [chat, config.config, say],
   )
-
-  // A room package's "Add all to cart": a structured room action, sent as a
-  // turn like Swap, so the reply says what was added and carries the cart.
-  const handleAddRoomToCart = useCallback(() => {
-    if (chat.sending || chat.picking) return
-    setSwap(null)
-    void chat.send(say.addAllToCart, config.config, { bundle: { kind: 'add_to_cart' } })
-  }, [chat, config.config, say])
 
   const handleCombination = useCallback(
     (op: 'choose' | 'dismiss' | 'more', position: number | null) => {
@@ -736,7 +738,6 @@ export default function App() {
           onVisualizeInRoom={(file) => void handleVisualizeInRoom(file)}
           onRerenderInRoom={(photoId) => void handleRerenderInRoom(photoId)}
           roomPhotoPreview={roomPhoto?.previewUrl ?? null}
-          onAddRoomToCart={handleAddRoomToCart}
           onOpenCatalog={() => setCatalogStep('browse')}
           onVoice={handleVoice}
           onRerenderSelection={handleRerenderSelection}
@@ -767,6 +768,7 @@ export default function App() {
           onChoice={handleChoice}
           onBriefSubmit={handleBriefSubmit}
           onRoomFormSubmit={handleRoomFormSubmit}
+          onFitFormSubmit={handleFitFormSubmit}
           onProductFormSubmit={handleProductFormSubmit}
           onDropChip={handleDropChip}
           onCombination={handleCombination}

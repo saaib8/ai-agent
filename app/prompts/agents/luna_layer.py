@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-VERSION = "agents/luna-layer.1"
+VERSION = "agents/luna-layer.9"
 
 _WORDS = Path(__file__).with_name("luna_layer.json")
 _DATA: dict[str, Any] = json.loads(_WORDS.read_text(encoding="utf-8"))

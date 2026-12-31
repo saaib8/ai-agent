@@ -12,7 +12,7 @@ kind the form was for, to search with.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -69,8 +69,11 @@ class FormStock:
     """A flat thing (a rug, art): its size is its face, not its floor."""
     currency: str | None = None
     shapes: Sequence[tuple[str, str]] = ()
-    """A sofa's shapes and the type each searches, when the store stocks every
-    one and the shape is still open: asked on every such form."""
+    """A sofa's types the store stocks and the type each searches: offered when
+    Sara asks the shape (or the type, which for a sofa is its shape)."""
+    shapes_without_seats: Sequence[str] = ()
+    """The shapes whose type the seats answer does not apply to (a single
+    seater, a chaise lounge)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,14 +116,11 @@ def build_product_form(
     Sara's in her order - or what is left when fewer than two can be filled."""
     draft = _Draft()
     wanted: list[ProductFormQuestionKind] = [] if budget_known else ["budget"]
-    if stock.shapes:
-        # A sofa's shape is the type question: straight or corner, never a set.
-        wanted.append("shape")
-    wanted += [
-        q
-        for q in dict.fromkeys(chosen)
-        if q not in ("budget", "shape") and not (stock.shapes and q == "kind")
-    ]
+    # A sofa's type question is its shape - straight, sectional, a single
+    # seater or a chaise lounge - never a set; with fewer than two of them
+    # stocked it stays the kinds that compare with it.
+    asked = ("shape" if len(stock.shapes) >= 2 and q == "kind" else q for q in chosen)
+    wanted += [q for q in dict.fromkeys(asked) if q != "budget"]
     for kind in wanted:
         question = _question(kind, stock, labels, words, language, max_options, draft)
         if question is None:
@@ -152,6 +152,7 @@ def build_product_form(
         size_minimum=low,
         size_maximum=high,
         shapes=dict(stock.shapes) if "shape" in draft.asked else {},
+        shapes_without_seats=tuple(stock.shapes_without_seats) if "shape" in draft.asked else (),
     )
     return FormBuilt(form=form, record=record)
 
@@ -170,7 +171,7 @@ def _question(
     if kind == "size":
         return _size(stock, labels, language, draft)
     if kind == "shape":
-        return _shape(stock, labels, draft)
+        return _shape(stock, labels, words, language, draft)
     options: list[ProductFormChoice]
     if kind in _FAMILY:
         family = _FAMILY[kind]
@@ -196,13 +197,44 @@ def _question(
     )
 
 
-def _shape(stock: FormStock, labels: CardLabels, draft: _Draft) -> ProductFormQuestion | None:
-    """Straight or corner, for a sofa: either may be ticked, or both."""
-    words = {
-        "straight": labels.product_form_shape_straight,
-        "corner": labels.product_form_shape_corner,
-    }
-    options = [ProductFormChoice(key=s, label=words[s]) for s, _ in stock.shapes if s in words]
+def stocked_shapes(
+    shapes: Sequence[tuple[str, str]], stocked: Collection[str | None]
+) -> tuple[tuple[str, str], ...]:
+    """The shapes whose type the store stocks, in their reviewed order."""
+    return tuple((shape, kind) for shape, kind in shapes if kind in stocked)
+
+
+def shape_names(
+    shapes: Sequence[tuple[str, str]],
+    labels: CardLabels,
+    words: ProductDisplayWords,
+    language: ReplyLanguage,
+) -> dict[str, str]:
+    """Each shape in the customer's words: a straight sofa by its label, every
+    other by the vocabulary's name for its type ("Sectional sofa", "كنبة
+    زاوية"), so the form and the cards name a type alike."""
+    names: dict[str, str] = {}
+    for shape, kind in shapes:
+        name = (
+            labels.product_form_shape_straight
+            if shape == "straight"
+            else words.kind(kind, language)
+        )
+        if name:
+            names[shape] = name[:1].upper() + name[1:]
+    return names
+
+
+def _shape(
+    stock: FormStock,
+    labels: CardLabels,
+    words: ProductDisplayWords,
+    language: ReplyLanguage,
+    draft: _Draft,
+) -> ProductFormQuestion | None:
+    """A sofa's type, one pick: each the store stocks. Left empty, any sofa."""
+    names = shape_names(stock.shapes, labels, words, language)
+    options = [ProductFormChoice(key=shape, label=name) for shape, name in names.items()]
     if len(options) < 2:
         return None
     draft.offered["shape"] = tuple(o.key for o in options)
@@ -210,7 +242,7 @@ def _shape(stock: FormStock, labels: CardLabels, draft: _Draft) -> ProductFormQu
         kind="shape",
         label=labels.product_form_shape,
         choices=tuple(options),
-        max_choices=len(options),
+        max_choices=1,
     )
 
 
@@ -341,6 +373,7 @@ def read_product_form(
     if action.form != record.number:
         return None
     said: dict[str, str | list[str]] = {}
+    picked_shape: str | None = None
     for answer in action.answers:
         question = answer.question
         if question not in record.asked:
@@ -358,8 +391,13 @@ def read_product_form(
         if question == "shape":
             shapes = [k for k in answer.picked if k in record.shapes]
             if len(shapes) == 1:
-                kind = record.shapes[shapes[0]]
+                picked_shape = shapes[0]
+                kind = record.shapes[picked_shape]
                 said["shape"] = f"{shapes[0]}: search {kind} alone (with_related_types false)"
+            elif shapes:
+                said["shape"] = (
+                    "either: both shapes suit them - search any sofa, no shape in its words"
+                )
             continue
         picked = [key for key in answer.picked if key in record.offered.get(question, ())]
         if question == "seats" and picked:
@@ -369,11 +407,23 @@ def read_product_form(
             said[question] = picked
         if answer.text:
             said[f"{question}_in_their_words"] = answer.text
+    if picked_shape is not None and picked_shape in record.shapes_without_seats and "seats" in said:
+        del said["seats"]
+        said["seats_do_not_apply"] = (
+            f"the seats they ticked are for multi-seat sofas, not a "
+            f"{record.shapes[picked_shape]}: search it with no seats"
+        )
     if action.note:
         said["anything_else_in_their_words"] = action.note
     if not said:
         said["nothing_chosen"] = "show them products now, with what they said before"
-    kind = record.commerce_subcategory or record.commerce_category
+    # The type they picked is the kind to search: a chaise lounge from a sofa's
+    # form is searched as a chaise lounge, never as the sofa the form was for.
+    kind = (
+        record.shapes[picked_shape]
+        if picked_shape is not None
+        else record.commerce_subcategory or record.commerce_category
+    )
     return {"form_for_kind": kind, **said}
 
 

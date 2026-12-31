@@ -214,6 +214,13 @@ class Harness:
         self.sara = ScriptedChatModel(script=[s for turn in turns for s in turn])
         models = {a: ScriptedChatModel(script=[]) for a in AgentPersona}
         models[AgentPersona.SARA] = self.sara
+        # A typed add goes on to Nora's plan and Salman's grid (CLAUDE.md 10.3):
+        # one step each for every turn that adds.
+        adds = sum(1 for turn in turns for s in turn if "add_to_cart" in str(s.tool_calls))
+        models[AgentPersona.NORA] = ScriptedChatModel(
+            script=[step(call("hand_back", f"n{n}", reason="needs_sales")) for n in range(adds)]
+        )
+        models[AgentPersona.SALMAN] = ScriptedChatModel(script=[_reply() for _ in range(adds)])
         self.team = AgentTeam(self.supervisor, models, AgentsSettings(), real_loop())
         self.click_ids = click_ids
         self.arabic_replies = arabic_replies

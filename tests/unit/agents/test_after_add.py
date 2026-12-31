@@ -7,7 +7,13 @@ from dataclasses import replace
 from typing import Any
 
 from app.agents.after_add import AddContext, AfterAdd, decide, goal_for, progress_of
+from app.agents.loop import AgentLoop
 from app.agents.screen_actions import Tap, TapEvent
+from app.agents.team import AgentTeam
+from app.agents.tools.common import HAND_BACK, RESPOND
+from app.agents.tools.registry import ToolRegistry
+from app.agents.work import TurnWork
+from app.core.config import AgentsSettings
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_state import (
     AgentStateV1,
@@ -21,7 +27,19 @@ from app.taxonomy.seating import load_seating_semantics
 
 from tests.unit.agents.fake_chat_model import ScriptedChatModel, call, step
 from tests.unit.agents.fakes import TAXONOMY, _product
-from tests.unit.agents.test_team import NORA, SALMAN, SARA, _run, _team, _turn, reply
+from tests.unit.agents.test_team import (
+    ADD_TO_CART,
+    ADVICE,
+    GOES_WITH,
+    NORA,
+    SALMAN,
+    SARA,
+    _run,
+    _team,
+    _turn,
+    reply,
+    transfer,
+)
 
 SEATING = load_seating_semantics(taxonomy=TAXONOMY)
 
@@ -92,6 +110,48 @@ async def test_a_tapped_add_with_no_goal_runs_nora_then_salman_without_routing()
     assert supervisor.seen == []
 
 
+def _typed_add_team(sara: Any, nora: Any, salman: Any) -> tuple[AgentTeam, AgentLoop]:
+    loop = AgentLoop(
+        ToolRegistry([ADD_TO_CART, GOES_WITH, ADVICE, RESPOND, HAND_BACK]), max_tool_calls=3
+    )
+    models = {
+        a: {SARA: sara, NORA: nora, SALMAN: salman}.get(a, ScriptedChatModel(script=[]))
+        for a in AgentPersona
+    }
+    supervisor = ScriptedChatModel(script=[transfer(SARA)])
+    return AgentTeam(supervisor, models, AgentsSettings(), loop), loop
+
+
+async def test_a_typed_add_sara_answers_herself_still_runs_nora_then_salman() -> None:
+    sara = ScriptedChatModel(
+        script=[step(call("add_to_cart", "a1")), reply("The sofa is in your cart.")]
+    )
+    nora = ScriptedChatModel(
+        script=[step(call("cross_sell_advice", "n1")), step(call("hand_back", "n2", reason="done"))]
+    )
+    salman = ScriptedChatModel(
+        script=[step(call("what_goes_with", "s1")), reply("These go nicely with your sofa.")]
+    )
+    team, loop = _typed_add_team(sara, nora, salman)
+
+    result = await _run(team, loop, _turn("Add the 1st one to my cart"))
+
+    assert result.handoffs == (SARA, NORA, SALMAN), "a typed add takes the tapped add's path"
+    assert result.reply.message == "These go nicely with your sofa."
+
+
+async def test_more_of_a_product_already_in_the_cart_stays_with_sara() -> None:
+    sara = ScriptedChatModel(
+        script=[step(call("add_to_cart", "a1")), reply("You now have two of the sofa.")]
+    )
+    team, loop = _typed_add_team(sara, ScriptedChatModel(script=[]), ScriptedChatModel(script=[]))
+    turn = replace(_turn("Add one more of the sofa"), state=_with((), (7,)))
+
+    result = await _run(team, loop, turn)
+
+    assert result.handoffs == (SARA,), "its grid was shown when it first went in"
+
+
 async def test_an_add_toward_an_unmet_goal_stays_with_sara() -> None:
     supervisor = ScriptedChatModel(script=[])
     sara = ScriptedChatModel(script=[reply("Here is the second bed.")])
@@ -127,10 +187,61 @@ def test_a_pick_returns_its_turn_ready_to_send() -> None:
     assert _follow_up(None, (pick,), ReplyLanguage.EN) is None
 
 
+def test_beside_a_picture_of_a_piece_in_the_cart_only_codes_chips_are_drawn() -> None:
+    from app.agents.payloads import GridChip, RenderShown
+    from app.agents.screen import presentation
+    from app.agents.work import ToolRecord, ToolStatus
+    from app.schemas.text_choice import TextReplyChoice
+    from app.schemas.visualization import RenderSource, RoomRenderPresentation
+
+    render = RoomRenderPresentation(
+        image_url="data:image/jpeg;base64,eA==",
+        width=1536,
+        height=1024,
+        view=None,
+        view_label="In a room",
+        items=(),
+        source=RenderSource.PRODUCT,
+    )
+    work = TurnWork.starting(AgentStateV1())
+    work.record(
+        ToolRecord(
+            agent=AgentPersona.SARA,
+            tool="visualize_product",
+            status=ToolStatus.OK,
+            payload=RenderShown(
+                render=render,
+                chips=(
+                    GridChip(offers="whole_room", name="sofa", name_ar="كنبة"),
+                    GridChip(offers="matching", name="sofa", name_ar="كنبة"),
+                    GridChip(offers="cart", name="sofa", name_ar="كنبة"),
+                ),
+            ),
+        )
+    )
+    written = (TextReplyChoice(label="Add this sofa to my cart", value="Add it to my cart"),)
+
+    english = presentation(work, AgentStateV1(), written, ReplyLanguage.EN)
+    arabic = presentation(work, AgentStateV1(), written, ReplyLanguage.AR)
+
+    assert english is not None and arabic is not None
+    assert english.render is not None
+    assert [(c.label, c.value) for c in english.choices] == [
+        ("Design my room around it", "Design a room around my sofa"),
+        ("Explore matching items", "What goes with the sofa?"),
+        ("Go to my cart", "Show me my cart"),
+    ], "never the reply's offer to add it again"
+    assert [c.label for c in arabic.choices] == [
+        "صمّم غرفتي حولها",
+        "استكشف ما يناسبها",
+        "اذهب إلى سلتي",
+    ]
+
+
 async def test_beside_kind_cards_only_codes_chips_are_drawn() -> None:
     from app.agents.payloads import GridChip, SearchShown
     from app.agents.screen import presentation
-    from app.agents.work import ToolRecord, ToolStatus, TurnWork
+    from app.agents.work import ToolRecord, ToolStatus
     from app.schemas.text_choice import TextReplyChoice
 
     from tests.unit.agents.fakes import FakePipeline
@@ -146,9 +257,11 @@ async def test_beside_kind_cards_only_codes_chips_are_drawn() -> None:
                 grounding=run.grounding,
                 kind_cards=True,
                 grid_chips=(
-                    GridChip(offers="another_of_its_kind", name="sofa", name_ar="كنبة"),
                     GridChip(offers="whole_room", name="sofa", name_ar="كنبة"),
                     GridChip(offers="whole_room", name="bed", name_ar="سرير", room="bedroom"),
+                    GridChip(offers="visualize", name="sofa", name_ar="كنبة"),
+                    GridChip(offers="shop_another", name="sofa", name_ar="كنبة"),
+                    GridChip(offers="cart", name="sofa", name_ar="كنبة"),
                 ),
             ),
         )
@@ -160,16 +273,26 @@ async def test_beside_kind_cards_only_codes_chips_are_drawn() -> None:
 
     assert english is not None and arabic is not None
     assert [c.label for c in english.choices] == [
-        "Another sofa",
-        "Design a room around it",
-        "Design the bedroom",
-    ], "the room is named only when a fact says it"
+        "Design my room around it",
+        "Design my room around it",
+        "Visualize the sofa in my room",
+        "Shop another product",
+        "Go to my cart",
+    ], "the behaviour simulator's four, never the chips the reply wrote"
     assert [c.value for c in english.choices] == [
-        "Show me another sofa",
         "Design a room around my sofa",
         "Design the bedroom around my bed",
+        "Visualize the sofa I just added in my room",
+        "I'd like to shop for another product",
+        "Show me my cart",
+    ], "what a tap says still names the room, where a fact knows it"
+    assert [c.label for c in arabic.choices] == [
+        "صمّم غرفتي حولها",
+        "صمّم غرفتي حولها",
+        "تصوّرها في غرفتي",
+        "تسوّق منتجًا آخر",
+        "اذهب إلى سلتي",
     ]
-    assert [c.label for c in arabic.choices][:2] == ["المزيد من كنبة", "صمّم غرفة حولها"]
 
 
 # ── which room a cart product is for (CLAUDE.md 36) ─────────────────────────
@@ -285,12 +408,13 @@ def test_a_mattress_chosen_beside_a_bed_offers_the_bedroom() -> None:
     beside_bed = _grid_chips(services, cast(Any, None), mattress, bed, _cart(BED, 9))
     alone = _grid_chips(services, cast(Any, None), mattress, mattress, _cart(9))
 
-    assert [(c.offers, c.name, c.room) for c in beside_bed] == [("whole_room", "bed", "bedroom")]
+    first, first_alone = beside_bed[0], alone[0]
+    assert (first.offers, first.name, first.room) == ("whole_room", "bed", "bedroom")
     # A mattress belongs to a bedroom: alone, it offers the bedroom too.
-    assert [(c.offers, c.room) for c in alone] == [("whole_room", "bedroom")]
+    assert (first_alone.offers, first_alone.room) == ("whole_room", "bedroom")
 
 
-def test_where_pictures_are_set_up_the_grid_offers_to_visualize_the_cart() -> None:
+def test_where_pictures_are_set_up_the_grid_offers_the_piece_in_their_room() -> None:
     from types import SimpleNamespace
     from typing import cast
 
@@ -309,9 +433,15 @@ def test_where_pictures_are_set_up_the_grid_offers_to_visualize_the_cart() -> No
     )
     bed, lamp = _product(BED, subcategory="bed"), _product(9, subcategory="floor-lamp")
 
-    # A bed's room is known from its kind; a lamp's is not, so the cart is offered.
+    # The simulator's four, in its order: the room where the piece starts one
+    # (a lamp does not), the piece in their room, another product, their cart.
     with_bed = _grid_chips(services, cast(Any, None), bed, bed, _cart(BED))
     with_lamp = _grid_chips(services, cast(Any, None), lamp, lamp, _cart(9))
 
-    assert ("visualize", "bedroom") in [(c.offers, c.room) for c in with_bed]
-    assert [(c.offers, c.room) for c in with_lamp] == [("visualize", None)]
+    assert [(c.offers, c.name) for c in with_bed] == [
+        ("whole_room", "bed"),
+        ("visualize", "bed"),
+        ("shop_another", "bed"),
+        ("cart", "bed"),
+    ]
+    assert [c.offers for c in with_lamp] == ["visualize", "shop_another", "cart"]

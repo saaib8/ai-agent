@@ -23,15 +23,18 @@ ProductFormQuestionKind = Literal[
 ]
 
 CHOSEN_QUESTIONS: tuple[ProductFormQuestionKind, ...] = (
+    "shape",
     "kind",
     "colours",
     "styles",
     "seats",
 )
 """What Sara may choose to ask; the budget is code's, on every form while it
-is unknown, and so is a sofa's shape (`seating_v1.yaml` `shapes`). Size and
-material are off the form (2026-12-16): asked, if at all, as a follow-up once
-products are shown, where the cards make them easy to answer. Their builders
+is unknown. The shape is a sofa's alone (`seating_v1.yaml` `shapes`), offered
+only where the store stocks two or more of its types, and asked when she chooses
+it (2026-12-29). Size and material are off the form (2026-12-16): asked, if at
+all, as a follow-up once products are shown, where the cards make them easy to
+answer. Their builders
 stay so they can come back by adding them here."""
 
 MAX_ON_A_FORM = 8
@@ -138,8 +141,11 @@ class ProductFormRecord(BaseModel):
     size_minimum: Decimal | None = None
     size_maximum: Decimal | None = None
     shapes: dict[str, str] = Field(default_factory=dict)
-    """The shape question's keys and the type each searches ("corner":
+    """The shape question's keys and the type each searches ("sectional":
     "sectional-sofa")."""
+    shapes_without_seats: tuple[str, ...] = ()
+    """The shapes the seats answer does not apply to: a single seater seats
+    one, a chaise lounge is never counted in seats."""
 
 
 class ProductFormAnswer(BaseModel):

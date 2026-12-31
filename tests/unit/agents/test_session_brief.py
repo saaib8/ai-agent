@@ -325,3 +325,27 @@ async def test_an_arabic_reply_is_given_each_cards_arabic_name() -> None:
 
     assert brief["cards_on_screen"][0]["name_ar"] == "كنبة"
     assert brief["cart"]["lines"][0]["name_ar"] == "كنبة"
+
+
+async def test_a_product_in_the_cart_says_so_wherever_it_is_listed() -> None:
+    """A card, the product in focus, a comparison column and the liked list all
+    say how many the cart holds, so no agent offers to add it again
+    (2026-12-30). The cart's own lines carry their quantity instead."""
+    state = AgentStateV1(
+        product_interaction=ProductInteractionState(
+            presented_product_ids=(10, 12),
+            selected_product_ids=(12, 13),
+            cart_quantities=(CartQuantity(product_id=13, quantity=2),),
+            compared_product_ids=(12, 10),
+            liked_product_ids=(13, 11),
+            focused_product_id=12,
+        )
+    )
+
+    brief = (await session_brief(SERVICES, state, tool_context(SERVICES))).context()
+
+    assert [card.get("in_cart") for card in brief["cards_on_screen"]] == [None, 1]
+    assert brief["in_focus"]["in_cart"] == 1
+    assert [c.get("in_cart") for c in brief["comparison_columns"]] == [1, None]
+    assert [p.get("in_cart") for p in brief["liked"]] == [2, None]
+    assert all("in_cart" not in line for line in brief["cart"]["lines"])

@@ -886,11 +886,14 @@ class RoomEngine:
         state: AgentStateV1,
         context: RetailerContext,
         piece: int,
-        option: int,
+        option: int | None,
         *,
         allow_over_budget: bool,
+        held_product_id: int | None = None,
     ) -> RoomOutcome:
-        """Put option `option` of the last `piece_options(piece)` into the room.
+        """Put option `option` of the last `piece_options(piece)` into the room
+        - or, for their yes to a held swap, the product it was asked about
+        (`held_product_id`), whatever list is on screen by then.
 
         Every other piece keeps its product. Over budget and not allowed, the
         room is only proposed (`over_budget`); allowed, it is committed and the
@@ -908,7 +911,13 @@ class RoomEngine:
         need = next((n for n in room.design_needs if n.need_id == need_id), None)
         if need is None or need_id is None:
             return _refused(state, "piece_not_swappable")
-        chosen = _option(state, piece, option)
+        chosen = (
+            held_product_id
+            if held_product_id is not None
+            else _option(state, piece, option)
+            if option is not None
+            else None
+        )
         if chosen is None:
             return _refused(state, "options_expired")
         try:

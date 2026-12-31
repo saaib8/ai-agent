@@ -4,8 +4,9 @@ Under a chat search, once every card is showing, the shopper may tap "Show
 different options". Sara asks what they would like to change, with chips she
 chooses from the chat; this tool gives her what the store has for the kind
 that the list does not - its other colours, styles, materials and the kinds
-that compare with it - and the list's cheapest price, which "Cheaper" goes
-below (docs/follow-up-questions-plan.md). Nothing is searched or shown.
+that compare with it, a sofa's shapes - and the list's cheapest price, which
+the Budget question says (docs/follow-up-questions-plan.md). Nothing is
+searched or shown.
 """
 
 from __future__ import annotations
@@ -19,7 +20,11 @@ from app.agents.tools.shelf import kind_on_shelf
 from app.agents.work import ToolStatus, TurnWork
 from app.core.exceptions import IntegrationUnavailableError, InvalidRequestError
 from app.schemas.agent_persona import AgentPersona
+from app.schemas.language import ReplyLanguage
 from app.schemas.product import ProductCandidate
+from app.services.card_labels import card_labels
+from app.services.product_display import ProductDisplayWords
+from app.services.product_form import shape_names, stocked_shapes
 from app.taxonomy.attributes import AttributeFamily
 from app.taxonomy.words import customer_words
 
@@ -47,11 +52,22 @@ def what_could_change_tool(schemas: ToolSchemas) -> ZoryTool[_NoArgs]:
         shelf = await kind_on_shelf(
             services, context.retailer, request.commerce_category, request.commerce_subcategory
         )
+        try:
+            overview = await services.capabilities.overview(context.retailer)
+        except IntegrationUnavailableError:
+            overview = None
         facts: dict[str, Any] = {
             "kind": customer_words(request.commerce_subcategory or request.commerce_category),
             "on_this_list": listed,
             **shelf,
-            **await _kinds_that_compare(services, context, request.commerce_subcategory),
+            **_kinds_that_compare(services, overview, request.commerce_subcategory),
+            **_shapes(
+                services,
+                overview,
+                request.commerce_subcategory,
+                {p.commerce.subcategory for p in products if p.commerce.subcategory},
+                context.language,
+            ),
         }
         has = shelf.get("this_store_has")
         if isinstance(has, dict):
@@ -73,11 +89,12 @@ def what_could_change_tool(schemas: ToolSchemas) -> ZoryTool[_NoArgs]:
     return ZoryTool(
         name="what_could_change",
         description=(
-            "They tapped Show different options under the list on screen: what this store "
+            "They asked for something different from the list on screen: what this store "
             "has of the kind that the list does not (not_on_this_list: colours, styles, main "
-            "materials; compares_with: other kinds), what the list itself holds, and its "
-            "cheapest price - Cheaper goes below it. Ask what they would like to change, "
-            "with chips you choose from these and the chat. Nothing is searched or shown."
+            "materials; compares_with: other kinds; shapes: a sofa's types, when the store "
+            "has two or more), what the list itself holds, and its cheapest price - the "
+            "Budget question says it. Ask what they would like to change, with the chips "
+            "your instructions name, offered from these. Nothing is searched or shown."
         ),
         args=_NoArgs,
         owners=SARA,
@@ -108,17 +125,11 @@ def _on_the_list(services: Any, products: tuple[ProductCandidate, ...]) -> dict[
     return {key: values for key, values in listed.items() if values}
 
 
-async def _kinds_that_compare(
-    services: Any, context: ToolContext, subcategory: str | None
-) -> dict[str, Any]:
+def _kinds_that_compare(services: Any, overview: Any, subcategory: str | None) -> dict[str, Any]:
     """The stocked kinds that compare with this one (a corner sofa beside a
     sofa), most stocked first - another kind is a change too."""
     groups = services.compare_groups
-    if subcategory is None or groups is None:
-        return {}
-    try:
-        overview = await services.capabilities.overview(context.retailer)
-    except IntegrationUnavailableError:
+    if subcategory is None or groups is None or overview is None:
         return {}
     kinds = sorted(
         (
@@ -132,3 +143,29 @@ async def _kinds_that_compare(
     )
     named = [customer_words(s.commerce_subcategory) for s in kinds[:6] if s.commerce_subcategory]
     return {"compares_with": named} if named else {}
+
+
+def _shapes(
+    services: Any,
+    overview: Any,
+    subcategory: str | None,
+    listed: set[str],
+    language: ReplyLanguage | None,
+) -> dict[str, Any]:
+    """The sofa types the Type chip changes to, in the customer's words
+    (Straight sofa, Sectional sofa, ...), when the store stocks two or more:
+    the others when the cards on screen are all one type, else every one, since
+    a list mixing types narrows to any of them."""
+    shapes = services.seating.shapes_with(subcategory) if services.seating else ()
+    if not shapes or overview is None:
+        return {}
+    shapes = stocked_shapes(shapes, {s.commerce_subcategory for s in overview.shelves})
+    if len(shapes) < 2:
+        return {}
+    on_screen = [kind for _, kind in shapes if kind in listed]
+    if len(on_screen) == 1:
+        shapes = tuple((shape, kind) for shape, kind in shapes if kind not in on_screen)
+    language = language or ReplyLanguage.EN
+    words = services.display or ProductDisplayWords(services.taxonomy, services.attributes)
+    names = shape_names(shapes, card_labels(language), words, language)
+    return {"shapes": list(names.values())}
