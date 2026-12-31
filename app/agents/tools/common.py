@@ -11,7 +11,12 @@ from app.agents.tools.base import ToolArgs, ToolKind, ZoryTool
 from app.schemas.agent_persona import AgentPersona
 from app.schemas.agent_turn import MAX_RESPONSE_CHARS
 from app.schemas.product_reference import ProductReferenceSelector
-from app.schemas.text_choice import TextReplyChoice, require_a_question, validate_text_choices
+from app.schemas.text_choice import (
+    CardAction,
+    TextReplyChoice,
+    require_a_question,
+    validate_card_actions,
+)
 
 EVERY_AGENT = frozenset(AgentPersona)
 
@@ -41,21 +46,23 @@ class RespondArgs(ToolArgs):
     """Short answers to the reply's question the customer can tap. Only with a
     question - the follow-up, or one the message asks."""
 
-    card_actions: tuple[TextReplyChoice, ...] = Field(
+    card_actions: tuple[CardAction, ...] = Field(
         default=(),
         max_length=5,
         description=(
             "Only on a reply that shows a list of products this turn, one product's details, a "
             "comparison, or answers whether one fits after measure_fit, in place of a question "
-            "and its choices. After a comparison: 'Add 1st to cart', 'Add 2nd to cart', 'Check "
-            "if 1st fits', numbered by the comparison's columns, never the list's. "
+            "and its choices. After a comparison: the add for the one your words lean to first "
+            "('Add 2nd to cart', 'Add 1st to cart', 'Check if 2nd fits'), numbered by the "
+            "comparison's columns, never the list's. "
             "After details: 'Add 2nd to cart', 'Check if 2nd fits', 'Compare 1st and 2nd', 'Go "
             "to my cart'. Beside a list: next "
             "steps on the card your words start them with (recommending the 3rd, the chips say "
-            "3rd) - 'Compare 1st and 2nd', 'View 2nd details', "
-            "'Check if 2nd fits' (always with a listed size), 'Add 2nd to cart', 'Go to my "
+            "3rd) - 'Add 2nd to cart', 'Compare 1st and 2nd', 'View 2nd details', "
+            "'Check if 2nd fits' (always with a listed size), 'Go to my "
             "cart', in that order and those words, naming only cards showing first, never one "
-            "behind Show more. After a "
+            "behind Show more. The add for the product your words recommend comes first, with "
+            "adds_to_cart true. After a "
             "fit, under its card: 'Add this to cart', 'Visualize it in my room', 'Show similar "
             "products' when it fits or the fit check was skipped, '<kind> that fit my room' when "
             "it does not. Labels and "
@@ -67,7 +74,7 @@ class RespondArgs(ToolArgs):
     simulator's, 2026-12-29): no question to answer, so never beside
     `choices`."""
 
-    _distinct_actions = field_validator("card_actions")(validate_text_choices)
+    _distinct_actions = field_validator("card_actions")(validate_card_actions)
 
     language: Literal["en", "ar"] | None = Field(
         default=None,

@@ -93,9 +93,9 @@ async def test_a_room_shown_after_a_no_carries_its_chips() -> None:
 
     assert screen is not None and screen.room is not None
     assert [c.label for c in screen.choices] == [
+        "Add the room to my cart",
         "Swap a product",
         "Add finishing pieces",
-        "Add the room to my cart",
     ]
 
 

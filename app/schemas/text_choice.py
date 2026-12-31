@@ -10,13 +10,36 @@ class TextReplyChoice(BaseModel):
     value: str = Field(min_length=1, max_length=200)
 
 
-def validate_text_choices(choices: tuple[TextReplyChoice, ...]) -> tuple[TextReplyChoice, ...]:
+class CardAction(TextReplyChoice):
+    """A chip on the cards (CLAUDE.md 10.2), which the agent may flag as the
+    one that adds a product to the cart: code puts it first and the customer
+    sees it filled, read from the flag - never from the chip's words."""
+
+    adds_to_cart: bool = Field(
+        default=False,
+        description=(
+            "True only on the chip that adds a product to the cart - 'Add 2nd to cart', "
+            "'Add this to cart' - for the product your words recommend; one chip at most."
+        ),
+    )
+
+
+def validate_text_choices[C: TextReplyChoice](choices: tuple[C, ...]) -> tuple[C, ...]:
     """Repeated labels or answers are not distinct choices."""
     for field in ("label", "value"):
         values = [getattr(choice, field).casefold() for choice in choices]
         if len(set(values)) != len(values):
             raise ValueError(f"reply choices must have distinct {field}s")
     return choices
+
+
+def validate_card_actions(actions: tuple[CardAction, ...]) -> tuple[CardAction, ...]:
+    """Distinct chips, with one at most flagged as the add to the cart: the
+    customer sees one filled chip, never two competing."""
+    validate_text_choices(actions)
+    if sum(action.adds_to_cart for action in actions) > 1:
+        raise ValueError("one card action at most adds to the cart")
+    return actions
 
 
 QUESTION_MARKS = ("?", "\u061f")

@@ -46,7 +46,7 @@ from app.schemas.search_action import (
     MoreOptionsAction,
     SearchActionRequest,
 )
-from app.schemas.text_choice import TextReplyChoice
+from app.schemas.text_choice import CardAction, TextReplyChoice
 from app.services.agent_state import room_key
 from app.services.bundle_cards import group_bundle_cards
 from app.services.card_labels import card_labels
@@ -462,15 +462,18 @@ def presentation(
         )
         return ChatPresentation.model_validate(fields)
     searches = _search_buttons() if state.active_search is not None else {}
-    fields["choices"] = tuple(
+    drawn = tuple(
         ReplyChoice(
             label=c.label,
             value=c.value,
             product_action=kinds.get(_chip_key(c.label)),
             search_action=None if _chip_key(c.label) in kinds else searches.get(_chip_key(c.label)),
+            highlight=isinstance(c, CardAction) and c.adds_to_cart,
         )
         for c in choices
     )
+    # The add to the cart the agent flagged leads, filled; the rest keep its order.
+    fields["choices"] = tuple(sorted(drawn, key=lambda c: not c.highlight))
     built = ChatPresentation.model_validate(fields)
     return None if built.is_empty() else built
 
@@ -499,10 +502,10 @@ def _tagged_in_cart(
 def _room_chips(
     room: GroundedBundlePresentation, state: AgentStateV1, language: ReplyLanguage
 ) -> tuple[ReplyChoice, ...]:
-    """The chips beside a designed room not yet in the cart: Swap a product,
-    Add finishing pieces - even with its budget used - and Add remaining
+    """The chips beside a designed room not yet in the cart: Add remaining
     products when a piece of it is already in the cart, else Add the room to
-    my cart. None while a held change or a room over its budget waits on the
+    my cart - first, filled - then Swap a product and Add finishing pieces,
+    even with its budget used. None while a held change or a room over its budget waits on the
     customer's answer: the reply's own question stands."""
     if room_in_cart(state) is not None or state.swap_budget_offer is not None:
         return ()
@@ -516,13 +519,15 @@ def _room_chips(
         else (labels.add_room_to_my_cart, labels.say_add_room_to_my_cart)
     )
     return (
+        ReplyChoice(
+            label=add_label, value=add_said, bundle_action=AddRoomToCartAction(), highlight=True
+        ),
         ReplyChoice(label=labels.swap_a_product, value=labels.say_swap_a_product),
         ReplyChoice(
             label=labels.add_finishing_pieces,
             value=labels.say_add_finishing_pieces,
             bundle_action=FinishingTouchesAction(),
         ),
-        ReplyChoice(label=add_label, value=add_said, bundle_action=AddRoomToCartAction()),
     )
 
 
@@ -546,10 +551,10 @@ def _room_went_in(work: TurnWork, state: AgentStateV1) -> bool:
 
 
 def _after_room_in_cart(language: ReplyLanguage) -> tuple[ReplyChoice, ...]:
-    """After the room goes into the cart: their cart, and the next room."""
+    """After the room goes into the cart: their cart, filled, and the next room."""
     labels = card_labels(language)
     return (
-        ReplyChoice(label=labels.go_to_my_cart, value=labels.say_go_to_my_cart),
+        ReplyChoice(label=labels.go_to_my_cart, value=labels.say_go_to_my_cart, highlight=True),
         ReplyChoice(
             label=labels.design_another_room,
             value=labels.say_design_another_room,
@@ -582,6 +587,8 @@ def _grid_choices(chips: Sequence[GridChip], language: ReplyLanguage) -> tuple[R
             ReplyChoice(
                 label=label.replace("{name}", name).replace("{room}", room),
                 value=said.replace("{name}", name).replace("{room}", room),
+                # Their cart, filled, as the behaviour simulator draws it.
+                highlight=chip.offers == "cart",
             )
         )
     return tuple(choices)

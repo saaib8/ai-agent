@@ -212,10 +212,10 @@ rug), each standing for its kind. The presentation marks it:
   "kind_names": {"nightstand": "Nightstands", "carpet": "Rugs", "table-lamp": "Table lamps"},
   "products": [ {"commerce": {"category": "tables", "subcategory": "nightstand"}, "image_url": "..."} ],
   "choices": [
-    {"label": "Design my room around it", "value": "Design the bedroom around my bed"},
-    {"label": "Visualize the bed in my room", "value": "Visualize the bed I just added in my room"},
-    {"label": "Shop another product", "value": "I'd like to shop for another product"},
-    {"label": "Go to my cart", "value": "Show me my cart"}
+    {"label": "Design my room around it", "value": "Design the bedroom around my bed", "highlight": false},
+    {"label": "Visualize the bed in my room", "value": "Visualize the bed I just added in my room", "highlight": false},
+    {"label": "Shop another product", "value": "I'd like to shop for another product", "highlight": false},
+    {"label": "Go to my cart", "value": "Show me my cart", "highlight": true}
   ]
 }
 ```
@@ -243,7 +243,8 @@ rug), each standing for its kind. The presentation marks it:
   says names the room where it is known), "Visualize the bed in my room" (only
   where pictures are set up), "Shop another product" and "Go to my cart". Draw
   them **under the cards, on the same left edge**, with no "Quick reply" label;
-  the simulator draws "Go to my cart" filled. There are no kind chips beside
+  "Go to my cart" comes with `"highlight": true` - draw it filled (see "A filled
+  chip" below). There are no kind chips beside
   the cards - the cards are the kinds. The labels `another_kind`,
   `design_named_room`, `design_room_around`, `design_a_room`,
   `visualize_named_room` and `visualize_cart` are still sent, for older widgets,
@@ -251,6 +252,36 @@ rug), each standing for its kind. The presentation marks it:
 - **No "different options" button** under the grid (`more_options: false`):
   it is a mix of kinds, not one list to page. (Since 2026-12-14 no grid has one:
   `more_options` is always false, and "show me more" is asked in words.)
+
+### A filled chip: `highlight` (new, 2026-12-31)
+
+Every chip in `presentation.choices` carries `"highlight": true | false`. Draw a
+chip with `highlight: true` **filled** (the brand colour as its background, white
+words) and every other chip outlined, and draw the chips **in the order sent** -
+never move or colour a chip by reading its words. At most one chip is
+highlighted. It is the add to the cart, which the server sends first:
+
+- beside a new list of products: "Add 2nd to cart", then Compare 1st and 2nd,
+  View 2nd details, Check if 2nd fits, Go to my cart;
+- beside one product's details, or a fit that fits: "Add 2nd to cart" / "Add
+  this to cart", first;
+- beside a comparison: the add for the product the reply leans to, first ("Add
+  2nd to cart", then "Add 1st to cart" outlined, then Check if 2nd fits);
+- beside a designed room: Add the room to my cart (or Add remaining products),
+  then Swap a product, Add finishing pieces.
+
+Where there is no add - beside the grid of what goes with a pick, a picture of a
+piece already in the cart, or after a whole room goes into the cart - "Go to my
+cart" is the highlighted chip, in the place it is sent. A reply may
+have none highlighted (a question's answers never are). An older widget that
+ignores the field still works: it draws the add chip first, outlined.
+
+```json
+"choices": [
+  {"label": "Add 2nd to cart", "value": "Add the 2nd one to my cart", "highlight": true},
+  {"label": "Compare 1st and 2nd", "value": "Compare the 1st and 2nd ones", "highlight": false}
+]
+```
 
 ### One card an agent recommends
 
@@ -541,12 +572,13 @@ nothing from it.
 **The room, once designed** (`presentation.room`): a piece the cart already
 holds carries `"in_cart": true` - draw it tagged with `labels.room_in_cart`
 ("In your cart") in place of its lock. Beside a room not yet in the cart the
-reply's `choices` are code's: Swap a product (words only), Add finishing pieces
-(`bundle_action` `finishing_touches`) and Add remaining products - or Add the
-room to my cart when none of it is in the cart (`bundle_action` `add_to_cart`).
+reply's `choices` are code's: Add remaining products - or Add the room to my
+cart when none of it is in the cart (`bundle_action` `add_to_cart`), first and
+`highlight: true` - then Swap a product (words only) and Add finishing pieces
+(`bundle_action` `finishing_touches`).
 A room over its budget, or a reply that asks its own question beside the room
 ("which piece would you like to swap?"), has the reply's choices instead. Once the
-room is in the cart whole the choices are Go to my cart and Design another room
+room is in the cart whole the choices are Go to my cart (`highlight: true`) and Design another room
 (`bundle_action` `room_done`); when the store took only part of it, the reply's own
 offer for what is missing. Draw them as any choices: a tap sends the choice's `value` with its
 `bundle_action`.
@@ -940,7 +972,8 @@ with the same duplicate window and refund.
 are only the server's (`presentation.choices`, sent as words, beside
 `presentation.render`): "Design my room around it" (only when the piece can
 start a room, as beside the grid of kinds), "Explore matching items"
-(`explore_matching_items`, saying `say_what_goes_with`) and "Go to my cart". A
+(`explore_matching_items`, saying `say_what_goes_with`) and "Go to my cart"
+(`highlight: true`, drawn filled). A
 picture of a piece not in the cart keeps the reply's own chips (add it, explore
 more).
 

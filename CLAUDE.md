@@ -613,11 +613,12 @@ a list of search cards while it is built.
   card lists every piece with its price and the total, so the reply lists none -
   never the work behind it ("planned", "wasn't available", "instead"); only what
   they asked for and could not have is said, leading with what was chosen and why
-  it works. **Beside it, code's chips** (`app/agents/screen.py`): Swap a product,
-  Add finishing pieces (`finishing_touches` - `room_could_add`'s kinds, offered
-  even with the budget used, beyond it said so) and Add remaining products, or
-  Add the room to my cart when none of it is in the cart (`add_to_cart`, a fixed
-  command to `add_room_to_cart`); the reply asks nothing and writes none. A room
+  it works. **Beside it, code's chips** (`app/agents/screen.py`): Add remaining
+  products, or Add the room to my cart when none of it is in the cart
+  (`add_to_cart`, a fixed command to `add_room_to_cart`) - first and filled
+  (`highlight`, 10.4) - then Swap a product and Add finishing pieces
+  (`finishing_touches` - `room_could_add`'s kinds, offered even with the budget
+  used, beyond it said so); the reply asks nothing and writes none. A room
   over its budget, or a reply that asks its own question beside it ("which piece
   would you like to swap?"), keeps her question and its choices instead. A piece the cart already holds is
   tagged "In your cart" (`GroundedBundleItem.in_cart`).
@@ -780,9 +781,10 @@ so the dear one cannot return; a figure said with it is searched at once.
 **A reply beside a new list of
 products asks nothing and closes on chips on the card it starts them with**
 (`RespondArgs.card_actions`, from the behaviour simulator, 2026-12-29, written by
-the agent): "Compare 1st and 2nd" (kinds that compare), "View 2nd details",
-"Check if 2nd fits" (always, with both floor sides listed - one side alone cannot be
-measured, 2026-12-30), "Add 2nd to cart" and "Go to my
+the agent): "Add 2nd to cart" (first and filled, 2026-12-31: the agent flags it
+`adds_to_cart` and code puts it first - one at most, 10.4), "Compare 1st and 2nd"
+(kinds that compare), "View 2nd details", "Check if 2nd fits" (always, with both
+floor sides listed - one side alone cannot be measured, 2026-12-30) and "Go to my
 cart" once the cart has something, in that order and those words - labels and
 values naming each card by its place on the list, as its card is numbered, never
 by its name (agreed 2026-12-29: a name part did not tell the cards apart), only
@@ -862,8 +864,9 @@ only from the store's data or their own room.
   `comparison_max_products`; the server refuses a mixed set. The reply says what
   sets them apart, asks nothing, and closes on `card_actions` numbered by the
   comparison's columns, never the list's (agreed 2026-12-29, after the behaviour
-  simulator's scenario 04): "Add 1st to cart", "Add 2nd to cart" for each product
-  compared, then "Check if 1st fits" for the one it leans to (a listed size only);
+  simulator's scenario 04): an add for each product compared, the one it leans to
+  first and filled (`adds_to_cart`, 2026-12-31) - "Add 2nd to cart", "Add 1st to
+  cart" - then "Check if 2nd fits" for the one it leans to (a listed size only);
   its words number them the same way.
 - **Shown three at a time** (docs/show-more-plan.md): every agent's
   `search_products` (Sara's, Nora's, Salman's) and its pages, more like this, a
@@ -941,7 +944,7 @@ the piece grows a room (`room_pieces_v1.yaml` `grows_a_room`), no goal is open
 and no room is under way - what it says names the room when a fact knows it
 ("Design the bedroom around my bed", 36); "Visualize the sofa in my room" where
 pictures are set up (the piece just added); "Shop another product"; and "Go to
-my cart" - Salman writes none. Another of its kind is no chip: asked for, it is
+my cart", filled as the simulator draws it (`highlight`) - Salman writes none. Another of its kind is no chip: asked for, it is
 `more_like_this`): her kinds, any stocked kind, first,
 the reviewed stocked kinds filling the rest so the grid is never smaller than
 the ordinary cross-sell; each card one search for its kind leaning to her plan
@@ -1016,8 +1019,8 @@ chips are the next steps; no card numbers, colours, styles, prices or cart total
 cards are described one by one only on a kind's own page or when asked.
 
 After a room is in the cart he says so in one short line and asks nothing - no
-products, prices or styling: code draws Go to my cart and Design another room
-(`room_done`, a fixed command to `finish_room`, which asks in his own words which
+products, prices or styling: code draws Go to my cart (filled, `highlight`) and
+Design another room (`room_done`, a fixed command to `finish_room`, which asks in his own words which
 room is next; docs/room-one-form-plan.md). When a room-defining
 pick - a sofa, a bed, a dining set, anything a sale could grow a room from (the
 agent's judgement; a lamp or a vase is not one) - is in the cart and no goal is
@@ -1064,7 +1067,12 @@ itself - never a promise to answer ("I'll enter my budget"), so a figure they
 type, like the budget, has none; a reply that offers them without a question is
 sent back as broken arguments. Chips on the cards (`card_actions`, 10.2) are the
 one kind with no question, only beside a list shown that turn or a fit just
-measured (10.6). Replies are plain text (markdown bold is taken out),
+measured (10.6). **One chip at most is drawn filled** (`ReplyChoice.highlight`,
+2026-12-31): the add to the cart - the agent's card chip it flags `adds_to_cart`
+(two flags are refused), or a designed room's Add the room to my cart - which code
+puts first; or, where there is no add, Go to my cart beside a grid of kinds or a
+picture, and after a room goes into the cart. A client draws `highlight` filled and the chips in the order sent, never
+choosing one by its words. Replies are plain text (markdown bold is taken out),
 and in Arabic a chip naming colours, styles or materials is worded by code with
 their Arabic names from the vocabulary (`worded_in_their_language`,
 `app/agents/chip_check.py`), never an English value in Arabic letters - its label
@@ -2740,7 +2748,8 @@ asked for in words or by the package's picture buttons (`bundle_action`
 `visualize`, a fixed command). A picture of one product already in the cart
 never offers to add it again: code draws the chips beside it (`RenderShown.chips`,
 `app/agents/next_chips.py`, 2026-12-29) - "Design my room around it" (the grid's
-rule, 10.3), "Explore matching items" (what goes with it) and "Go to my cart" -
+rule, 10.3), "Explore matching items" (what goes with it) and "Go to my cart"
+(filled, `highlight`, 10.4) -
 and Sara's line asks nothing. One not in the cart still offers to add it or
 explore more.
 
@@ -3162,8 +3171,8 @@ keeps a cart of its own.
   among the cards (`ProductReferenceSelector`). `add_room_to_cart` adds every piece being bought
   with its quantity - owned pieces stay out, and a product already in the cart
   keeps the larger quantity, so adding twice never doubles it.
-- **A whole room in the cart** is answered in one line (10.3): Go to my cart and
-  Design another room, drawn by code; finishing touches were offered beside the
+- **A whole room in the cart** is answered in one line (10.3): Go to my cart
+  (filled) and Design another room, drawn by code; finishing touches were offered beside the
   room before it went in. A room the store took only part of is said plainly -
   what went in, what it would not take - with the closest match offered, and the
   reply's own choices.

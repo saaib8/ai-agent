@@ -141,9 +141,9 @@ def _parts(text: str) -> Iterator[str]:
         yield from pieces
 
 
-def worded_in_their_language(
-    choices: Sequence[TextReplyChoice], attributes: CatalogAttributes, arabic: bool
-) -> tuple[TextReplyChoice, ...]:
+def worded_in_their_language[C: TextReplyChoice](
+    choices: Sequence[C], attributes: CatalogAttributes, arabic: bool
+) -> tuple[C, ...]:
     """In an Arabic reply, a chip naming colours, styles or materials reads by
     the vocabulary's Arabic names, as the cards and the form do - never an
     English word in Arabic letters ("مودرن"). Read from the chip's value (its
@@ -157,7 +157,7 @@ def worded_in_their_language(
     if not arabic or not choices:
         return tuple(choices)
     known = _vocabulary(attributes)
-    worded = []
+    worded: list[C] = []
     for choice in choices:
         from_value = _named(choice.value, known)
         named = from_value or _named(choice.label, known)

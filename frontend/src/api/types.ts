@@ -960,6 +960,8 @@ export interface ReplyChoice {
   bundle_action?: BundleAction | null
   /** An answer to the search's own question - a taste question's key. */
   search_action?: SearchAction | null
+  /** Drawn filled: the add to the cart (sent first), or the cart under a grid. */
+  highlight?: boolean
 }
 
 export interface PickView {

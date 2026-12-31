@@ -197,3 +197,116 @@ def test_a_comparison_closes_on_what_to_do_with_its_products() -> None:
     )
 
     assert _has_products_to_act_on(work)
+
+
+ADD_FLAGGED = [*ACTIONS[:3], {**ACTIONS[3], "adds_to_cart": True}]
+"""The agent flags its add chip, wherever it wrote it: code reads the flag,
+never the chip's words."""
+
+
+async def test_the_add_to_cart_chip_comes_first_and_highlighted() -> None:
+    services = _services()
+    work = TurnWork.starting(AgentStateV1())
+    model = ScriptedChatModel(
+        script=[
+            step(call("search_products", "a", search=SOFAS)),
+            step(
+                call(
+                    "respond",
+                    "b",
+                    message="The second is a good place to start.",
+                    card_actions=ADD_FLAGGED,
+                )
+            ),
+        ]
+    )
+
+    ended = await _run(real_loop(), model, work, services)
+
+    assert isinstance(ended, Responded)
+    shown = presentation(work, work.staged, ended.reply.card_actions, ReplyLanguage.EN)
+    assert shown is not None
+    assert [(c.label, c.highlight) for c in shown.choices] == [
+        ("Add 2nd to cart", True),
+        ("Compare 1st and 2nd", False),
+        ("View 2nd details", False),
+        ("Check if 2nd fits", False),
+    ]
+
+
+async def test_chips_with_no_add_flagged_keep_their_order_and_none_is_highlighted() -> None:
+    services = _services()
+    work = TurnWork.starting(AgentStateV1())
+    model = ScriptedChatModel(
+        script=[
+            step(call("search_products", "a", search=SOFAS)),
+            step(call("respond", "b", message="Here they are.", card_actions=ACTIONS)),
+        ]
+    )
+
+    ended = await _run(real_loop(), model, work, services)
+
+    assert isinstance(ended, Responded)
+    shown = presentation(work, work.staged, ended.reply.card_actions, ReplyLanguage.EN)
+    assert shown is not None
+    assert [c.label for c in shown.choices] == [a["label"] for a in ACTIONS]
+    assert not any(c.highlight for c in shown.choices)
+
+
+def test_one_add_to_cart_chip_at_most_is_flagged() -> None:
+    two = [
+        {"label": "Add 1st to cart", "value": "Add the 1st one to my cart", "adds_to_cart": True},
+        {"label": "Add 2nd to cart", "value": "Add the 2nd one to my cart", "adds_to_cart": True},
+    ]
+
+    with pytest.raises(ValidationError, match="one card action at most adds to the cart"):
+        RespondArgs.model_validate({"message": "Both are good.", "card_actions": two})
+
+
+def test_a_questions_answers_are_never_flagged() -> None:
+    with pytest.raises(ValidationError, match="adds_to_cart"):
+        RespondArgs.model_validate(
+            {
+                "message": "Shall I add it?",
+                "choices": [{"label": "Yes", "value": "Yes, add it", "adds_to_cart": True}],
+            }
+        )
+
+
+def test_written_figures_keep_the_add_to_cart_flag() -> None:
+    reply = RespondArgs.model_validate({"message": "Here they are.", "card_actions": ADD_FLAGGED})
+
+    written, broken = render_reply(reply, {})
+
+    assert broken == ()
+    assert [a.adds_to_cart for a in written.card_actions] == [False, False, False, True]
+
+
+def test_arabic_wording_keeps_the_add_to_cart_flag() -> None:
+    from app.agents.chip_check import worded_in_their_language
+    from app.schemas.text_choice import CardAction
+
+    chips = (CardAction(label="Beige", value="Beige", adds_to_cart=True),)
+
+    worded = worded_in_their_language(chips, _services().attributes, arabic=True)
+
+    assert worded[0].label != "Beige", "reworded by the vocabulary's Arabic name"
+    assert worded[0].adds_to_cart
+
+
+def test_a_reply_cut_for_a_stray_figure_keeps_the_add_to_cart_flag() -> None:
+    from app.agents.reply import repaired
+    from app.schemas.conversation import ConversationContext
+
+    stray = {"label": "Is it 999 SAR?", "value": "Is this one 999 SAR?"}
+    add = {"label": "Add this to cart", "value": "Add this one to my cart", "adds_to_cart": True}
+    reply = RespondArgs.model_validate(
+        {"message": "This one is a good start.", "card_actions": [stray, add]}
+    )
+
+    kept = repaired(
+        reply, TurnWork.starting(AgentStateV1()), "show me sofas", ConversationContext(), []
+    )
+
+    assert kept is not None
+    assert [(a.label, a.adds_to_cart) for a in kept.card_actions] == [("Add this to cart", True)]
