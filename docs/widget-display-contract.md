@@ -215,7 +215,7 @@ rug), each standing for its kind. The presentation marks it:
     {"label": "Design my room around it", "value": "Design the bedroom around my bed", "highlight": false},
     {"label": "Visualize the bed in my room", "value": "Visualize the bed I just added in my room", "highlight": false},
     {"label": "Shop another product", "value": "I'd like to shop for another product", "highlight": false},
-    {"label": "Go to my cart", "value": "Show me my cart", "highlight": true}
+    {"label": "Go to my cart", "value": "Show me my cart", "highlight": false}
   ]
 }
 ```
@@ -243,8 +243,7 @@ rug), each standing for its kind. The presentation marks it:
   says names the room where it is known), "Visualize the bed in my room" (only
   where pictures are set up), "Shop another product" and "Go to my cart". Draw
   them **under the cards, on the same left edge**, with no "Quick reply" label;
-  "Go to my cart" comes with `"highlight": true` - draw it filled (see "A filled
-  chip" below). There are no kind chips beside
+  none is filled (see "A filled chip" below). There are no kind chips beside
   the cards - the cards are the kinds. The labels `another_kind`,
   `design_named_room`, `design_room_around`, `design_a_room`,
   `visualize_named_room` and `visualize_cart` are still sent, for older widgets,
@@ -270,10 +269,11 @@ highlighted. It is the add to the cart, which the server sends first:
 - beside a designed room: Add the room to my cart (or Add remaining products),
   then Swap a product, Add finishing pieces.
 
-Where there is no add - beside the grid of what goes with a pick, a picture of a
-piece already in the cart, or after a whole room goes into the cart - "Go to my
-cart" is the highlighted chip, in the place it is sent. A reply may
-have none highlighted (a question's answers never are). An older widget that
+"Go to my cart" is never highlighted (since 2026-12-31: a filled cart chip led
+people away from the agent), so where there is no add - beside the grid of what
+goes with a pick, a picture of a piece already in the cart, or after a whole
+room goes into the cart - no chip is. A reply may have none highlighted (a
+question's answers never are). An older widget that
 ignores the field still works: it draws the add chip first, outlined.
 
 ```json
@@ -578,7 +578,7 @@ cart when none of it is in the cart (`bundle_action` `add_to_cart`), first and
 (`bundle_action` `finishing_touches`).
 A room over its budget, or a reply that asks its own question beside the room
 ("which piece would you like to swap?"), has the reply's choices instead. Once the
-room is in the cart whole the choices are Go to my cart (`highlight: true`) and Design another room
+room is in the cart whole the choices are Go to my cart and Design another room
 (`bundle_action` `room_done`); when the store took only part of it, the reply's own
 offer for what is missing. Draw them as any choices: a tap sends the choice's `value` with its
 `bundle_action`.

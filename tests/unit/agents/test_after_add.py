@@ -231,7 +231,7 @@ def test_beside_a_picture_of_a_piece_in_the_cart_only_codes_chips_are_drawn() ->
         ("Explore matching items", "What goes with the sofa?"),
         ("Go to my cart", "Show me my cart"),
     ], "never the reply's offer to add it again"
-    assert [c.highlight for c in english.choices] == [False, False, True], "the cart, filled"
+    assert not any(c.highlight for c in english.choices), "the cart is never filled"
     assert [c.label for c in arabic.choices] == [
         "صمّم غرفتي حولها",
         "استكشف ما يناسبها",
@@ -280,7 +280,7 @@ async def test_beside_kind_cards_only_codes_chips_are_drawn() -> None:
         "Shop another product",
         "Go to my cart",
     ], "the behaviour simulator's four, never the chips the reply wrote"
-    assert [c.highlight for c in english.choices] == [False, False, False, False, True]
+    assert not any(c.highlight for c in english.choices), "the cart is never filled"
     assert [c.value for c in english.choices] == [
         "Design a room around my sofa",
         "Design the bedroom around my bed",

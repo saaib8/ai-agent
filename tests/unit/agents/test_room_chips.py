@@ -188,11 +188,11 @@ def test_after_the_room_goes_in_the_cart_its_cart_and_the_next_room() -> None:
         ("Go to my cart", "Show me my cart"),
         ("Design another room", "I'd like to design another room"),
     ]
-    assert [c.highlight for c in english.choices] == [True, False], "their cart, filled"
+    assert not any(c.highlight for c in english.choices), "their cart is never filled"
     another = english.choices[1]
     assert another.bundle_action is not None and another.bundle_action.kind == "room_done"
     assert [c.label for c in arabic.choices] == ["اذهب إلى سلتي", "صمّم غرفة أخرى"]
-    assert [c.highlight for c in arabic.choices] == [True, False]
+    assert not any(c.highlight for c in arabic.choices)
 
 
 def _tap(action: AddRoomToCartAction | RoomDoneAction) -> object:
