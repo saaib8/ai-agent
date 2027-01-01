@@ -120,13 +120,14 @@ class CatalogCapabilityService:
         keyed by store and taxonomy version, so the shelf, every colour check
         and every room build in a turn read one scan (CLAUDE.md 9).
         """
+        version = f"{self._version}{context.catalog_key}"
         if self._cache is not None:
-            cached = await self._cache.load(context.store_id, self._version)
+            cached = await self._cache.load(context.store_id, version)
             if cached is not None:
                 return cached
         overview = await self._scan(context)
         if self._cache is not None:
-            await self._cache.save(overview, self._version)
+            await self._cache.save(overview, version)
         return overview
 
     async def _scan(self, context: RetailerContext) -> CatalogOverview:

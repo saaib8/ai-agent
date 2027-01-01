@@ -14,10 +14,11 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.furniture_finder import SESSION_ID_PATTERN
 
 
-class ConversationAdoptionRequest(BaseModel):
+class ConversationAdoptionRequest(CatalogScoped):
     """Which chat moves: the guest's name for it, and the account's."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")

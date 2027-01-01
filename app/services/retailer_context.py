@@ -20,8 +20,15 @@ class RetailerContextProvider:
     def __init__(self, stores: StoreRepository) -> None:
         self._stores = stores
 
-    async def resolve(self, store_id: int) -> RetailerContext:
+    async def resolve(
+        self, store_id: int, catalog_store_ids: tuple[int, ...] | None = None
+    ) -> RetailerContext:
         """Build the request's scope, or refuse.
+
+        `catalog_store_ids` is the platform's list of stores to answer from,
+        None for an ordinary request. A listed store that is unknown or
+        inactive is left out; when none is left there is nothing to show -
+        never `store_id`'s products instead.
 
         Raises :class:`StoreNotFoundError` for an unknown *or* inactive store —
         the caller is told the same thing either way, so the response does not
@@ -30,4 +37,6 @@ class RetailerContextProvider:
         store = await self._stores.get_active(store_id)
         if store is None:
             raise StoreNotFoundError(requested_store_id=store_id)
-        return RetailerContext(store_id=store.id)
+        if catalog_store_ids:
+            catalog_store_ids = await self._stores.active_ids(catalog_store_ids)
+        return RetailerContext(store_id=store.id, catalog_store_ids=catalog_store_ids)

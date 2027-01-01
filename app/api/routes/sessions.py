@@ -24,5 +24,5 @@ async def adopt_conversation(
     """Move the guest's chat to the account's name and add their cart to its cart."""
     if service is None:
         raise ConversationAdoptionOffError()
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await service.adopt(context, request)

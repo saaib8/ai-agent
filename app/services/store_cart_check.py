@@ -71,8 +71,9 @@ class StoreCartCheck:
     ) -> dict[int, CartCheck]:
         """For each product and how many they want in the cart, the ones the
         store's cart will not take as asked. Empty when every one fits, when
-        the store is not on Salla, or when Salla could not be asked."""
-        if not wanted:
+        the store is not on Salla, or when Salla could not be asked - and for
+        several stores' products, which the host store's cart does not sell."""
+        if not wanted or context.restricted:
             return {}
         salla_store_id = await self._stores.salla_store_id(context.store_id)
         if salla_store_id is None:

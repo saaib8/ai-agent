@@ -396,6 +396,17 @@ Once request context is created, store scope is server-controlled and injected i
 
 Do not let the LLM pass arbitrary store IDs into product tools.
 
+### One agent for several stores
+
+The platform may restrict a request to a list of stores (`app/schemas/catalog_scope.py`): `catalog_scope=restricted` with `catalog_store_ids`. `store_id` stays the host - sessions, settings, support - and its own products show only when it is listed.
+
+- The list is the gateway's, worked out on every request. An empty list means no products, never the host's; a list without the scope is refused.
+- `RetailerContext.catalog_store_ids` carries it, and `ProductRepository._scope_clauses` applies it to every query, with each store's public-catalog rule. Nothing else may read `context.store_id` to find products.
+- Ranking asks each store's own index namespace. Anything cached from products is keyed by `catalog_key` as well as the store.
+- `GET /v1/capabilities` says `restricted_catalog_v1` while every route that shows products honours this. A new one must too, or the word comes off.
+- Two stores may share a page or a search id, so neither names a product here. A restricted read puts the row's own `zory_click_id` on `product_url`, and a photo match is the `product_id` the platform checked.
+- Picks and likes carry their page in a restricted answer only, so the platform can tell whose product each is.
+
 ---
 
 ## 9. Catalog Capability Service

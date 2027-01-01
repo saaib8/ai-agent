@@ -122,6 +122,8 @@ def test_an_unclassified_colour_stays_absent() -> None:
 def test_eligible_product_carries_only_what_ranking_orders_on() -> None:
     assert set(EligibleProduct.model_fields) == {
         "product_id",
+        # A request answered from several stores ranks each in its own index.
+        "store_id",
         # A main material they lean to orders like a colour.
         "material",
         # A search covering several types takes them in turn.
@@ -153,5 +155,6 @@ def test_eligible_product_is_frozen_and_closed() -> None:
 
 def test_eligible_product_carries_no_customer_facing_fact() -> None:
     """Names, URLs and dimensions are re-read at hydration, never remembered."""
+    fields = set(EligibleProduct.model_fields) - {"store_id"}  # names an index, never shown
     for forbidden in ("name", "url", "image", "dimension", "commerce", "store"):
-        assert not any(forbidden in f for f in EligibleProduct.model_fields), forbidden
+        assert not any(forbidden in f for f in fields), forbidden

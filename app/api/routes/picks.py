@@ -22,5 +22,5 @@ async def change_picks(
     retailers: RetailerContextProviderDep,
 ) -> PicksResponse:
     """Tick a card, or untick a pick; get the picks back."""
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await runtime.apply(request, context)
