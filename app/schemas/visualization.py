@@ -23,6 +23,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PrivateAttr
 
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.furniture_finder import SESSION_ID_PATTERN
 from app.schemas.room_photo import ROOM_PHOTO_ID_PATTERN
 
@@ -82,7 +83,7 @@ class RenderRoomSpec(BaseModel):
     width_m: float = Field(gt=0, le=100)
 
 
-class VisualizeRequest(BaseModel):
+class VisualizeRequest(CatalogScoped):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     session_id: str = Field(min_length=1, max_length=128, pattern=SESSION_ID_PATTERN)

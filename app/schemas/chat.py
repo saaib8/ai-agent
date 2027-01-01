@@ -29,6 +29,7 @@ from app.schemas.bundle_action import BundleActionRequest
 from app.schemas.bundle_presentation import GroundedBundlePresentation
 from app.schemas.card_labels import CardLabels
 from app.schemas.cart import MAX_STORE_CART_LINES, CartView, StoreCartLine
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.chat_photo import MAX_CHAT_PHOTO_CHARS
 from app.schemas.comparison import ProductComparisonResult
 from app.schemas.fit_form import FitForm, FitFormAction
@@ -66,7 +67,7 @@ caller can act on rather than an error discovered deeper in.
 """
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(CatalogScoped):
     """One customer message, and where it belongs.
 
     No authentication fields: the shopper's identity is the gateway's, forwarded

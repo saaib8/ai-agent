@@ -82,6 +82,9 @@ class ZoryMatch:
     pinecone_id: str
     product_url: str | None
     score: float
+    product_id: int | None = None
+    """The product the platform checked the match to be. Sent for an agent over
+    several stores, whose search ids and pages can belong to two sellers."""
 
 
 def category_key(label: str) -> str:
@@ -434,10 +437,12 @@ def _match(item: Any) -> ZoryMatch | None:
     if not isinstance(score, int | float) or not math.isfinite(score):
         return None
     product_url = metadata.get("product_url")
+    product_id = metadata.get("product_id")
     return ZoryMatch(
         pinecone_id=str(pinecone_id),
         product_url=product_url if isinstance(product_url, str) and product_url else None,
         score=float(score),
+        product_id=product_id if type(product_id) is int else None,
     )
 
 

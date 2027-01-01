@@ -518,8 +518,8 @@ class ChatRuntime:
             except IntegrationUnavailableError:
                 return None, None, None
         display = self._services.display
-        picks = build_picks(state, products, display, language)
-        liked = build_liked(state, products, display, language)
+        picks = build_picks(state, products, display, language, links=context.restricted)
+        liked = build_liked(state, products, display, language, links=context.restricted)
         cart = None
         if self._services.cart is not None:
             try:

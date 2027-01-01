@@ -309,12 +309,15 @@ class FurnitureFinderService:
             top_k=self._settings.candidate_limit,
             store_id=context.store_id,
         )
-        by_vector, by_url = await self._repository.ids_for_visual_matches(
-            [m.pinecone_id for m in matches],
-            [m.product_url for m in matches if m.product_url],
-            context,
-        )
-        ordered = _resolved_order(matches, by_vector, by_url)
+        if context.restricted:
+            ordered = checked_order(matches)
+        else:
+            by_vector, by_url = await self._repository.ids_for_visual_matches(
+                [m.pinecone_id for m in matches],
+                [m.product_url for m in matches if m.product_url],
+                context,
+            )
+            ordered = _resolved_order(matches, by_vector, by_url)
         products = await self._hydration.hydrate_ids(
             ordered[: self._settings.result_limit], context
         )
@@ -639,6 +642,12 @@ def _overlap(a: ImageBox, b: ImageBox) -> float:
     inter = width * height
     union = _area(a) + _area(b) - inter
     return inter / union if union > 0 else 0.0
+
+
+def checked_order(matches: Sequence[ZoryMatch]) -> list[int]:
+    """The products the platform checked the matches to be, each once, at its
+    best position. A match it did not check is not guessed at."""
+    return list(dict.fromkeys(m.product_id for m in matches if m.product_id is not None))
 
 
 def _resolved_order(

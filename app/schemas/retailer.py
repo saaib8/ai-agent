@@ -7,10 +7,11 @@ least of all a model-driven one — can widen or redirect it (CLAUDE.md 8).
 
 from __future__ import annotations
 
-from typing import Self
+from hashlib import sha256
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.exceptions import UnknownCommerceCategoryError
 from app.taxonomy.registry import CommerceTaxonomy
@@ -38,6 +39,31 @@ class RetailerContext(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     store_id: int = Field(gt=0)
+    """Whose conversation it is: sessions, settings and support are this store's."""
+
+    catalog_store_ids: tuple[Annotated[int, Field(gt=0)], ...] | None = None
+    """The stores whose products may be shown, where the platform restricted the
+    request to a list of them; empty means no products. None for an ordinary
+    request, which shows `store_id`'s own."""
+
+    @field_validator("catalog_store_ids")
+    @classmethod
+    def _one_form(cls, value: tuple[int, ...] | None) -> tuple[int, ...] | None:
+        return None if value is None else tuple(sorted(set(value)))
+
+    @property
+    def restricted(self) -> bool:
+        return self.catalog_store_ids is not None
+
+    @property
+    def catalog_key(self) -> str:
+        """Names the list of stores in the key of anything cached from their
+        products, so what one list showed is never read back for another.
+        Empty for an ordinary request, whose keys stay as they were."""
+        if self.catalog_store_ids is None:
+            return ""
+        listed = ",".join(map(str, self.catalog_store_ids))
+        return f".stores-{sha256(listed.encode()).hexdigest()[:16]}"
 
 
 class RetailerCatalogCapability(BaseModel):

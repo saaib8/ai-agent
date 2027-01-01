@@ -20,6 +20,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+from app.schemas.catalog_scope import CatalogScoped
+
 SESSION_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 """The rule the session store enforces when it builds a key (M13 27)."""
 
@@ -175,7 +177,7 @@ class ShopperCredentials(BaseModel):
     origin: str | None = Field(default=None, pattern=WIDGET_ORIGIN_PATTERN)
 
 
-class FinderPickRequest(BaseModel):
+class FinderPickRequest(CatalogScoped):
     """Pick one object from an uploaded photo."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")

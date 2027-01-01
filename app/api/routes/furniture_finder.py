@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from app.api.dependencies import (
     ClickTrackingServiceDep,
     FinderTurnRuntimeDep,
+    FormCatalogScopeDep,
     FurnitureFinderServiceDep,
     RetailerContextProviderDep,
     ShopperCredentialsDep,
@@ -38,6 +39,7 @@ async def upload_photo(
     image: Annotated[UploadFile, File()],
     finder: FurnitureFinderServiceDep,
     retailers: RetailerContextProviderDep,
+    scope: FormCatalogScopeDep,
     shopper: ShopperCredentialsDep,
 ) -> FinderPhotoResponse:
     """Upload a photo; get back the objects in it this catalog can match.
@@ -45,7 +47,7 @@ async def upload_photo(
     Read one byte past the limit so an oversized upload is recognised without
     reading the whole of it into memory.
     """
-    context = await retailers.resolve(store_id)
+    context = await retailers.resolve(store_id, scope.catalog_stores)
     data = await image.read(finder.max_upload_bytes + 1)
     return await finder.upload(data, session_id=session_id, context=context, shopper=shopper)
 
@@ -63,5 +65,5 @@ async def pick_object(
     The answer has the same shape as a message's, and its products become the
     list the next message's "the second one" resolves against.
     """
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await tracking.attach(await runtime.pick(request, context, shopper), context)

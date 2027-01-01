@@ -53,6 +53,9 @@ class EligibleProduct(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     product_id: int
+    store_id: int | None = None
+    """Whose product it is, so a request answered from several stores ranks
+    each in its own index namespace."""
     subcategory: str | None = None
     """Its reviewed commerce type, so a search covering several types can take
     them in turn and count how many of the type asked for there are."""

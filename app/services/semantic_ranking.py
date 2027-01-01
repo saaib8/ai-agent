@@ -19,6 +19,7 @@ Three rules carry the design.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
@@ -327,12 +328,15 @@ class SemanticRankingService:
         embedder: QueryEmbedder | None,
         index: SemanticIndex | None,
         size: SizeSettings | None = None,
+        namespace_for: Callable[[int], str] | None = None,
     ) -> None:
         # Both None when semantic ranking is not configured. That is a running
         # state, not a broken one.
         self._embedder = embedder
         self._index = index
         self._size = size or SizeSettings()
+        # Names a store's own namespace, for a request answered from several.
+        self._namespace_for = namespace_for
 
     async def rank(
         self,
@@ -346,7 +350,11 @@ class SemanticRankingService:
         if not candidates:
             # Nothing to order, so no provider is called to order it.
             return self._deterministic(resolved, candidates, SemanticSkipReason.NOTHING_TO_RANK)
-        if self._embedder is None or self._index is None:
+        if (
+            self._embedder is None
+            or self._index is None
+            or (context.restricted and self._namespace_for is None)
+        ):
             return self._deterministic(resolved, candidates, SemanticSkipReason.NOT_CONFIGURED)
         if not has_semantic_intent(resolved):
             # A purely structural request. An embedding would impose an order,
@@ -375,12 +383,7 @@ class SemanticRankingService:
         eligible = [c.product.product_id for c in candidates]
         index_started = time.perf_counter()
         try:
-            scores = await self._index.score(
-                vector=vector,
-                namespace=namespace,
-                store_id=context.store_id,
-                product_ids=eligible,
-            )
+            scores = await self._scores(vector, candidates, context, namespace)
         except SemanticIndexUnavailableError as exc:
             logger.warning("semantic_ranking_skipped", reason=exc.code)
             return self._deterministic(resolved, candidates, SemanticSkipReason.INDEX_UNAVAILABLE)
@@ -419,6 +422,43 @@ class SemanticRankingService:
             embedding_model=self._embedder.model,
             ranked_count=len(scores),
         )
+
+    async def _scores(
+        self,
+        vector: tuple[float, ...],
+        candidates: Sequence[RelaxedCandidate],
+        context: RetailerContext,
+        namespace: str,
+    ) -> dict[int, float]:
+        """Similarity per product: one store's from its namespace, several
+        stores' each from their own, at once. One model embedded them all, so
+        the scores compare across stores."""
+        assert self._index is not None
+        if context.catalog_store_ids is None:
+            return await self._index.score(
+                vector=vector,
+                namespace=namespace,
+                store_id=context.store_id,
+                product_ids=[c.product.product_id for c in candidates],
+            )
+        assert self._namespace_for is not None
+        by_store: dict[int, list[int]] = {}
+        for candidate in candidates:
+            store_id = candidate.product.store_id
+            if store_id in context.catalog_store_ids:
+                by_store.setdefault(store_id, []).append(candidate.product.product_id)
+        found = await asyncio.gather(
+            *(
+                self._index.score(
+                    vector=vector,
+                    namespace=self._namespace_for(store_id),
+                    store_id=store_id,
+                    product_ids=product_ids,
+                )
+                for store_id, product_ids in by_store.items()
+            )
+        )
+        return {product_id: score for scores in found for product_id, score in scores.items()}
 
     # ── ordering ────────────────────────────────────────────────────────────
 
