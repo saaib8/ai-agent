@@ -37,12 +37,17 @@ class CrossSellPlanCache:
         self._timeout_s = timeout_s
         self._plan_version = plan_version
 
+    def _key(self, retailer: RetailerContext, product_id: int) -> str:
+        return cross_sell_plan_key(
+            retailer.store_id, f"{self._plan_version}{retailer.catalog_key}", product_id
+        )
+
     async def load(
         self, retailer: RetailerContext, product_id: int
     ) -> tuple[CrossSellKindPlan, ...] | None:
         """The kept plan's kinds, or None when absent, unreadable or Redis is
         unreachable."""
-        key = cross_sell_plan_key(retailer.store_id, self._plan_version, product_id)
+        key = self._key(retailer, product_id)
         try:
             async with asyncio.timeout(self._timeout_s):
                 raw = await self._client.get(key)
@@ -61,7 +66,7 @@ class CrossSellPlanCache:
     async def save(
         self, retailer: RetailerContext, product_id: int, kinds: tuple[CrossSellKindPlan, ...]
     ) -> None:
-        key = cross_sell_plan_key(retailer.store_id, self._plan_version, product_id)
+        key = self._key(retailer, product_id)
         try:
             async with asyncio.timeout(self._timeout_s):
                 await self._client.set(key, _KINDS.dump_json(kinds), ex=self._ttl_s)

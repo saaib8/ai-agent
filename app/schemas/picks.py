@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.agent_state import MAX_CART_QUANTITY
 from app.schemas.cart import CartView
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.furniture_finder import SESSION_ID_PATTERN
 from app.schemas.product import ProductDisplay
 from app.schemas.product_action import AddedToCartAction
@@ -117,7 +118,7 @@ PickActionRequest = Annotated[
 ]
 
 
-class PicksRequest(BaseModel):
+class PicksRequest(CatalogScoped):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     session_id: str = Field(min_length=1, max_length=128, pattern=SESSION_ID_PATTERN)
@@ -150,6 +151,9 @@ class PickView(BaseModel):
 
     name_english: str
     image_url: str
+    product_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Its page, only where several stores' products are shown: how the
+    platform knows whose product it is. An ordinary answer leaves it out."""
     price_amount: Decimal
     price_unit: str
     kind: str | None = None
@@ -182,6 +186,9 @@ class LikedView(BaseModel):
 
     name_english: str
     image_url: str
+    product_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    """Its page, only where several stores' products are shown: how the
+    platform knows whose product it is. An ordinary answer leaves it out."""
     price_amount: Decimal
     price_unit: str
     kind: str | None = None

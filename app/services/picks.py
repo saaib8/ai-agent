@@ -194,13 +194,15 @@ class PicksRuntime:
             goes_with=goes_with is not None,
         )
         language = self._language(final)
-        picks = build_picks(final, products, self._display, language)
+        picks = build_picks(final, products, self._display, language, links=context.restricted)
         return PicksResponse(
             session_id=request.session_id,
             session_revision=revision,
             picks=picks,
             liked=(
-                build_liked(final, products, self._display, language) if self._buttons else None
+                build_liked(final, products, self._display, language, links=context.restricted)
+                if self._buttons
+                else None
             ),
             goes_with=goes_with,
             follow_up=_follow_up(goes_with, picks, language),
@@ -229,7 +231,7 @@ class PicksRuntime:
         picked = state.product_interaction.selected_product_ids
         products = await self._hydration.hydrate_ids(picked, context) if picked else []
         language = self._language(state)
-        picks = build_picks(state, products, self._display, language)
+        picks = build_picks(state, products, self._display, language, links=context.restricted)
         cart = (
             await self._cart.view(state, picks, context, language)
             if self._cart is not None
@@ -311,7 +313,7 @@ class PicksRuntime:
         picked = state.product_interaction.selected_product_ids
         products = await self._hydration.hydrate_ids(picked, context) if picked else []
         language = self._language(state)
-        picks = build_picks(state, products, self._display, language)
+        picks = build_picks(state, products, self._display, language, links=context.restricted)
         cart = (
             await self._cart.view(state, picks, context, language)
             if self._cart is not None

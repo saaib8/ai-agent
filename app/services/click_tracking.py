@@ -13,6 +13,10 @@ as stored - ranking, grounding, the session and every prompt see it untouched,
 and a model never sees the id (CLAUDE.md 20.4). A client that matches products
 by page (Zory's widget cart and favourites) drops `zory_click_id` first.
 
+An answer from several stores is left as it is: two of them may sell from the
+same page, which then names no one product, so each of its links already
+carries its own row's id (`ProductRepository`).
+
 A failed lookup leaves the links untracked rather than failing the turn: the
 turn is already committed, and a link without a click id still opens the
 product.
@@ -22,34 +26,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, TypeVar, cast
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.click_id import CLICK_ID_PARAM, tracking_url
 from app.core.logging import get_logger
 from app.schemas.retailer import RetailerContext
 
 logger = get_logger(__name__)
 
-CLICK_ID_PARAM = "zory_click_id"
+__all__ = ["CLICK_ID_PARAM", "ClickIdSource", "ClickTrackingService", "tracking_url"]
 
 _URL_FIELD = "product_url"
 
 ResponseT = TypeVar("ResponseT", bound=BaseModel)
-
-
-def tracking_url(product_url: str, click_id: str) -> str:
-    """`product_url` with `zory_click_id` set to `click_id`, every other
-    query parameter kept as it was."""
-    parts = urlsplit(product_url)
-    query = [
-        (key, value)
-        for key, value in parse_qsl(parts.query, keep_blank_values=True)
-        if key != CLICK_ID_PARAM
-    ]
-    query.append((CLICK_ID_PARAM, click_id))
-    return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 class ClickIdSource(Protocol):
@@ -65,6 +56,8 @@ class ClickTrackingService:
         self._source = source
 
     async def attach(self, response: ResponseT, context: RetailerContext) -> ResponseT:
+        if context.restricted:
+            return response
         urls: set[str] = set()
         _collect(response, urls)
         if not urls:

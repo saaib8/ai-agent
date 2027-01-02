@@ -13,6 +13,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 
 from app.api.dependencies import (
     ClickTrackingServiceDep,
+    FormCatalogScopeDep,
     RetailerContextProviderDep,
     RoomPhotoServiceDep,
     VisualizationTurnRuntimeDep,
@@ -33,7 +34,7 @@ async def visualize_room(
     tracking: ClickTrackingServiceDep,
 ) -> ChatResponse:
     """Render the session's room package from the chosen view, as a chat turn."""
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await tracking.attach(await runtime.visualize(request, context), context)
 
 
@@ -44,6 +45,7 @@ async def upload_room_photo(
     image: Annotated[UploadFile, File()],
     service: RoomPhotoServiceDep,
     retailers: RetailerContextProviderDep,
+    scope: FormCatalogScopeDep,
 ) -> RoomPhotoResponse:
     """Upload a photo of the customer's room: checked, emptied and kept for
     the session. Its id is then passed to a render to place the pieces in it.
@@ -51,6 +53,6 @@ async def upload_room_photo(
     Reads one byte past the limit so an oversized upload is recognised without
     reading the whole of it into memory.
     """
-    context = await retailers.resolve(store_id)
+    context = await retailers.resolve(store_id, scope.catalog_stores)
     data = await image.read(service.max_upload_bytes + 1)
     return await service.upload(data, session_id=session_id, context=context)

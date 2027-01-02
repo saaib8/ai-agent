@@ -100,6 +100,11 @@ core_product = Table(
     Column("height", Numeric(10, 2), nullable=True),
     Column("dimension_unit", String(50), nullable=True),
     Column("is_active", Boolean, nullable=False),
+    # Whether the product is in its store's public catalog: read only when one
+    # agent answers from several stores (`RetailerContext.restricted`).
+    Column("origin_branch_id", BigInteger, nullable=True),
+    Column("store_catalog_visible", Boolean, nullable=True),
+    Column("sold_only_in_set", Boolean, nullable=True),
     Column("detection", Boolean, nullable=False),
     Column("product_color", String(50), nullable=True),
     Column("main_color", String(100), nullable=True),

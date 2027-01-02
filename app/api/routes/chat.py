@@ -50,7 +50,7 @@ async def chat(
     none can choose one: by the time reasoning happens, scope is already fixed
     by application code (CLAUDE.md 8, 20.2).
     """
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await tracking.attach(await graph.run(runtime, request, context), context)
 
 
@@ -75,7 +75,7 @@ async def chat_stream(
     reply is sent only after the session was committed, so a client that sees
     no reply must re-read the session rather than replay the request.
     """
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     events: asyncio.Queue[tuple[str, str]] = asyncio.Queue(maxsize=_STREAM_BUFFER)
 
     def offer(event: TraceEvent) -> None:

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import register_exception_handlers
 from app.api.middleware import TraceContextMiddleware
+from app.api.routes.capabilities import router as capabilities_router
 from app.api.routes.cart import router as cart_router
 from app.api.routes.catalog import router as catalog_router
 from app.api.routes.chat import router as chat_router
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The public health check, reachable where the host proxies only the
     # versioned prefix; it adds the outside services /health does not probe.
     app.include_router(service_health_router, prefix=settings.api.prefix)
+    app.include_router(capabilities_router, prefix=settings.api.prefix)
     # Everything a customer touches is versioned, so a later contract change is
     # a new prefix rather than a silent change under the old one.
     app.include_router(chat_router, prefix=settings.api.prefix)

@@ -15,6 +15,7 @@ from app.api.dependencies import (
     CatalogServiceDep,
     CatalogVisualizationRuntimeDep,
     ClickTrackingServiceDep,
+    QueryCatalogScopeDep,
     RetailerContextProviderDep,
 )
 from app.schemas.catalog import CatalogFacets, CatalogPage, CatalogQuery, CatalogVisualizeRequest
@@ -32,7 +33,7 @@ async def browse_catalog(
     tracking: ClickTrackingServiceDep,
 ) -> CatalogPage:
     """One page of the store's active products, filtered and sorted."""
-    context = await retailers.resolve(query.store_id)
+    context = await retailers.resolve(query.store_id, query.catalog_stores)
     return await tracking.attach(await catalog.browse(query, context), context)
 
 
@@ -41,11 +42,12 @@ async def catalog_facets(
     store_id: Annotated[int, Query(ge=1)],
     catalog: CatalogServiceDep,
     retailers: RetailerContextProviderDep,
+    scope: QueryCatalogScopeDep,
     language: Annotated[ReplyLanguage | None, Query()] = None,
 ) -> CatalogFacets:
     """The filter values this store's catalog holds, and what a room render
     allows - labelled in `language`, the conversation's as the client saw it."""
-    context = await retailers.resolve(store_id)
+    context = await retailers.resolve(store_id, scope.catalog_stores)
     return await catalog.facets(context, language)
 
 
@@ -57,5 +59,5 @@ async def visualize_selection(
     tracking: ClickTrackingServiceDep,
 ) -> ChatResponse:
     """Render a room from picked products, as a chat turn."""
-    context = await retailers.resolve(request.store_id)
+    context = await retailers.resolve(request.store_id, request.catalog_stores)
     return await tracking.attach(await runtime.visualize(request, context), context)

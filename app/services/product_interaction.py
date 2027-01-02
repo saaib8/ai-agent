@@ -63,12 +63,15 @@ def build_picks(
     products: Sequence[ProductCandidate],
     display: ProductDisplayWords | None = None,
     language: ReplyLanguage = ReplyLanguage.EN,
+    *,
+    links: bool = False,
 ) -> tuple[PickView, ...]:
     """The picks as the tray draws them, from freshly read products.
 
     Numbered by position in the picks, never by position among what could be
     read: a pick the catalog no longer returns is simply absent, and the rest
     keep their numbers, so "pick 2" still means the product picked second.
+    `links` gives each its page, for an answer from several stores.
     """
     interaction = state.product_interaction
     by_id = {product.product_id: product for product in products}
@@ -91,6 +94,7 @@ def build_picks(
                 pick=position,
                 name_english=product.name_english,
                 image_url=product.image_url,
+                product_url=product.product_url if links else None,
                 price_amount=product.price_amount,
                 price_unit=product.price_unit,
                 kind=customer_words_or_none(
@@ -110,6 +114,8 @@ def build_liked(
     products: Sequence[ProductCandidate],
     display: ProductDisplayWords | None = None,
     language: ReplyLanguage = ReplyLanguage.EN,
+    *,
+    links: bool = False,
 ) -> tuple[LikedView, ...]:
     """The liked list as the tray draws it, numbered like the picks: a like
     the catalog no longer returns is absent and the rest keep their numbers."""
@@ -126,6 +132,7 @@ def build_liked(
                 liked=position,
                 name_english=product.name_english,
                 image_url=product.image_url,
+                product_url=product.product_url if links else None,
                 price_amount=product.price_amount,
                 price_unit=product.price_unit,
                 kind=customer_words_or_none(

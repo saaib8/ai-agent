@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.click_id import tracking_url
 from app.core.config import (
     DEFAULT_DISCOUNT_MAX_SHARE,
     DEFAULT_RATING_PRIOR_REVIEWS,
@@ -99,6 +100,7 @@ _SELECTED_COLUMNS = (
 
 _POOL_COLUMNS = (
     core_product.c.id,
+    core_product.c.store_id,
     core_product.c.commerce_subcategory,
     core_product.c.price_amount,
     core_product.c.main_color,
@@ -119,13 +121,29 @@ _RATED = core_product.c.rating.isnot(None) & (_REVIEWS > 0)
 given - a rating from a count of 0 is from nobody."""
 
 
+def _in_scope(context: RetailerContext) -> tuple[ColumnElement[bool], ...]:
+    """The products whose store the request may show: its own store's or, for a
+    restricted request, the listed stores' public catalogs - what the platform
+    itself would let through, so nothing chosen here is dropped there. An empty
+    list matches no row."""
+    if context.catalog_store_ids is None:
+        return (core_product.c.store_id == context.store_id,)
+    return (
+        core_product.c.store_id.in_(context.catalog_store_ids),
+        core_product.c.origin_branch_id.is_(None),
+        core_product.c.store_catalog_visible.is_(True),
+        core_product.c.sold_only_in_set.is_(False),
+        core_product.c.product_url != "",
+    )
+
+
 def _store_average_rating(context: RetailerContext) -> ColumnElement[Any]:
     """C in the weighted rating: the average rating of the store's own rated
     products, worked out in the same query so it is never stale."""
     return (
         select(func.avg(core_product.c.rating))
         .where(
-            core_product.c.store_id == context.store_id,
+            *_in_scope(context),
             core_product.c.is_active.is_(True),
             _RATED,
         )
@@ -444,6 +462,20 @@ def _to_product_row(row: Row[Any]) -> ProductRow:
     )
 
 
+def _product_rows(rows: Iterable[Row[Any]], context: RetailerContext) -> list[ProductRow]:
+    """The products as read. Several stores may sell from one page, so among them
+    a product's page says whose it is: with the click id of its very own row."""
+    products = [_to_product_row(row) for row in rows]
+    if not context.restricted:
+        return products
+    return [
+        product.model_copy(
+            update={"product_url": tracking_url(product.product_url, str(product.uuid))}
+        )
+        for product in products
+    ]
+
+
 def _in_stock(quantity: int | None) -> int | None:
     """How many the store has, or None when it said nothing usable - a count of
     zero or less limits nothing, the store's own cart check refuses it."""
@@ -577,7 +609,7 @@ class ProductRepository:
         of 0 or none is a price the store left empty, never a free product:
         such a row is never offered, fitted to a budget or put in a cart."""
         return (
-            core_product.c.store_id == context.store_id,
+            *_in_scope(context),
             core_product.c.is_active.is_(True),
             core_product.c.price_amount > 0,
         )
@@ -604,7 +636,7 @@ class ProductRepository:
             .order_by(core_product.c.id)
         )
         result = await self._session.execute(statement)
-        return [_to_product_row(row) for row in result]
+        return _product_rows(result, context)
 
     async def best_sellers(
         self,
@@ -953,7 +985,7 @@ class ProductRepository:
             *_order_by(request.sort, context, prior_reviews, discount_max_share)
         ).limit(limit)
         result = await self._session.execute(statement)
-        return [_to_product_row(row) for row in result]
+        return _product_rows(result, context)
 
     async def search_eligible_ids(
         self,
@@ -1023,6 +1055,7 @@ class ProductRepository:
         return [
             EligibleProduct(
                 product_id=int(row.id),
+                store_id=int(row.store_id),
                 subcategory=row.commerce_subcategory,
                 price_amount=row.price_amount,
                 main_color=row.main_color,
@@ -1308,7 +1341,7 @@ class ProductRepository:
             .limit(limit)
         )
         result = await self._session.execute(statement)
-        return [_to_product_row(row) for row in result]
+        return _product_rows(result, context)
 
     async def count_browse(self, filters: CatalogFilter, context: RetailerContext) -> int:
         """How many products a browse matches, across every page."""

@@ -11,7 +11,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile
 
-from app.api.dependencies import RetailerContextProviderDep, SpeechToTextServiceDep
+from app.api.dependencies import (
+    FormCatalogScopeDep,
+    RetailerContextProviderDep,
+    SpeechToTextServiceDep,
+)
 from app.schemas.speech import LANGUAGE_PATTERN, SpeechTextResponse
 
 router = APIRouter(prefix="/speech", tags=["speech"])
@@ -23,11 +27,12 @@ async def transcribe(
     audio: Annotated[UploadFile, File()],
     speech: SpeechToTextServiceDep,
     retailers: RetailerContextProviderDep,
+    scope: FormCatalogScopeDep,
     language: Annotated[str | None, Form(pattern=LANGUAGE_PATTERN)] = None,
 ) -> SpeechTextResponse:
     """Turn a recording into text. Reads one byte past the limit so an
     oversized upload is recognised without reading all of it into memory."""
-    context = await retailers.resolve(store_id)
+    context = await retailers.resolve(store_id, scope.catalog_stores)
     data = await audio.read(speech.max_upload_bytes + 1)
     return await speech.transcribe(
         data,

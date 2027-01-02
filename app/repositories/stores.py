@@ -7,6 +7,7 @@ unknown store must never produce one.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import Select, select
@@ -45,6 +46,15 @@ class StoreRepository:
         result = await self._session.execute(statement)
         value = result.scalar_one_or_none()
         return int(value) if value is not None else None
+
+    async def active_ids(self, store_ids: Sequence[int]) -> tuple[int, ...]:
+        """Those of `store_ids` that exist and are active."""
+        statement = select(core_store.c.id).where(
+            core_store.c.id.in_(sorted(set(store_ids))),
+            core_store.c.active_status.is_(True),
+        )
+        result = await self._session.execute(statement)
+        return tuple(int(row.id) for row in result)
 
     async def get_active(self, store_id: int) -> StoreRow | None:
         """The store, if it exists and is active. ``None`` otherwise."""

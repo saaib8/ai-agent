@@ -20,6 +20,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.dimensions import NormalisedDimensions
 from app.schemas.discovery import ProductSort
 from app.schemas.furniture_finder import SESSION_ID_PATTERN
@@ -37,7 +38,7 @@ class CatalogSort(StrEnum):
     PRICE_DESC = "price_desc"
 
 
-class CatalogQuery(BaseModel):
+class CatalogQuery(CatalogScoped):
     """One page of the catalog, as the browse screen asks for it.
 
     Transport-level bounds only. Page size and query length are bounded again
@@ -240,7 +241,7 @@ class CatalogSelectionItem(BaseModel):
     quantity: int = Field(default=1, ge=1, le=100)
 
 
-class CatalogVisualizeRequest(BaseModel):
+class CatalogVisualizeRequest(CatalogScoped):
     """Render a room from picked products. Counts are bounded by
     configuration in the service; these bounds only refuse absurd input."""
 

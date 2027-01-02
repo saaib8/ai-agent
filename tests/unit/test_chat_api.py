@@ -148,10 +148,12 @@ class FakeRetailers:
     def __init__(self, known: set[int] | None = None) -> None:
         self.known = known if known is not None else {STORE, OTHER_STORE}
 
-    async def resolve(self, store_id: int) -> RetailerContext:
+    async def resolve(
+        self, store_id: int, catalog_store_ids: tuple[int, ...] | None = None
+    ) -> RetailerContext:
         if store_id not in self.known:
             raise StoreNotFoundError(requested_store_id=store_id)
-        return RetailerContext(store_id=store_id)
+        return RetailerContext(store_id=store_id, catalog_store_ids=catalog_store_ids)
 
 
 class ScreenReferences:

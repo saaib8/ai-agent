@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager
 from functools import partial
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
-from pydantic import SecretStr
+from fastapi import Depends, Form, Header, Query, Request
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.operations.cart import CartOperations
@@ -22,7 +22,7 @@ from app.agents.operations.search import SearchRunner
 from app.agents.services import AgentServices
 from app.agents.writer import ReplyWriter
 from app.core.config import Environment
-from app.core.exceptions import ConfigurationError
+from app.core.exceptions import ConfigurationError, InvalidRequestError
 from app.core.lifespan import AppResources, get_resources
 from app.integrations.llm import StructuredLLMClient
 from app.integrations.postgres import Database
@@ -43,6 +43,7 @@ from app.repositories.room_photos import RoomPhotoStore
 from app.repositories.sessions import SessionStore
 from app.repositories.stores import StoreRepository
 from app.repositories.support_contacts import SupportContactsRepository
+from app.schemas.catalog_scope import CatalogScoped
 from app.schemas.furniture_finder import (
     WIDGET_KEY_PATTERN,
     WIDGET_ORIGIN_PATTERN,
@@ -187,6 +188,35 @@ def product_discovery_service(
 
 ProductRepositoryDep = Annotated[ProductRepository, Depends(product_repository)]
 RetailerContextProviderDep = Annotated[RetailerContextProvider, Depends(retailer_context_provider)]
+
+
+def _catalog_scope(scope: str | None, store_ids: list[int] | None) -> CatalogScoped:
+    try:
+        return CatalogScoped.model_validate(
+            {"catalog_scope": scope, "catalog_store_ids": store_ids or ()}
+        )
+    except ValidationError as exc:
+        raise InvalidRequestError(reason="catalog_scope") from exc
+
+
+def form_catalog_scope(
+    catalog_scope: Annotated[str | None, Form()] = None,
+    catalog_store_ids: Annotated[list[int] | None, Form()] = None,
+) -> CatalogScoped:
+    """The catalog scope of an upload, its store ids repeated."""
+    return _catalog_scope(catalog_scope, catalog_store_ids)
+
+
+def query_catalog_scope(
+    catalog_scope: Annotated[str | None, Query()] = None,
+    catalog_store_ids: Annotated[list[int] | None, Query()] = None,
+) -> CatalogScoped:
+    """The catalog scope of a query string, its store ids repeated."""
+    return _catalog_scope(catalog_scope, catalog_store_ids)
+
+
+FormCatalogScopeDep = Annotated[CatalogScoped, Depends(form_catalog_scope)]
+QueryCatalogScopeDep = Annotated[CatalogScoped, Depends(query_catalog_scope)]
 HealthServiceDep = Annotated[HealthService, Depends(health_service)]
 
 
@@ -264,8 +294,12 @@ def semantic_ranking_service(app_resources: ResourcesDep) -> SemanticRankingServ
     Built with None providers when it is not, so callers need no branch: the
     service returns eligible products in deterministic order instead.
     """
+    pinecone = app_resources.settings.pinecone
     return SemanticRankingService(
-        app_resources.embedder, app_resources.semantic_index, app_resources.settings.size
+        app_resources.embedder,
+        app_resources.semantic_index,
+        app_resources.settings.size,
+        pinecone.namespace_for if pinecone is not None else None,
     )
 
 

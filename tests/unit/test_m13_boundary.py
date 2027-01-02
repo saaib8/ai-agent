@@ -274,6 +274,10 @@ def test_the_request_asks_for_nothing_that_does_not_exist_yet() -> None:
     assert names == {
         "session_id",
         "store_id",
+        # Which stores the gateway authorised this answer to come from: its
+        # word, never the shopper's, and refused where it cannot be read.
+        "catalog_scope",
+        "catalog_store_ids",
         "message",
         "expected_session_revision",
         "bundle_action",
